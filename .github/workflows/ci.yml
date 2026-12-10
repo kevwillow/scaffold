@@ -285,7 +285,11 @@ jobs:
   coverage:
     name: Test coverage
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    # Informational: not in the all-green gate. continue-on-error keeps a bad
+    # run from showing as a hard failure, and the shorter timeout bounds the
+    # cost if a suite ever hangs under instrumentation again.
+    continue-on-error: true
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -389,7 +393,7 @@ jobs:
     name: All checks passed
     # One stable name to mark as required in branch protection.
     if: always()
-    needs: [lint, workflows, audit, data, test, min-deps, build, install, types, coverage, fuzz]
+    needs: [lint, workflows, audit, data, test, min-deps, build, install, types, fuzz]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

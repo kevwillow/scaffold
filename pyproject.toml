@@ -61,7 +61,11 @@ include = ["scaffold.py"]
 branch = true
 parallel = true
 patch = ["subprocess"]
-concurrency = ["thread", "multiprocessing"]
+# thread only, NOT multiprocessing: coverage's multiprocessing hook wraps the
+# regex-capture pool workers, and §171 (ReDoS) force-terminates them, which
+# orphaned the coverage subprocesses and hung the CI job to its timeout. The
+# worker entry is a few lines; the measured logic all runs in the main process.
+concurrency = ["thread"]
 sigterm = true
 
 [tool.coverage.report]
