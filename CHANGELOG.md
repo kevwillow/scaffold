@@ -3,6 +3,24 @@
 All notable changes to Scaffold are documented here.
 
 
+## [Unreleased]
+
+Tooling only; no change to how Scaffold behaves for users, apart from one "Copy as PowerShell" fix.
+
+### Added
+
+- **Type checking in CI.** mypy runs against `scaffold.py` on Python 3.10 (the oldest supported) and the CI scripts on 3.13, compared with a recorded baseline (`.github/scripts/check_types.py`, `.github/mypy-baseline.txt`) that only ever shrinks: a new error fails the job, and a baseline entry that no longer occurs fails it too.
+- **Coverage in CI.** All six suites run under `coverage.py` (branch coverage of the main process) and report `scaffold.py` coverage, with HTML and XML kept as an artifact. Informational: it does not gate merges, and it uses thread-only concurrency so instrumenting the regex-capture pool workers can't orphan them (that hung an earlier attempt at the job's timeout).
+- **Fuzzing in CI.** A Hypothesis property suite (`tests/fuzz/fuzz_scaffold.py`) on Linux and Windows, short on every push and long on the weekly run: the validators, loaders, normalizer and filename sanitizers never raise on malformed input; the "Copy as" formatters round-trip through a real bash, PowerShell and (on Windows) cmd.exe back to the exact argument list; and the migration and cascade path helpers keep their containment invariants.
+- **Release workflow** (`.github/workflows/release.yml`). On a `v*` tag it checks the tag matches the version and a dated `CHANGELOG.md` entry and that the tagged commit is on `main`, builds the wheel and sdist, verifies they install and run on Windows, macOS and Linux, signs SLSA build provenance with `actions/attest-build-provenance` (Sigstore), and publishes the GitHub release with a `SHA256SUMS`. A pull request that touches the release machinery runs the build and verify as a dry run.
+- New QA tool pins in `.github/requirements/qa.{in,txt}` (hash-pinned, pip-audited, Dependabot-tracked).
+
+### Fixed
+
+- **"Copy as PowerShell" left two token shapes unquoted.** A bare `--%` is PowerShell's stop-parsing token and turns off quoting for the rest of the line; a bare switch with a dot (for example `-Dprop.name=value`) is split at its first dot by the native-argument parser and reaches the program as two tokens. Both are now single-quoted. Found by the fuzzer and checked against real PowerShell 7. Regression test `test_functional.py` §212g.
+- The data-folder migration's conflict-copy naming no longer risks raising on a name the filesystem can't re-encode; the 255-byte length check falls back to a safe estimate. Found by the fuzzer.
+
+
 ## [v2.14.1] — 2026-11-21
 
 Two fixes found after v2.14.0. Headless runs now really leave command history alone, and the rest of the file-supplied text that could still render as HTML is shown literally. Each fix has a regression check that failed on v2.14.0 (`test_functional.py` §234 and §235).
