@@ -1,21 +1,30 @@
 name: Release
 
-# Builds the package on a v* tag, verifies it installs and runs on all three
-# OSes, signs build provenance (SLSA, via Sigstore), and publishes a GitHub
-# release with the wheel, sdist and a SHA256SUMS file. A pull request that
-# touches the release machinery runs the same build and verify as a dry run,
-# so the workflow itself is tested before a tag depends on it.
+# Publishes a release: builds the wheel and sdist, verifies they install and
+# run on all three OSes, signs SLSA build provenance (via Sigstore), and
+# publishes a GitHub release with the wheel, sdist and a SHA256SUMS file.
+#
+# Three ways to start it, all of which end in the same published release:
+#   1. push a tag:      git push origin v2.14.2
+#   2. the website:     Releases -> Draft a new release -> pick/create the tag
+#   3. Run workflow:    Actions -> Release -> Run workflow (creates the tag for
+#                       you from the version in pyproject.toml)
+# The publish step is idempotent: if the release already exists (the website
+# path), it attaches the built files instead of failing. A pull request that
+# touches the release machinery runs the build and verify as a dry run.
 
 on:
   push:
     tags: ["v*.*.*"]
+  release:
+    types: [published]
+  workflow_dispatch:
   pull_request:
     paths:
       - .github/workflows/release.yml
       - .github/scripts/release_notes.py
       - .github/scripts/check_wheel.py
       - .github/scripts/check_installed.py
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -36,33 +45,52 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
-      is_tag: ${{ steps.mode.outputs.is_tag }}
+      publish: ${{ steps.mode.outputs.publish }}
+      tag: ${{ steps.mode.outputs.tag }}
+      sha: ${{ steps.mode.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # need tags and origin/main to check the tag's commit
-      - name: Decide release vs dry run
+          fetch-depth: 0 # need tags and origin/main to check the release commit
+      - name: Decide release mode
         id: mode
         env:
+          EVENT: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          REL_TAG: ${{ github.event.release.tag_name }}
         run: |
-          if [ "$REF_TYPE" = "tag" ]; then
-            echo "is_tag=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "is_tag=false" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Require the tag's commit to be on main
-        if: steps.mode.outputs.is_tag == 'true'
+          set -euo pipefail
+          publish=false
+          tag=""
+          case "$EVENT" in
+            pull_request) ;;
+            workflow_dispatch)
+              ver=$(grep -m1 '^version' pyproject.toml | sed -E 's/.*"([^"]+)".*/\1/')
+              tag="v$ver"; publish=true ;;
+            release)
+              tag="$REL_TAG"; publish=true ;;
+            push)
+              if [ "$REF_TYPE" = "tag" ]; then tag="$REF_NAME"; publish=true; fi ;;
+          esac
+          {
+            echo "publish=$publish"
+            echo "tag=$tag"
+            echo "sha=$GITHUB_SHA"
+          } >> "$GITHUB_OUTPUT"
+          echo "mode: event=$EVENT publish=$publish tag=$tag sha=$GITHUB_SHA"
+      - name: Require the release commit to be on main
+        if: steps.mode.outputs.publish == 'true'
         run: |
           set -euo pipefail
           git fetch --no-tags origin main
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::tag ${GITHUB_REF_NAME} points at $GITHUB_SHA, which is not on origin/main"
+            echo "::error::release commit $GITHUB_SHA is not on origin/main"
             exit 1
           fi
-          echo "tag ${GITHUB_REF_NAME} commit is on main"
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+          echo "release commit $GITHUB_SHA is on main"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - name: Install Qt system libraries
@@ -70,10 +98,12 @@ jobs:
       - name: Install pinned build tools
         run: python -m pip install --require-hashes -r .github/requirements/tools.txt
       - name: Gate the release and extract notes
-        if: steps.mode.outputs.is_tag == 'true'
-        run: python .github/scripts/release_notes.py "${GITHUB_REF_NAME}" --out "$RUNNER_TEMP/notes.md"
+        if: steps.mode.outputs.publish == 'true'
+        env:
+          TAG: ${{ steps.mode.outputs.tag }}
+        run: python .github/scripts/release_notes.py "$TAG" --out "$RUNNER_TEMP/notes.md"
       - name: Check release_notes gate runs (dry run)
-        if: steps.mode.outputs.is_tag != 'true'
+        if: steps.mode.outputs.publish != 'true'
         # Can't assert success — the CHANGELOG may still say Unreleased — but
         # the script must at least import and parse without crashing.
         run: python .github/scripts/release_notes.py v0.0.0 || true
@@ -97,7 +127,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Keep the release notes
-        if: steps.mode.outputs.is_tag == 'true'
+        if: steps.mode.outputs.publish == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: notes
@@ -121,7 +151,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - name: Install Qt system libraries
@@ -145,11 +175,11 @@ jobs:
   publish:
     name: Attest provenance and publish the release
     needs: [build, verify]
-    if: needs.build.outputs.is_tag == 'true'
+    if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write # create the GitHub release
+      contents: write # create or update the GitHub release, and the tag on dispatch
       id-token: write # mint the Sigstore signing certificate
       attestations: write # record the provenance attestation
     steps:
@@ -167,15 +197,26 @@ jobs:
           subject-path: |
             dist/*.whl
             dist/*.tar.gz
-      - name: Publish the GitHub release
+      - name: Publish or update the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          R: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          SHA: ${{ needs.build.outputs.sha }}
         run: |
           set -euo pipefail
-          gh release create "$TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "$TAG" \
-            --notes-file notes/notes.md \
-            --verify-tag \
-            dist/*.whl dist/*.tar.gz dist/SHA256SUMS
+          if gh release view "$TAG" --repo "$R" >/dev/null 2>&1; then
+            # The release already exists (for example the website path, or a
+            # re-run). Attach the built files without touching the notes the
+            # release already has.
+            echo "release $TAG exists; attaching assets"
+            gh release upload "$TAG" --repo "$R" --clobber \
+              dist/*.whl dist/*.tar.gz dist/SHA256SUMS
+          else
+            # No release yet (a tag push, or the manual Run workflow). --target
+            # creates the tag at this commit if it doesn't exist.
+            echo "creating release $TAG at $SHA"
+            gh release create "$TAG" --repo "$R" --target "$SHA" \
+              --title "$TAG" --notes-file notes/notes.md \
+              dist/*.whl dist/*.tar.gz dist/SHA256SUMS
+          fi
