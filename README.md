@@ -45,7 +45,7 @@ It's a single Python file with one dependency (PySide6). There's no telemetry an
 ### Quick install
 
 ```bash
-pip install git+https://github.com/kevwillow/scaffold.git@v2.14.1
+pip install git+https://github.com/kevwillow/scaffold.git@v2.14.2
 ```
 
 This installs `scaffold` as a shell command. Launch the GUI with:
@@ -60,7 +60,7 @@ scaffold
 environment so they don't conflict with your system Python:
 
 ```bash
-pipx install git+https://github.com/kevwillow/scaffold.git@v2.14.1
+pipx install git+https://github.com/kevwillow/scaffold.git@v2.14.2
 ```
 
 ### From source (for development)
