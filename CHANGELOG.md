@@ -3,7 +3,7 @@
 All notable changes to Scaffold are documented here.
 
 
-## [Unreleased]
+## [v2.14.2] — 2026-12-11
 
 Tooling only; no change to how Scaffold behaves for users, apart from one "Copy as PowerShell" fix.
 
