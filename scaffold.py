@@ -13122,8 +13122,14 @@ def main() -> None:
     else:
         apply_theme(_detect_system_dark())
 
-    # Direct launch with a JSON path
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    # Direct launch with a JSON path. app.arguments() has Qt's own options
+    # (-platform offscreen, -style fusion) removed; every Scaffold option
+    # was handled above, so anything else starting with "-" is a mistake.
+    args = app.arguments()[1:]
+    unknown = [a for a in args if a.startswith("-")]
+    if unknown:
+        print(f"Error: unknown option {unknown[0]!r} (see --help)", file=sys.stderr)
+        sys.exit(1)
     if args:
         path = args[0]
         try:
