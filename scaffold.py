@@ -97,8 +97,15 @@ MAX_REGEX_SECONDS = 2.0  # per-regex wall-clock budget
 # open-endedly (+ * or {n,}), e.g. (a+)+, (\w+\s?)*, ((a+))+, (a+){2,}.
 # A group ending in a literal, like (\w+\.)+, can't overlap and is allowed.
 _REDOS_NESTED_QUANT_RE = re.compile(r"\([^)]*[+*?}]\)+(?:[+*]|\{\d*,)")
-_REDOS_ALT_QUANT_RE = re.compile(r"\([^|)]+\|[^)]+\)[+*]")
+# An alternation repeated open-endedly, also through extra parentheses or a
+# {n,} bound: (a|a)+, ((a|a))+, (a|a){2,}. Each doubles its run time per
+# input character when the branches overlap.
+_REDOS_ALT_QUANT_RE = re.compile(r"\([^|)]+\|[^)]+\)+(?:[+*]|\{\d*,\})")
 _SHELL_METACHAR = frozenset("|;&$`(){}<>!~\x00#\\'\"")
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
+)
 
 
 def _user_id() -> str:
@@ -431,6 +438,12 @@ def validate_tool(data: dict) -> list[str]:
             errors.append("Invalid \"tool\": must not contain \"..\"")
         elif tool_name != tool_name.strip():
             errors.append("Invalid \"tool\": must not have leading or trailing whitespace")
+        # The name becomes a folder under presets/. Windows strips a trailing
+        # dot (so "nmap." would share nmap's folder) and refuses device names.
+        elif tool_name.endswith("."):
+            errors.append("Invalid \"tool\": must not end with \".\"")
+        elif tool_name.split(".")[0].strip().upper() in _WINDOWS_RESERVED_NAMES:
+            errors.append(f"Invalid \"tool\": \"{tool_name}\" is a reserved device name on Windows")
 
     # Validate binary field — security-sensitive (passed to QProcess.setProgram)
     if "binary" in data:
@@ -470,7 +483,8 @@ def validate_tool(data: dict) -> list[str]:
             if has_sep:
                 is_absolute = (
                     binary.startswith("/")  # Unix absolute
-                    or (len(binary) >= 3 and binary[1] == ":" and binary[2] in "/\\")  # Windows C:\
+                    or (len(binary) >= 3 and binary[0].isascii() and binary[0].isalpha()
+                        and binary[1] == ":" and binary[2] in "/\\")  # Windows C:\
                 )
                 if not is_absolute:
                     errors.append(
@@ -542,6 +556,8 @@ def validate_tool(data: dict) -> list[str]:
                             errors.append(f"duplicate subcommand name \"{name}\"")
                         seen_sub_names[name] = True
                     label = f"subcommand \"{name}\""
+                if sub.get("description") is not None and not isinstance(sub["description"], str):
+                    errors.append(f"{label}: \"description\" must be a string or null")
                 if "arguments" not in sub:
                     errors.append(f"{label}: missing required key \"arguments\"")
                 elif not isinstance(sub["arguments"], list):
@@ -551,7 +567,10 @@ def validate_tool(data: dict) -> list[str]:
                     sub_name = sub.get("name", "?")
                     _check_duplicate_flag_values(sub["arguments"], f"subcommand '{sub_name}'", errors)
                     _check_groups(sub["arguments"], label, errors)
-                    _check_dependencies(sub["arguments"], label, errors)
+                    _check_dependencies(
+                        sub["arguments"], label, errors,
+                        global_args=data["arguments"] if isinstance(data.get("arguments"), list) else [],
+                    )
 
     return errors
 
@@ -567,6 +586,17 @@ def _validate_args(args: list, scope: str, errors: list) -> None:
         for key in ("name", "flag", "type"):
             if key not in arg:
                 errors.append(f"{prefix}: missing required key \"{key}\"")
+
+        # The form builds labels, tooltips and placeholders from these, and a
+        # non-string crashes it.
+        if "name" in arg and (not isinstance(arg["name"], str) or not arg["name"].strip()):
+            errors.append(f"{prefix}: \"name\" must be a non-empty string")
+        for key in ("description", "short_flag"):
+            if arg.get(key) is not None and not isinstance(arg[key], str):
+                errors.append(f"{prefix}: \"{key}\" must be a string or null")
+        for key in ("required", "repeatable", "positional"):
+            if key in arg and not isinstance(arg[key], bool):
+                errors.append(f"{prefix}: \"{key}\" must be a boolean")
 
         if "flag" in arg:
             if not isinstance(arg["flag"], str):
@@ -592,6 +622,8 @@ def _validate_args(args: list, scope: str, errors: list) -> None:
                 choices = arg.get("choices")
                 if not isinstance(choices, list) or len(choices) == 0:
                     errors.append(f"{prefix}: type \"{t}\" requires a non-empty \"choices\" list")
+                elif not all(isinstance(c, str) for c in choices):
+                    errors.append(f"{prefix}: \"choices\" must be a list of strings")
                 # Required enum/multi_enum must declare an explicit default —
                 # otherwise the widget silently selects the first choice and
                 # the user never sees a "no value chosen" state. Empty list []
@@ -602,6 +634,8 @@ def _validate_args(args: list, scope: str, errors: list) -> None:
                         errors.append(
                             f"Argument \"{flag_label}\": required {t} must specify a non-null \"default\""
                         )
+
+        _check_default(arg, prefix, errors)
 
         if "separator" in arg and (not isinstance(arg["separator"], str)
                                    or arg["separator"] not in VALID_SEPARATORS):
@@ -622,13 +656,13 @@ def _validate_args(args: list, scope: str, errors: list) -> None:
         # min/max validation
         for bound in ("min", "max"):
             if bound in arg and arg[bound] is not None:
-                if not isinstance(arg[bound], (int, float)):
-                    errors.append(f"{prefix}: \"{bound}\" must be a number or null")
+                # bool is an int subclass, and NaN/Infinity (which json.loads
+                # accepts) make every range comparison below come out False.
+                if not _is_finite_number(arg[bound]):
+                    errors.append(f"{prefix}: \"{bound}\" must be a finite number or null")
                 elif "type" in arg and arg["type"] not in ("integer", "float"):
                     errors.append(f"{prefix}: \"{bound}\" is only valid for integer and float types")
-        if (arg.get("min") is not None and arg.get("max") is not None
-                and isinstance(arg.get("min"), (int, float))
-                and isinstance(arg.get("max"), (int, float))):
+        if _is_finite_number(arg.get("min")) and _is_finite_number(arg.get("max")):
             if arg["min"] > arg["max"]:
                 errors.append(f"{prefix}: \"min\" ({arg['min']}) must be <= \"max\" ({arg['max']})")
 
@@ -665,10 +699,59 @@ def _validate_args(args: list, scope: str, errors: list) -> None:
         # time so the downstream re.compile(arg["validation"]) sites in
         # ToolForm widgets cannot be fed a catastrophic-backtracking regex.
         v = arg.get("validation")
-        if isinstance(v, str) and v:
+        if v is not None and not isinstance(v, str):
+            errors.append(f"{prefix}: \"validation\" must be a string or null")
+        elif isinstance(v, str) and v:
             is_prone, reason = _pattern_is_redos_prone(v)
             if is_prone:
                 errors.append(f"{prefix}: \"validation\" regex has {reason}")
+            else:
+                # The form compiles this when it builds the widget; a bad
+                # pattern would otherwise surface there as a fallback field.
+                try:
+                    re.compile(v)
+                except re.error as e:
+                    errors.append(f"{prefix}: \"validation\" is not a valid regex ({e})")
+
+
+def _is_finite_number(value) -> bool:
+    """True for an int or float that is not a bool, NaN or infinite."""
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value))
+
+
+def _check_default(arg: dict, prefix: str, errors: list) -> None:
+    """Check that a non-null "default" fits the argument's type and choices.
+
+    The form feeds the default straight into its widget, so a mismatch
+    either crashes the widget (it falls back to a plain text field) or is
+    silently dropped (an enum default that isn't a choice).
+    """
+    default = arg.get("default")
+    t = arg.get("type")
+    if default is None or not isinstance(t, str):
+        return
+    choices = arg.get("choices") if isinstance(arg.get("choices"), list) else None
+    if t == "boolean":
+        ok = isinstance(default, bool)
+    elif t == "integer":
+        ok = isinstance(default, int) and not isinstance(default, bool)
+    elif t == "float":
+        ok = _is_finite_number(default)
+    elif t == "enum":
+        ok = isinstance(default, str) and (choices is None or default in choices)
+    elif t == "multi_enum":
+        ok = (isinstance(default, list) and all(isinstance(d, str) for d in default)
+              and (choices is None or all(d in choices for d in default)))
+    elif t in ("string", "text", "file", "directory", "password"):
+        ok = isinstance(default, str)
+    else:
+        return  # unknown type is reported elsewhere
+    if not ok:
+        if t in ("enum", "multi_enum"):
+            errors.append(f"{prefix}: \"default\" {default!r} is not one of the \"choices\"")
+        else:
+            errors.append(f"{prefix}: \"default\" {default!r} does not match type \"{t}\"")
 
 
 def _check_duplicate_flag_values(args: list, scope_label: str, errors: list) -> None:
@@ -721,15 +804,17 @@ def _check_groups(args: list, scope: str, errors: list) -> None:
             errors.append(f"{scope}: group \"{g}\" has only 1 member (\"{members[0]}\") — mutual exclusivity requires at least 2")
 
 
-def _check_dependencies(args: list, scope: str, errors: list) -> None:
-    """Validate that every depends_on reference points to an existing flag in the same scope."""
-    flags = set()
-    for arg in args:
-        if not isinstance(arg, dict):
-            continue
-        flag = arg.get("flag")
-        if isinstance(flag, str) and flag:
-            flags.add(flag)
+def _check_dependencies(args: list, scope: str, errors: list, global_args: list | None = None) -> None:
+    """Validate depends_on references and reject dependency cycles.
+
+    A reference resolves in the same scope first, then (for a subcommand)
+    in the global arguments, which is how ToolForm wires it up.
+    """
+    def _flags(arg_list):
+        return {a["flag"]: a for a in arg_list or []
+                if isinstance(a, dict) and isinstance(a.get("flag"), str) and a["flag"]}
+    flags = _flags(args)
+    global_flags = _flags(global_args)
     for arg in args:
         if not isinstance(arg, dict):
             continue
@@ -737,8 +822,26 @@ def _check_dependencies(args: list, scope: str, errors: list) -> None:
         name = arg.get("name", "?")
         if dep and not isinstance(dep, str):
             errors.append(f"{scope}: argument \"{name}\": \"depends_on\" must be a string or null")
-        elif dep and dep not in flags:
-            errors.append(f"{scope}: argument \"{name}\" depends on \"{dep}\" which does not exist in this scope")
+        elif dep and dep not in flags and dep not in global_flags:
+            where = "this scope or the global arguments" if global_args is not None else "this scope"
+            errors.append(f"{scope}: argument \"{name}\" depends on \"{dep}\" which does not exist in {where}")
+    # A cycle leaves every field in it disabled forever. Follow same-scope
+    # edges only: a global argument never depends on a subcommand one, so
+    # cycles among globals are reported by the global-scope pass.
+    reported: set[str] = set()
+    for start in flags:
+        seen: list[str] = []
+        cur = start
+        while cur in flags and cur not in seen:
+            seen.append(cur)
+            dep = flags[cur].get("depends_on")
+            cur = dep if isinstance(dep, str) else None
+        if cur in seen:
+            cycle = seen[seen.index(cur):]
+            if not reported & set(cycle):
+                reported.update(cycle)
+                path = " -> ".join(cycle + [cur])
+                errors.append(f"{scope}: circular depends_on: {path}")
 
 
 def normalize_tool(data: dict) -> dict:
