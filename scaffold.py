@@ -9478,10 +9478,10 @@ class CascadeSidebar(QDockWidget):
         except ValueError:
             whole_tokens = []
         for tok in whole_tokens:
-            m = pattern.fullmatch(tok)
-            if not m or (names is not None and m.group(1) not in names):
+            whole = pattern.fullmatch(tok)
+            if not whole or (names is not None and whole.group(1) not in names):
                 continue
-            if self._flag_capture_halts(m.group(1), self._chain_variable_values.get(m.group(1))):
+            if self._flag_capture_halts(whole.group(1), self._chain_variable_values.get(whole.group(1))):
                 return
 
         # All {captures} in the buffer resolve to single tokens
