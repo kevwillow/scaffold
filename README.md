@@ -5,8 +5,8 @@ Scaffold: Your CLI Tools, but with Buttons
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![PySide6](https://img.shields.io/badge/GUI-PySide6-41CD52?logo=qt&logoColor=white)
 ![Single File](https://img.shields.io/badge/architecture-single%20file-blue)
-![Lines of Code](https://img.shields.io/badge/lines-12%2C900%2B-informational)
-![Tests](https://img.shields.io/badge/tests-4%2C137%20assertions-brightgreen)
+![Lines of Code](https://img.shields.io/badge/lines-13%2C400%2B-informational)
+![Tests](https://img.shields.io/badge/tests-4%2C307%20assertions-brightgreen)
 ![Test Suites](https://img.shields.io/badge/test%20suites-6-brightgreen)
 ![Bundled Tools](https://img.shields.io/badge/bundled%20tools-28%20schemas-orange)
 ![No Shell](https://img.shields.io/badge/shell%3DTrue-never-critical)
@@ -17,7 +17,7 @@ Scaffold turns command-line tools into desktop GUIs. You describe a tool's flags
 
 When a tool fits the flag/positional/subcommand model and the schema describes it accurately, the form ends up nicer to use than the CLI itself. Every flag is on screen, every value has the right type, and bad input gets caught before anything runs. The schema is what makes or breaks that, so the more precise it is, the better the form. Tools that depend on interactive prompts, terminal detection or piped stdin don't fit as well. See [Limitations](#limitations).
 
-Nothing runs through a shell. Every command goes through PySide6's QProcess with its arguments passed as a list, so there's never a command string for anything to parse. Pipes, semicolons and backticks in a schema or in user input stay literal characters, because no shell ever sees them, and an injected `; rm -rf ~` has nothing to run in. The security suite (271 assertions) checks this, and you can run it yourself with `python test_security.py`. Output streams into the app live, a history window keeps past runs, and you can copy or save any output.
+Nothing runs through a shell. Every command goes through PySide6's QProcess with its arguments passed as a list, so there's never a command string for anything to parse. Pipes, semicolons and backticks in a schema or in user input stay literal characters, because no shell ever sees them, and an injected `; rm -rf ~` has nothing to run in. The security suite (300 assertions) checks this, and you can run it yourself with `python test_security.py`. Output streams into the app live, a history window keeps past runs, and you can copy or save any output.
 
 You don't need a famous tool for this to be useful. If your team has a deploy script, a migration tool or a build script with 30 flags nobody remembers, write a schema for it and everyone gets a GUI. Big tools work too. The bundled curl schema has 271 arguments.
 
@@ -164,7 +164,7 @@ To open a specific tool directly: `python scaffold.py scaffold_data/tools/nmap.j
 - **Subcommand support**: multi-level commands like `git clone` or `ansible-galaxy role install`
 - **Command history**: browse and restore past runs per tool (Ctrl+H), with a filter bar
 - **Cascade history**: record, browse and restore past cascade runs (Ctrl+Shift+H), with export
-- **Password masking**: values show as `********` in the command preview, output, history and clipboard
+- **Password masking**: values show as `********` in the command preview, the command line echoed in the output, history and clipboard
 - **Auto-save and crash recovery**: form state is saved automatically and offered back on the next launch
 - **Collapsible display groups**: organize large forms into sections
 - **Field search**: find any field by name, flag or description (Ctrl+F)
@@ -251,7 +251,7 @@ This comes up most with downloaded release binaries and script-based tools. Say 
 
 1. **Add the folder under File > Custom PATH Directories.** It works on every platform, doesn't change anything on your system, persists between sessions, and works the same for binaries and scripts. This is the best choice when you only need the tool inside Scaffold. Details are in [Custom PATH Directories](#custom-path-directories).
 2. **Put the binary on your system PATH.** On Unix, symlink it into `/usr/local/bin` (for example `ln -s ~/rayhunter/installer /usr/local/bin/installer`). On Windows, add its folder to your PATH environment variable.
-3. **Use an absolute path in the schema.** Change `"binary": "installer"` to `"binary": "/home/you/rayhunter/installer"`, or on Windows `"C:\\Tools\\rayhunter\\installer.exe"` (backslashes are doubled inside JSON strings).
+3. **Use an absolute path in the schema.** Change `"binary": "installer"` to `"binary": "/home/you/rayhunter/installer"`, or on Windows `"C:\\Tools\\rayhunter\\installer.exe"` (backslashes are doubled inside JSON strings). The path can't contain spaces or parentheses, so a tool under `C:\Program Files` needs option 1 or 2.
 
 Options 1 and 2 keep the schema portable between machines. An absolute path is quicker when you only need it on one machine.
 
@@ -282,7 +282,7 @@ Scaffold makes zero network calls. There's no telemetry, no update check, no ana
 ### Additional hardening
 
 - **Atomic writes**: presets, autosave and cascade files are written to a temp file and then renamed into place, so a crash mid-write can't leave a half-written file behind
-- **Password masking**: password values are masked in the command preview, the output panel, history entries and the clipboard, and copying a command that contains a password asks you first
+- **Password masking**: password values are masked in the command preview, the command line echoed in the output panel, history entries and the clipboard, and copying a command that contains a password asks you first. Scaffold can't mask what the tool itself prints, so a tool that echoes its password will show it
 - **Capture injection guard**: if a cascade capture resolves to something that looks like a flag, Scaffold catches it, and with stop-on-error on it halts the chain so the value can't be read as an option
 - **Batch files on Windows**: Windows runs `.bat` and `.cmd` files through cmd.exe, which re-reads their arguments, so Scaffold refuses arguments to them that contain cmd.exe command characters (`& | < > ^ % ! " ( )`)
 - **File text shown as text**: names and descriptions from schema, preset and cascade files are always displayed literally, never as HTML
@@ -410,6 +410,11 @@ The main use is script-based tools. Write a schema with `"binary": "myscript.py"
 | **Ctrl+Shift+F** | Search within output panel |
 | **Ctrl+D** | Switch between light and dark themes |
 | **Ctrl+G** | Toggle cascade panel |
+| **Ctrl+Shift+A** | Add a cascade step |
+| **Ctrl+P** | Pause or resume the cascade |
+| **Ctrl+.** | Stop the cascade |
+| **Ctrl+Shift+L** | Toggle cascade loop mode |
+| **Ctrl+Shift+E** | Toggle cascade stop-on-error |
 | **Ctrl+B** | Tool list |
 | **Ctrl+Q** | Quit |
 
@@ -463,11 +468,11 @@ The options can go in any order.
 |-----------|---------|
 | 0 | Every step finished with exit code 0 |
 | 1 | The run couldn't start or was aborted (bad arguments, an unreadable cascade file, missing variables) |
-| 2 | Stop-on-error halted the cascade at a failing step |
+| 2 | The cascade stopped early: stop-on-error halted it at a failing step, or a step couldn't run (a missing or invalid preset, a required field left empty, a variable value a number field can't take) |
 | 3 | The cascade finished, but at least one step exited non-zero |
 | 130 | Interrupted with Ctrl+C |
 
-A headless run doesn't disturb your GUI setup. Settings like recent tools, cascade slots and window size are put back afterwards, nothing is written to history, and your crash-recovery files are left alone. On a machine with no display, like a server you reach over SSH, set `QT_QPA_PLATFORM=offscreen` first. Qt needs a display platform even for a hidden window.
+A headless run doesn't disturb your GUI setup. It works on a private copy of your settings, so recent tools, cascade slots and history stay as they were, even if the GUI is open and changes them during the run, and your crash-recovery files are left alone. On a machine with no display, like a server you reach over SSH, set `QT_QPA_PLATFORM=offscreen` first. Qt needs a display platform even for a hidden window.
 
 ---
 
@@ -491,7 +496,7 @@ I built Scaffold the way a real team would build software, just with an AI writi
 
 1. **Architecture first.** It started with a design document for the widget type system, the schema format and the command assembly pipeline, before any code was written.
 2. **Staged deliverables.** It was built in phases: core engine, widget rendering, command execution, presets, subcommands, dark mode, elevated execution, UI polish, and the schema generation prompt.
-3. **Tests alongside features.** Tests were planned with each stage instead of added at the end. The suites (4,144 assertions across 6 suites) were written to check each feature as it was delivered.
+3. **Tests alongside features.** Tests were planned with each stage instead of added at the end. The suites (4,307 assertions across 6 suites) were written to check each feature as it was delivered.
 4. **Code review cycles.** Once the core was stable, the code went through several review passes: cleanup, an error-handling audit, performance profiling and linting.
 5. **A lot of iteration.** Most features took several rounds of build, test and fix. The dark mode scrollbar alone went through QSS, then QProxyStyle, and finally native `setColorScheme` before it worked right.
 6. **Manual QA on every release.** I tested every version by hand on real tools before tagging it.

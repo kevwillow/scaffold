@@ -388,9 +388,9 @@
           "flag": "--pull",
           "short_flag": null,
           "type": "enum",
-          "description": "Pull image before running",
+          "description": "Pull image before running. Leave blank to use Docker's default (policy).",
           "required": false,
-          "default": "policy",
+          "default": null,
           "choices": [
             "always",
             "missing",
@@ -2977,7 +2977,7 @@
           "flag": "--pull",
           "short_flag": null,
           "type": "enum",
-          "description": "Pull image before running",
+          "description": "Pull image before running. Leave blank to use Docker's default (policy).",
           "required": false,
           "default": null,
           "choices": [

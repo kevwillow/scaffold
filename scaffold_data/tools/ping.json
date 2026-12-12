@@ -2,7 +2,7 @@
   "_format": "scaffold_schema",
   "tool": "ping",
   "binary": "ping",
-  "description": "Send ICMP echo requests to verify IP-level connectivity to a network host.",
+  "description": "Windows ping.exe: send ICMP echo requests to verify IP-level connectivity to a network host. The flags are Windows ones; Linux and macOS ping uses different flags (-n there means numeric output, and without -c it pings forever).",
   "elevated": "optional",
   "subcommands": null,
   "arguments": [
