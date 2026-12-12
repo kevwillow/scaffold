@@ -2155,7 +2155,8 @@ class ToolForm(QWidget):
             for choice in (arg["choices"] or []):
                 item = QListWidgetItem(choice)
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                item.setCheckState(Qt.CheckState.Unchecked)
+                checked = isinstance(arg["default"], list) and choice in arg["default"]
+                item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
                 w.addItem(item)
             w.itemChanged.connect(lambda: self.command_changed.emit())
 

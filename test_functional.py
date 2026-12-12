@@ -32950,6 +32950,18 @@ check("using the default" in _s236_err.getvalue(),
 _s236_close(_s236_win)
 
 
+# 236h: a multi_enum default is checked when the form is first built
+_s236_me = _s236_tool("me236", [
+    {"name": "Fmt", "flag": "--fmt", "type": "multi_enum", "choices": ["x", "y", "z"],
+     "default": ["y", "z"]},
+])
+_s236_win = scaffold.MainWindow(tool_path=_s236_me)
+check(_s236_win.form.get_field_value((_s236_win.form.GLOBAL, "--fmt")) == ["y", "z"],
+      f"236h: multi_enum default checked on first build "
+      f"({_s236_win.form.get_field_value((_s236_win.form.GLOBAL, '--fmt'))!r})")
+_s236_close(_s236_win)
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
