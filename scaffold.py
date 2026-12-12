@@ -253,18 +253,27 @@ def _enforce_history_entry_size(entry: dict) -> dict:
     serialized entry exceeds HISTORY_ENTRY_MAX_BYTES. The payload is
     preset_data for command history and config for cascade runs. The
     display/timestamp/exit_code fields are always preserved so the user
-    still sees the run happened."""
-    try:
-        size = len(json.dumps(entry).encode("utf-8"))
-    except (TypeError, ValueError):
-        size = HISTORY_ENTRY_MAX_BYTES + 1  # treat un-serializable as oversized
-    if size <= HISTORY_ENTRY_MAX_BYTES:
+    still sees the run happened. If a cascade entry is still too big, its
+    steps' captured values (a stdout_tail can be 64 KB each) are dropped
+    too."""
+    def _too_big(e: dict) -> bool:
+        try:
+            return len(json.dumps(e).encode("utf-8")) > HISTORY_ENTRY_MAX_BYTES
+        except (TypeError, ValueError):
+            return True  # treat un-serializable as oversized
+
+    if not _too_big(entry):
         return entry
     shrunk = dict(entry)
     for key in ("preset_data", "config"):
         if key in shrunk:
             shrunk[key] = None
     shrunk["_oversized"] = True
+    if isinstance(shrunk.get("steps"), list) and _too_big(shrunk):
+        shrunk["steps"] = [
+            dict(step, captures={}) if isinstance(step, dict) else step
+            for step in shrunk["steps"]
+        ]
     return shrunk
 
 
@@ -12729,13 +12738,16 @@ class MainWindow(QMainWindow):
         """Update fields on an existing cascade run entry by id."""
         entries = self._load_cascade_history()
         found = False
-        for entry in entries:
+        for i, entry in enumerate(entries):
             if entry.get("id") == run_id:
                 entry.update(updates)
+                # Steps and their captures arrive here, not in the append,
+                # so the size caps have to be applied here too.
+                entries[i] = _enforce_history_entry_size(entry)
                 found = True
                 break
         if found:
-            self._save_cascade_history(entries)
+            self._save_cascade_history(_enforce_history_total_size(entries))
 
     def _clear_cascade_history(self) -> None:
         """Remove all cascade run history."""
@@ -12782,8 +12794,17 @@ class MainWindow(QMainWindow):
             return
         dlg = CascadeHistoryDialog(history, parent=self)
         result_code = dlg.exec()
-        # Persist any in-dialog deletes / clears
-        self._save_cascade_history(dlg.history)
+        # Persist in-dialog deletes / clears by applying them to the history
+        # as it is now: a cascade running while the dialog was open kept
+        # writing its steps and status, and saving the dialog's copy would
+        # throw those away.
+        def _entry_key(e):
+            return e.get("id") or (e.get("started_at"), e.get("name"))
+        removed = {_entry_key(e) for e in history} - {_entry_key(e) for e in dlg.history}
+        if removed:
+            self._save_cascade_history([
+                e for e in self._load_cascade_history() if _entry_key(e) not in removed
+            ])
         if result_code != QDialog.DialogCode.Accepted or dlg.restore_result is None:
             return
         result = dlg.restore_result
@@ -12798,16 +12819,9 @@ class MainWindow(QMainWindow):
                 return  # load failed or was cancelled; don't apply to the old form
             preset_path = step.get("preset_path")
             if preset_path and Path(preset_path).exists():
-                try:
-                    preset_data = _read_json_file(preset_path)
-                    had_pw = self.form.apply_values(preset_data)
-                    self._default_form_snapshot = self.form.serialize_values()
-                    msg = "Form restored from cascade step"
-                    if had_pw:
-                        msg += " \u2014 password fields must be re-entered"
-                    self._show_status(msg)
-                except (OSError, json.JSONDecodeError):
-                    self._show_status("Preset file could not be loaded")
+                # Same size, format, validation and schema-hash checks as
+                # File > Load Preset.
+                self._apply_preset_from_path(preset_path)
             else:
                 self._show_status("Tool loaded from cascade step")
         elif result["action"] == "cascade":
