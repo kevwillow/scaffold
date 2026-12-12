@@ -4931,15 +4931,15 @@ class PresetPicker(QDialog):
         try:
             data = _read_user_json(preset_path)
         except RuntimeError as e:
-            QMessageBox.warning(self, "Error", f"Cannot read preset file:\n{e}")
+            QMessageBox.warning(self, "Error", f"Cannot read preset file:\n{_no_markup(e, limit=None)}")
             return
         except (OSError, json.JSONDecodeError) as e:
-            QMessageBox.warning(self, "Error", f"Cannot read preset file:\n{e}")
+            QMessageBox.warning(self, "Error", f"Cannot read preset file:\n{_no_markup(e, limit=None)}")
             return
         if not isinstance(data, dict):
             QMessageBox.warning(
                 self, "Error",
-                f"Cannot read preset file:\n{preset_path.name} is not a JSON object",
+                f"Cannot read preset file:\n{_no_markup(preset_path.name, limit=None)} is not a JSON object",
             )
             return
 
@@ -5149,7 +5149,7 @@ class HistoryDialog(QDialog):
             notes = entry.get("notes", "") or ""
             notes_item = QTableWidgetItem(notes)
             if notes:
-                notes_item.setToolTip(notes)
+                notes_item.setToolTip(_plain_tooltip(notes))
             self.table.setItem(row, 2, notes_item)
 
             # Time column — "Mar 31, 14:23"
@@ -5280,7 +5280,7 @@ class HistoryDialog(QDialog):
         entry["notes"] = new_notes
         new_item = QTableWidgetItem(new_notes)
         if new_notes:
-            new_item.setToolTip(new_notes)
+            new_item.setToolTip(_plain_tooltip(new_notes))
         self.table.setItem(row, 2, new_item)
 
     def eventFilter(self, obj, event):
@@ -5564,7 +5564,7 @@ class CascadeHistoryDialog(QDialog):
             QMessageBox.warning(
                 self,
                 "Tool Not Found",
-                f"The tool schema file no longer exists:\n{tool_path or '(unknown)'}",
+                f"The tool schema file no longer exists:\n{_no_markup(tool_path or '(unknown)', limit=None)}",
             )
             return
         self.restore_result = {"action": "step", "step": step}
@@ -5643,7 +5643,7 @@ class CascadeHistoryDialog(QDialog):
             QMessageBox.critical(
                 self,
                 "Export Failed",
-                f"Could not write to {dest}:\n{exc}",
+                f"Could not write to {_no_markup(dest, limit=None)}:\n{_no_markup(exc, limit=None)}",
             )
 
     def _on_export_all(self) -> None:
@@ -5673,7 +5673,7 @@ class CascadeHistoryDialog(QDialog):
             QMessageBox.critical(
                 self,
                 "Export Failed",
-                f"Could not write to {dest}:\n{exc}",
+                f"Could not write to {_no_markup(dest, limit=None)}:\n{_no_markup(exc, limit=None)}",
             )
 
     def _on_delete(self) -> None:

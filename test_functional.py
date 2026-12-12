@@ -33126,6 +33126,29 @@ check(len(_s236_msgs) == 2 and all("<b>" not in m[1] for m in _s236_msgs),
 _s236_close(_s236_win)
 
 
+# 236q: history notes and file-derived paths in history/preset dialogs are
+# shown literally
+_s236_hd = scaffold.HistoryDialog("hd236", [
+    {"display": "x", "exit_code": 0, "timestamp": time.time(), "preset_data": {},
+     "notes": "<b>bold</b>"}])
+_s236_tip = _s236_hd.table.item(0, 2).toolTip()
+check("&lt;b&gt;" in _s236_tip and "<b>" not in _s236_tip,
+      f"236q: a history note tooltip is escaped ({_s236_tip!r})")
+_s236_hd.deleteLater()
+_s236_cd = scaffold.CascadeHistoryDialog([])
+from PySide6.QtWidgets import QTreeWidgetItem
+_s236_top = QTreeWidgetItem()
+_s236_child = QTreeWidgetItem(_s236_top)
+_s236_child.setData(0, Qt.ItemDataRole.UserRole, {"tool_path": str(_s236_dir / "<b>gone</b>.json")})
+_s236_cd.tree.selectedItems = lambda: [_s236_child]
+with _patch_qmb("warning") as _s236_msgs:
+    _s236_cd._on_restore_step()
+check(len(_s236_msgs) == 1 and "<b>" not in _s236_msgs[0][1],
+      f"236q: a missing tool path in Cascade History carries no markup ({_s236_msgs!r})")
+_s236_cd.deleteLater()
+app.processEvents()
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
