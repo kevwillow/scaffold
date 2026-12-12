@@ -35,6 +35,7 @@ Fixes from six blind code reviews. Every finding was reproduced before it was fi
 - History size caps also apply as a running cascade adds steps.
 - Restoring a step from Cascade History goes through the normal preset checks.
 - Import Cascade validates the file before copying it, and copes with a missing or non-string name.
+- **A cascade you import or drop onto the window asks before loading files outside the Scaffold folders.** Absolute paths are still allowed (Export writes them for schemas kept elsewhere), but in someone else's cascade one picks which schema, and so which binary, runs. The prompt lists those paths and defaults to Cancel. `SECURITY.md` now says which cascades ask and which are treated as your own. Regression test `test_functional.py` §239.
 - Removing a step re-indexes the variables' `apply_to`; Clear resets variables too; the Clear button's tooltip says what it does; Ctrl+Shift+A/L/E respect the run lock.
 - A non-numeric `--var` for a number field halts the cascade and names the variable.
 - Deleted shipped presets stay deleted. Opening the cascade picker no longer seeds preset folders for every tool.

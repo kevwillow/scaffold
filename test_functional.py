@@ -100,6 +100,12 @@ def _patched_warning(parent, title, text, *args, **kwargs):
 
 QMessageBox.warning = _patched_warning
 
+# Test cascades point at schemas in temp folders by absolute path, which
+# makes Import Cascade and drag-and-drop ask first. Accept by default;
+# section 239 restores the real prompt to test it.
+_original_confirm_outside = scaffold._confirm_cascade_outside_paths
+scaffold._confirm_cascade_outside_paths = lambda parent, data: True
+
 
 @contextlib.contextmanager
 def _patch_qmb(level):
@@ -33909,6 +33915,141 @@ for _s238_p in sorted((Path(__file__).parent / "scaffold_data" / "tools").rglob(
     if _s238_v:
         _s238_bundled_bad.append((_s238_p.name, _s238_v[:2]))
 check(_s238_bundled_bad == [], f"238i: all bundled schemas validate (bad: {_s238_bundled_bad})")
+
+
+# =====================================================================
+# Section 239
+# =====================================================================
+print("\n=== SECTION 239: Cascades from elsewhere ask before reading outside files ===")
+
+from PySide6.QtWidgets import QFileDialog as _s239_QFileDialog
+
+scaffold._confirm_cascade_outside_paths = _original_confirm_outside
+scaffold._create_settings().remove("cascade")
+_s239_dir = Path(tempfile.mkdtemp(prefix="scaffold_test239_"))
+_s239_tool = _s239_dir / "s239.json"
+_s239_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s239", "binary": "s239bin",
+    "description": "d", "elevated": "optional", "subcommands": None,
+    "arguments": [{"name": "V", "flag": "-v", "type": "boolean"}],
+}), encoding="utf-8")
+_s239_inside = str(scaffold._user_data_root() / "tools" / "inside239.json")
+_s239_cascade = {
+    "_format": "scaffold_cascade", "name": "s239_outside", "description": "d",
+    "loop_mode": False, "stop_on_error": False, "variables": [],
+    "steps": [{"tool": str(_s239_tool), "preset": None, "delay": 0, "captures": []}],
+}
+_s239_src = _s239_dir / "s239_outside.json"
+_s239_src.write_text(json.dumps(_s239_cascade), encoding="utf-8")
+
+# 239a: only absolute paths outside the user and bundled folders are listed
+_s239_mixed = {"steps": [
+    {"tool": str(_s239_tool), "preset": str(_s239_dir / "p.json")},
+    {"tool": "tools/nmap.json", "preset": "presets/nmap/x.json"},
+    {"tool": _s239_inside, "preset": None},
+]}
+check(scaffold._cascade_outside_paths(_s239_mixed) == [str(_s239_tool), str(_s239_dir / "p.json")],
+      f"239a: outside paths listed, relative and in-folder paths not "
+      f"({scaffold._cascade_outside_paths(_s239_mixed)!r})")
+
+# 239b: the real prompt names the path as plain text and defaults to not loading;
+# nothing is shown when every path is inside the Scaffold folders
+_s239_shown = []
+_s239_orig_exec = QMessageBox.exec
+
+
+def _s239_fake_exec(box):
+    _s239_shown.append((box.text(), box.textFormat()))
+    return 0
+
+
+QMessageBox.exec = _s239_fake_exec
+try:
+    _s239_ok = scaffold._confirm_cascade_outside_paths(None, _s239_cascade)
+    _s239_ok_inside = scaffold._confirm_cascade_outside_paths(
+        None, {"steps": [{"tool": "tools/nmap.json"}]})
+finally:
+    QMessageBox.exec = _s239_orig_exec
+check(_s239_ok is False and len(_s239_shown) == 1 and str(_s239_tool) in _s239_shown[0][0]
+      and _s239_shown[0][1] == Qt.TextFormat.PlainText,
+      f"239b: outside path prompts in plain text and doesn't load by default ({_s239_shown!r})")
+check(_s239_ok_inside is True, "239b: no prompt when every path is inside the Scaffold folders")
+
+# 239c: Import Cascade asks, and declining copies nothing
+_s239_calls = []
+_s239_answer = [False]
+
+
+def _s239_confirm(parent, data):
+    _s239_calls.append(data.get("name"))
+    return _s239_answer[0]
+
+
+scaffold._confirm_cascade_outside_paths = _s239_confirm
+_s239_orig_getopen = _s239_QFileDialog.getOpenFileName
+_s239_QFileDialog.getOpenFileName = lambda *a, **kw: (str(_s239_src), "")
+_s239_dest = scaffold._cascades_dir() / "s239_outside.json"
+_s239_dest.unlink(missing_ok=True)
+_s239_win = scaffold.MainWindow()
+try:
+    _s239_win.cascade_dock._on_import_cascade()
+    check(_s239_calls == ["s239_outside"] and not _s239_dest.exists(),
+          f"239c: declining the prompt imports nothing (calls {_s239_calls}, "
+          f"exists {_s239_dest.exists()})")
+    _s239_answer[0] = True
+    _s239_win.cascade_dock._on_import_cascade()
+    check(_s239_dest.exists(), "239c: accepting the prompt imports the cascade")
+
+    # 239d: dropping the file asks too, and declining leaves the steps alone
+    _s239_calls.clear()
+    _s239_answer[0] = False
+    _s239_win.dropEvent(_S206MockDropEvent([_S206MockUrl(str(_s239_src))]))
+    check(_s239_calls == ["s239_outside"]
+          and not any(s.get("tool_path") for s in _s239_win.cascade_dock._slots),
+          f"239d: a dropped cascade asks first; declining loads no steps (calls {_s239_calls})")
+finally:
+    _s239_QFileDialog.getOpenFileName = _s239_orig_getopen
+    scaffold._confirm_cascade_outside_paths = lambda parent, data: True
+    _s239_dest.unlink(missing_ok=True)
+    _s239_win.close()
+    _s239_win.deleteLater()
+    app.processEvents()
+
+# 239e: a binary found only through Custom PATH Directories reaches the
+# elevation wrapper as a full path (pkexec resets PATH, so a bare name
+# could fail there)
+_s239_bindir = _s239_dir / "bin"
+_s239_bindir.mkdir()
+_s239_bin = _s239_bindir / ("s239bin.exe" if sys.platform == "win32" else "s239bin")
+_s239_bin.write_text("", encoding="utf-8")
+_s239_bin.chmod(0o755)
+_s239_orig_find = scaffold._find_elevation_tool
+_s239_orig_already = scaffold._check_already_elevated
+scaffold._find_elevation_tool = lambda: "fake-elev"
+scaffold._check_already_elevated = lambda: False
+scaffold._set_custom_paths([str(_s239_bindir)])
+try:
+    with _patch_stderr():
+        _s239_win = scaffold.MainWindow(tool_path=str(_s239_tool))
+        _s239_win.form.elevation_check.setChecked(True)
+        _s239_win._on_run_stop()
+        app.processEvents()
+    _s239_hist = getattr(_s239_win, "_history_display", "") or ""
+    # normcase: Windows' which() may report the extension as .EXE
+    check(_s239_hist.startswith("fake-elev")
+          and os.path.normcase(str(_s239_bin)) in os.path.normcase(_s239_hist),
+          f"239e: elevation gets the resolved full path ({_s239_hist!r})")
+finally:
+    scaffold._set_custom_paths([])
+    scaffold._find_elevation_tool = _s239_orig_find
+    scaffold._check_already_elevated = _s239_orig_already
+    if _s239_win.process is not None:
+        _s239_win.process.kill()
+        _s239_win.process.waitForFinished(3000)
+    _s239_win.close()
+    _s239_win.deleteLater()
+    app.processEvents()
+shutil.rmtree(_s239_dir, ignore_errors=True)
 
 
 # =====================================================================

@@ -4129,6 +4129,69 @@ def _prompt_cascade_missing_deps(parent, missing_tools: list[str], missing_prese
     box = QMessageBox(parent)
     box.setIcon(QMessageBox.Icon.Warning)
     box.setWindowTitle("Missing cascade dependencies")
+    box.setTextFormat(Qt.TextFormat.PlainText)  # paths come from the file
+    box.setText("\n".join(parts))
+    continue_btn = box.addButton("Continue", QMessageBox.ButtonRole.AcceptRole)
+    cancel_btn = box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(cancel_btn)
+    box.exec()
+    return box.clickedButton() is continue_btn
+
+
+def _cascade_outside_paths(cascade_data: dict) -> list[str]:
+    """Return the step tool/preset paths that point outside the Scaffold folders.
+
+    Relative paths can't escape the data folder (_cascade_path_is_safe), but
+    absolute ones are allowed so a cascade can use a schema kept anywhere.
+    In a cascade from someone else, an absolute path picks which schema, and
+    so which binary, runs; callers ask before loading one.
+    """
+    roots = []
+    for root in (_user_data_root(), _bundled_root()):
+        try:
+            roots.append(root.resolve())
+        except OSError:
+            pass
+    outside: list[str] = []
+    for step in cascade_data.get("steps", []) or []:
+        if not isinstance(step, dict):
+            continue
+        for key in ("tool", "preset"):
+            value = step.get(key)
+            if not isinstance(value, str) or not value:
+                continue
+            p = Path(value)
+            if not p.is_absolute():
+                continue
+            try:
+                resolved = p.resolve()
+            except (OSError, ValueError):
+                outside.append(value)
+                continue
+            if not any(resolved.is_relative_to(r) for r in roots):
+                outside.append(value)
+    return outside
+
+
+def _confirm_cascade_outside_paths(parent, cascade_data: dict) -> bool:
+    """Ask before loading a cascade that reads files outside the Scaffold folders.
+
+    Returns True to proceed. Shows nothing when every path is inside them.
+    """
+    outside = _cascade_outside_paths(cascade_data)
+    if not outside:
+        return True
+    parts = ["This cascade loads files from outside the Scaffold folders:"]
+    parts.extend(f"  • {p}" for p in outside)
+    parts.append("")
+    parts.append(
+        "A tool schema decides which program runs. Only continue if you "
+        "trust this cascade and know these files."
+    )
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.Warning)
+    box.setWindowTitle("Files outside Scaffold")
+    box.setTextFormat(Qt.TextFormat.PlainText)  # paths come from the file
     box.setText("\n".join(parts))
     continue_btn = box.addButton("Continue", QMessageBox.ButtonRole.AcceptRole)
     cancel_btn = box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
@@ -9178,6 +9241,9 @@ class CascadeSidebar(QDockWidget):
             )
             return
 
+        if not _confirm_cascade_outside_paths(self, data):
+            return
+
         missing_tools, missing_presets = _check_cascade_dependencies(data)
         if missing_tools or missing_presets:
             if not _prompt_cascade_missing_deps(self, missing_tools, missing_presets):
@@ -11656,6 +11722,8 @@ class MainWindow(QMainWindow):
                     )
                     if answer != QMessageBox.StandardButton.Yes:
                         return
+                if not _confirm_cascade_outside_paths(self, data):
+                    return
                 missing_tools, missing_presets = _check_cascade_dependencies(data)
                 if missing_tools or missing_presets:
                     if not _prompt_cascade_missing_deps(self, missing_tools, missing_presets):
