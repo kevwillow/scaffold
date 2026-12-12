@@ -8545,11 +8545,11 @@ class CascadeSidebar(QDockWidget):
             self._add_slot_widget(i)
 
         # Restore loop mode
-        self._loop_enabled = int(self._main_window.settings.value("cascade/loop_mode", 0) or 0) == 1
+        self._loop_enabled = _settings_int(self._main_window.settings, "cascade/loop_mode", 0) == 1
         self._style_loop_btn()
 
         # Restore stop-on-error mode
-        self._stop_on_error = int(self._main_window.settings.value("cascade/stop_on_error", 0) or 0) == 1
+        self._stop_on_error = _settings_int(self._main_window.settings, "cascade/stop_on_error", 0) == 1
         self._style_stop_on_error_btn()
 
         # Restore cascade variables
@@ -9805,7 +9805,7 @@ class CascadeSidebar(QDockWidget):
                     )
                     return
                 # Schema-hash gate: cascades run unattended, so a stale preset
-                # would silently produce a wrong command. UI mode (line ~8931)
+                # would silently produce a wrong command. UI mode (_on_slot_clicked)
                 # warns instead — correct there, since a human can react.
                 # An absent or placeholder _schema_hash is treated as legacy (mirrors UI guard).
                 saved_hash = preset_data.get("_schema_hash")
@@ -9948,6 +9948,17 @@ class CascadeSidebar(QDockWidget):
         if missing:
             self._cascade_finish_status = "error_halted"
             self._chain_cleanup("Cascade stopped: required fields missing")
+            return
+
+        # Fields that fail their schema validation pattern block a run in the
+        # GUI (_on_run_stop); name them here instead of "failed to start".
+        invalid = self._main_window.form.invalid_fields()
+        if invalid:
+            names = ", ".join(
+                self._main_window.form.fields[key]["arg"]["name"] for key in invalid
+            )
+            self._cascade_finish_status = "error_halted"
+            self._chain_cleanup(f"Cascade stopped: invalid input in {names}")
             return
 
         self._chain_state = CHAIN_RUNNING
@@ -10216,7 +10227,7 @@ class CascadeSidebar(QDockWidget):
         # _cascade_finish_status is intentionally NOT reset here. It persists
         # until the next _on_run_chain() so callers (and Section 179 tests)
         # can read the final status of the last run. The field is reset to
-        # None at the start of each new run at _on_run_chain (~line 6900).
+        # None at the start of each new run in _on_run_chain().
 
         self._chain_state = CHAIN_IDLE
         self._chain_gen += 1

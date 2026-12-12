@@ -33410,6 +33410,24 @@ _s237_req_tool.write_text(json.dumps({
 _s237_rc, _, _s237_err = _s237_headless(_s237_cascade("halt", [{"tool": str(_s237_req_tool)}]))
 check(_s237_rc == 2, f"237c1: halted cascade exits 2 (got {_s237_rc}, stderr {_s237_err[-200:]!r})")
 
+# 237c1b: a step whose field fails its validation pattern halts and names the field
+_s237_val_data = {
+    "_format": "scaffold_schema", "tool": "s237_val", "binary": sys.executable,
+    "description": "d", "arguments": [_s237_arg("Digits", "-c", validation="^[0-9]+$")],
+}
+_s237_val_tool = _s237_dir / "s237_val.json"
+_s237_val_tool.write_text(json.dumps(_s237_val_data), encoding="utf-8")
+_s237_val_preset = _s237_dir / "s237_val_bad.json"
+_s237_val_preset.write_text(json.dumps({
+    "_format": "scaffold_preset", "_tool": "s237_val", "_subcommand": None,
+    "_schema_hash": scaffold.schema_hash(_s237_val_data), "-c": "abc",
+}), encoding="utf-8")
+_s237_rc, _s237_out, _s237_err = _s237_headless(_s237_cascade(
+    "invalid", [{"tool": str(_s237_val_tool), "preset": str(_s237_val_preset)}]))
+check(_s237_rc == 2 and "invalid input in Digits" in (_s237_out + _s237_err),
+      f"237c1b: invalid field halts the cascade by name "
+      f"(got {_s237_rc}, {(_s237_out + _s237_err)[-200:]!r})")
+
 # 237c2: a cascade with no runnable step doesn't report success
 _s237_rc, _, _s237_err = _s237_headless(_s237_cascade("empty", [{"tool": None}]))
 check(_s237_rc == 1, f"237c2: cascade with nothing to run exits 1 (got {_s237_rc})")
