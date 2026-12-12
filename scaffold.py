@@ -2320,6 +2320,7 @@ class ToolForm(QWidget):
 
     def _apply_dependencies(self) -> None:
         """Wire up enable/disable signals for all fields that have a depends_on parent."""
+        self._dependents = {}
         for key, field in self.fields.items():
             dep_flag = field["arg"]["depends_on"]
             if not dep_flag:
@@ -2336,17 +2337,20 @@ class ToolForm(QWidget):
                       f"Field left enabled (fail-open).", file=sys.stderr)
                 continue
             parent_field = self.fields[parent_key]
-            # Set initial disabled state
-            field["widget"].setEnabled(self._is_field_active(parent_key))
-            field["label"].setEnabled(self._is_field_active(parent_key))
+            self._dependents.setdefault(parent_key, []).append(key)
             # Connect parent changes
-            self._connect_dependency(parent_key, parent_field, child_field=field)
+            self._connect_dependency(parent_key, parent_field, child_key=key)
+        # Set the initial enabled states. Each update walks down its chain,
+        # so the result doesn't depend on the order fields were declared in.
+        for parent_key, children in self._dependents.items():
+            for child_key in children:
+                self._update_dependent(parent_key, child_key, emit=False)
 
-    def _connect_dependency(self, parent_key: tuple, parent_field: dict, child_field: dict) -> None:
+    def _connect_dependency(self, parent_key: tuple, parent_field: dict, child_key: tuple) -> None:
         """Connect the appropriate change signal on the parent widget to update the child's enabled state."""
         self._connect_changed(
             parent_field["widget"],
-            lambda: self._update_dependent(parent_key, child_field),
+            lambda: self._update_dependent(parent_key, child_key),
         )
 
     @staticmethod
@@ -2369,17 +2373,38 @@ class ToolForm(QWidget):
         elif hasattr(w, '_line_edit'):
             w._line_edit.textChanged.connect(lambda *_: slot())
 
-    def _update_dependent(self, parent_key: tuple, child_field: dict) -> None:
-        """Enable or disable a dependent field based on the parent's current value."""
+    def _update_dependent(self, parent_key: tuple, child_key: tuple, *, emit: bool = True,
+                          _seen: set | None = None) -> None:
+        """Enable or disable a dependent field based on the parent's current value.
+
+        Disabling a widget emits no value-change signal, so the child's own
+        dependents are updated here too: a chain C -> B -> A turns C off
+        when A is cleared. _seen stops a depends_on cycle from recursing
+        forever.
+        """
+        _seen = set() if _seen is None else _seen
+        if child_key in _seen:
+            return
+        _seen.add(child_key)
+        child_field = self.fields[child_key]
         active = self._is_field_active(parent_key)
         child_field["widget"].setEnabled(active)
         child_field["label"].setEnabled(active)
-        self.command_changed.emit()
+        for grandchild_key in self._dependents.get(child_key, []):
+            self._update_dependent(child_key, grandchild_key, emit=False, _seen=_seen)
+        if emit:
+            self.command_changed.emit()
 
     def _is_field_active(self, key: tuple) -> bool:
-        """Return True if the given field's widget has a meaningful value."""
+        """Return True if the given field's widget has a meaningful value.
+
+        A field disabled by its own depends_on parent is inactive whatever
+        it holds (isEnabledTo ignores the form's own enabled state).
+        """
         field = self.fields[key]
         w = field["widget"]
+        if not w.isEnabledTo(self):
+            return False
         if isinstance(w, QCheckBox):
             return w.isChecked()
         if isinstance(w, QLineEdit):

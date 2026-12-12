@@ -32991,6 +32991,39 @@ check(_s236_cmd == ["gr236", "--fmt", "b"], f"236i: only one group member reache
 _s236_close(_s236_win)
 
 
+# 236j: depends_on chains: clearing the root disables every level below it
+_s236_dep = _s236_tool("dep236", [
+    {"name": "Gss", "flag": "--gss", "type": "boolean", "depends_on": "--socks"},
+    {"name": "Svc", "flag": "--svc", "type": "string", "depends_on": "--gss"},
+    {"name": "Socks", "flag": "--socks", "type": "string"},
+])
+_s236_win = scaffold.MainWindow(tool_path=_s236_dep)
+_s236_f = _s236_win.form
+_s236_G = _s236_f.GLOBAL
+_s236_sv = _s236_f.fields[(_s236_G, "--svc")]["widget"]
+check(not _s236_sv.isEnabled(),
+      "236j: a grandchild starts disabled whatever order the fields are declared in")
+_s236_f.fields[(_s236_G, "--socks")]["widget"].setText("host:1080")
+_s236_f.fields[(_s236_G, "--gss")]["widget"].setChecked(True)
+_s236_sv.setText("rcmd")
+check(_s236_sv.isEnabled() and "--svc" in _s236_f.build_command()[0],
+      "236j: the whole chain is enabled once every parent is set")
+_s236_f.fields[(_s236_G, "--socks")]["widget"].setText("")
+_s236_cmd, _ = _s236_f.build_command()
+check(not _s236_sv.isEnabled() and "--svc" not in _s236_cmd and "--gss" not in _s236_cmd,
+      f"236j: clearing the root disables the grandchild too ({_s236_cmd})")
+_s236_close(_s236_win)
+# a cycle (rejected by validation, but the form must not recurse forever)
+_s236_cyc_data = {"tool": "cyc236", "binary": "cyc236", "description": "d", "subcommands": None,
+                  "arguments": [{"name": "A", "flag": "--a", "type": "boolean", "depends_on": "--b"},
+                                {"name": "B", "flag": "--b", "type": "boolean", "depends_on": "--a"}]}
+_s236_cyc_form = scaffold.ToolForm(scaffold.normalize_tool(_s236_cyc_data))
+_s236_cyc_form.fields[(_s236_cyc_form.GLOBAL, "--a")]["widget"].setChecked(True)
+check(True, "236j: a depends_on cycle does not recurse forever")
+_s236_cyc_form.deleteLater()
+app.processEvents()
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
