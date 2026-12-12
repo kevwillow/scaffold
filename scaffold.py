@@ -10437,7 +10437,7 @@ class MainWindow(QMainWindow):
             "About Scaffold",
             f"<b>Scaffold {__version__}</b><br><br>"
             "Dynamic GUI form generator for CLI tools.<br>"
-            "License: PolyForm Noncommercial 1.0.0<br><br>"
+            "License: GNU AGPL v3.0<br><br>"
             "<a href='https://github.com/kevwillow/scaffold'>github.com/kevwillow/scaffold</a>",
         )
 
@@ -10471,9 +10471,9 @@ class MainWindow(QMainWindow):
 
             "<h3>Command Preview</h3>"
             "<p>The bottom of the window shows the assembled command in real "
-            "time. Copy Command places it on the clipboard. On Windows, a "
-            "CMD/PowerShell dropdown switches the quoting style for the copied "
-            "command.</p>"
+            "time. Copy Command places it on the clipboard. The arrow next to "
+            "it picks the quoting style: Bash, PowerShell, CMD, or Generic "
+            "(display only, not quoted for any shell).</p>"
 
             "<h3>Running</h3>"
             "<p>Run with the Run button, Ctrl+Enter, or bare Enter when focus "
@@ -10489,7 +10489,7 @@ class MainWindow(QMainWindow):
             "<h3>History</h3>"
             "<p>View \u2192 History (Ctrl+H) lists previous runs of the current "
             "tool. Clicking an entry restores that run's preset into the form. "
-            "History can be exported to JSON.</p>"
+            "Cascade History (Ctrl+Shift+H) can be exported to JSON.</p>"
 
             "<h3>Creating New Schemas</h3>"
             "<p>Place new JSON schema files in the <code>tools/</code> folder. "
@@ -10628,7 +10628,14 @@ class MainWindow(QMainWindow):
             "  Ctrl+Enter      Run Command\n"
             "  Enter           Run Command (when not typing)\n"
             "  Shift+Enter     Run Cascade (when not typing)\n"
-            "  Escape          Stop Process / Close Search"
+            "  Escape          Stop Process / Close Search\n"
+            "\n"
+            "<b>Cascade</b>\n"
+            "  Ctrl+Shift+A    Add Step\n"
+            "  Ctrl+P          Pause / Resume Cascade\n"
+            "  Ctrl+.          Stop Cascade\n"
+            "  Ctrl+Shift+L    Toggle Loop\n"
+            "  Ctrl+Shift+E    Toggle Stop on Error"
             "</pre>"
         )
         QMessageBox.information(self, "Keyboard Shortcuts", shortcuts)
@@ -12651,10 +12658,6 @@ class MainWindow(QMainWindow):
         self._record_history_entry(-1, error=_error_tokens.get(error, "unknown"))
         self._set_output_summary(
             (_error_tokens.get(error, "error").replace("_", " "), "error", None, None))
-        self.run_btn.setEnabled(True)
-        self.run_btn.setText("Run")
-        self._style_run_btn()
-        self._update_preview()
         # Clean up timers and process — needed for FailedToStart where
         # _on_finished() is never called.  Harmless double-set for Crashed.
         self._timeout_timer.stop()

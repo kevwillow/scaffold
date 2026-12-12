@@ -33149,6 +33149,20 @@ _s236_cd.deleteLater()
 app.processEvents()
 
 
+# 236p: the About box names the real license (AGPL v3, as LICENSE says)
+_s236_about = []
+_s236_saved_about = QMessageBox.about
+QMessageBox.about = staticmethod(lambda *a, **kw: _s236_about.append(a[2]))
+try:
+    _s236_win = scaffold.MainWindow()
+    _s236_win._on_about()
+    _s236_close(_s236_win)
+finally:
+    QMessageBox.about = _s236_saved_about
+check(_s236_about and "AGPL" in _s236_about[0] and "PolyForm" not in _s236_about[0],
+      f"236o: About names the AGPL license ({_s236_about!r})")
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
