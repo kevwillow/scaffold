@@ -28748,8 +28748,9 @@ check(_s208_n0 is not None and _s208_n0.text() == "prod box",
 check(_s208_n1 is not None and _s208_n1.text() == "lab vm",
       f"208B.3b: row 1 Notes cell shows 'lab vm' "
       f"(got {_s208_n1.text() if _s208_n1 else None!r})")
-# Tooltip mirrors the notes text so elided rendering still surfaces full content
-check(_s208_n0.toolTip() == "prod box",
+# Tooltip mirrors the notes text so elided rendering still surfaces full
+# content (wrapped by _plain_tooltip so the note shows literally)
+check(_s208_n0.toolTip() == scaffold._plain_tooltip("prod box"),
       f"208B.3c: Notes tooltip mirrors text (got {_s208_n0.toolTip()!r})")
 _s208_b3_dlg.deleteLater()
 
