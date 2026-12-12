@@ -164,7 +164,7 @@ To open a specific tool directly: `python scaffold.py scaffold_data/tools/nmap.j
 - **Subcommand support**: multi-level commands like `git clone` or `ansible-galaxy role install`
 - **Command history**: browse and restore past runs per tool (Ctrl+H), with a filter bar
 - **Cascade history**: record, browse and restore past cascade runs (Ctrl+Shift+H), with export
-- **Password masking**: values show as `********` in the command preview, output, history and clipboard
+- **Password masking**: values show as `********` in the command preview, the command line echoed in the output, history and clipboard
 - **Auto-save and crash recovery**: form state is saved automatically and offered back on the next launch
 - **Collapsible display groups**: organize large forms into sections
 - **Field search**: find any field by name, flag or description (Ctrl+F)
@@ -282,7 +282,7 @@ Scaffold makes zero network calls. There's no telemetry, no update check, no ana
 ### Additional hardening
 
 - **Atomic writes**: presets, autosave and cascade files are written to a temp file and then renamed into place, so a crash mid-write can't leave a half-written file behind
-- **Password masking**: password values are masked in the command preview, the output panel, history entries and the clipboard, and copying a command that contains a password asks you first
+- **Password masking**: password values are masked in the command preview, the command line echoed in the output panel, history entries and the clipboard, and copying a command that contains a password asks you first. Scaffold can't mask what the tool itself prints, so a tool that echoes its password will show it
 - **Capture injection guard**: if a cascade capture resolves to something that looks like a flag, Scaffold catches it, and with stop-on-error on it halts the chain so the value can't be read as an option
 - **Batch files on Windows**: Windows runs `.bat` and `.cmd` files through cmd.exe, which re-reads their arguments, so Scaffold refuses arguments to them that contain cmd.exe command characters (`& | < > ^ % ! " ( )`)
 - **File text shown as text**: names and descriptions from schema, preset and cascade files are always displayed literally, never as HTML
@@ -412,6 +412,11 @@ The main use is script-based tools. Write a schema with `"binary": "myscript.py"
 | **Ctrl+G** | Toggle cascade panel |
 | **Ctrl+B** | Tool list |
 | **Ctrl+Q** | Quit |
+| **Ctrl+Shift+A** | Add a cascade step |
+| **Ctrl+P** | Pause or resume the cascade |
+| **Ctrl+.** | Stop the cascade |
+| **Ctrl+Shift+L** | Toggle cascade loop mode |
+| **Ctrl+Shift+E** | Toggle cascade stop-on-error |
 
 ## Command-Line Usage
 

@@ -3376,7 +3376,8 @@ for _pname in ("delete_me", "delete_me2", "delete_me3"):
     if _pd.is_dir():
         shutil.rmtree(_pd)
 
-# 187j: PresetPicker edit mode delete includes git restore tip and actually deletes
+# 187j: PresetPicker edit mode delete names the preset (with no git restore
+# tip: presets/ is gitignored, so `git checkout` can't restore one) and deletes
 window._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
 app.processEvents()
 _preset_dir_j = scaffold._presets_dir(window.data["tool"])
@@ -3411,11 +3412,11 @@ finally:
 check(len(_captured_question_args_j) == 1, "187j: preset delete dialog was shown")
 if _captured_question_args_j:
     _dialog_text_j = _captured_question_args_j[0][2]
-    check("git checkout" in _dialog_text_j, "187j: preset delete dialog includes git restore tip")
-    check("presets/" in _dialog_text_j, "187j: preset delete dialog includes preset path")
+    check("git checkout" not in _dialog_text_j, "187j: preset delete dialog has no stale git restore tip")
+    check("test_del_tip" in _dialog_text_j, "187j: preset delete dialog names the preset")
 else:
-    check(False, "187j: preset delete dialog includes git restore tip")
-    check(False, "187j: preset delete dialog includes preset path")
+    check(False, "187j: preset delete dialog has no stale git restore tip")
+    check(False, "187j: preset delete dialog names the preset")
 
 check(not _preset_file_j.exists(), "187j: preset file actually deleted from disk")
 _pp_j.close()
@@ -28747,8 +28748,9 @@ check(_s208_n0 is not None and _s208_n0.text() == "prod box",
 check(_s208_n1 is not None and _s208_n1.text() == "lab vm",
       f"208B.3b: row 1 Notes cell shows 'lab vm' "
       f"(got {_s208_n1.text() if _s208_n1 else None!r})")
-# Tooltip mirrors the notes text so elided rendering still surfaces full content
-check(_s208_n0.toolTip() == "prod box",
+# Tooltip mirrors the notes text so elided rendering still surfaces full
+# content (wrapped by _plain_tooltip so the note shows literally)
+check(_s208_n0.toolTip() == scaffold._plain_tooltip("prod box"),
       f"208B.3c: Notes tooltip mirrors text (got {_s208_n0.toolTip()!r})")
 _s208_b3_dlg.deleteLater()
 
@@ -32713,10 +32715,460 @@ app.processEvents()
 shutil.rmtree(_s235_dir, ignore_errors=True)
 
 
+
+# =====================================================================
+print("\n=== SECTION 236: Review fixes: form, window, quoting, masking ===")
+# =====================================================================
+_s236_dir = Path(tempfile.mkdtemp(prefix="scaffold_test236_"))
+
+
+def _s236_tool(name, arguments, subcommands=None, binary=None):
+    """Write a minimal schema and return its path."""
+    path = _s236_dir / f"{name}.json"
+    path.write_text(json.dumps({
+        "tool": name, "binary": binary or name, "description": "d",
+        "arguments": arguments, "subcommands": subcommands,
+    }), encoding="utf-8")
+    return str(path)
+
+
+def _s236_close(w):
+    if w.process and w.process.state() != QProcess.ProcessState.NotRunning:
+        w.process.kill()
+        w.process.waitForFinished(3000)
+    w.close()
+    w.deleteLater()
+    app.processEvents()
+
+
+# 236a: Copy as CMD doubles the backslashes before a literal quote, so a
+# token like a\"b survives MSVCRT argv parsing (it used to swallow the next
+# argument into the quoted one).
+check(scaffold._format_cmd(["p", 'a\\"b', "next"]) == 'p "a\\\\""b" next',
+      f"236a: CMD doubles backslashes before a quote "
+      f"({scaffold._format_cmd(['p', 'a' + chr(92) + chr(34) + 'b', 'next'])!r})")
+if sys.platform == "win32":
+    import subprocess
+    _s236_echo = _s236_dir / "echo_argv.py"
+    _s236_echo.write_text("import sys, json\nsys.stdout.write(json.dumps(sys.argv[1:]))\n",
+                          encoding="utf-8")
+    _s236_bad = []
+    for _s236_args in (['a\\"b', "next"], ['\\"', "x"], ['foo\\"', "bar"],
+                       ['a\\\\"b c', "z"], ['\\"%', "q"], ['"%"\\', "e"]):
+        _s236_line = scaffold._format_cmd([sys.executable, str(_s236_echo), *_s236_args])
+        _s236_r = subprocess.run(f'cmd /d /s /c "{_s236_line}"', capture_output=True, text=True)
+        if _s236_r.stdout != json.dumps(_s236_args):
+            _s236_bad.append((_s236_args, _s236_r.stdout))
+    check(not _s236_bad, f"236a: Copy as CMD round-trips backslash-quote through cmd.exe ({_s236_bad!r})")
+
+
+# 236b: Escape stops a running process on a shown window. The field search
+# row is always visible, so it used to swallow Escape whenever a form was up.
+_s236_sleep = _s236_tool("sleep236", [{"name": "Code", "flag": "-c", "type": "string"}],
+                         binary=sys.executable)
+_s236_win = scaffold.MainWindow(tool_path=_s236_sleep)
+_s236_win.show()
+app.processEvents()
+_s236_win.form._set_field_value((_s236_win.form.GLOBAL, "-c"), "import time; time.sleep(20)")
+_s236_win._on_run_stop()
+app.processEvents()
+_s236_started = (_s236_win.process is not None
+                 and _s236_win.process.waitForStarted(5000))
+check(_s236_started and _s236_win.form._search_row_widget.isVisible(),
+      "236b: precondition: process running and field search row visible")
+_s236_win._shortcut_stop()
+app.processEvents()
+check(_s236_win.run_btn.text() == "Stopping..."
+      or _s236_win.process is None
+      or _s236_win.process.state() == QProcess.ProcessState.NotRunning,
+      f"236b: Escape stops the running process (button {_s236_win.run_btn.text()!r})")
+if _s236_win.process:
+    _s236_win.process.waitForFinished(5000)
+app.processEvents()
+# 236b2: with text in the field search, Escape clears the search first
+_s236_win.form._search_bar.setText("code")
+_s236_win._shortcut_stop()
+check(_s236_win.form._search_bar.text() == "",
+      "236b: Escape clears an active field search")
+_s236_close(_s236_win)
+
+
+# 236c: password masking is driven by assembly, not by re-parsing tokens
+_s236_pw = _s236_tool("pw236", [
+    {"name": "Note", "flag": "--note", "type": "string"},
+    {"name": "Pass", "flag": "-p", "type": "password"},
+    {"name": "Glued", "flag": "-k", "type": "password", "separator": "none"},
+    {"name": "Kport", "flag": "-kport", "type": "string"},
+    {"name": "Eq", "flag": "--token", "type": "password", "separator": "equals"},
+])
+_s236_win = scaffold.MainWindow(tool_path=_s236_pw)
+_s236_f = _s236_win.form
+_s236_G = _s236_f.GLOBAL
+# A value equal to the password flag no longer shifts the mask onto the flag
+_s236_f._set_field_value((_s236_G, "--note"), "-p")
+_s236_f._set_field_value((_s236_G, "-p"), "secretA")
+# A glued password whose text makes the token look like a longer flag
+_s236_f._set_field_value((_s236_G, "-k"), "portsecretB")
+_s236_f._set_field_value((_s236_G, "--token"), "secretC")
+_s236_cmd, _ = _s236_f.build_command()
+_s236_masked = _s236_f._mask_passwords_for_display(_s236_cmd)
+_s236_joined = " ".join(_s236_masked)
+check("secret" not in _s236_joined,
+      f"236c: no password text survives masking ({_s236_masked!r})")
+check(_s236_masked == ["pw236", "--note", "-p", "-p", "********", "-k********",
+                       "--token=********"],
+      f"236c: masked command keeps every non-secret token ({_s236_masked!r})")
+# An elevation prefix and a resolved binary path still line up
+_s236_pref = ["gsudo", "C:/x/pw236.exe"] + _s236_cmd[1:]
+_s236_pm = _s236_f._mask_passwords_for_display(_s236_pref)
+check(_s236_pm[:2] == ["gsudo", "C:/x/pw236.exe"] and "secret" not in " ".join(_s236_pm),
+      f"236c: masking works under an elevation prefix ({_s236_pm!r})")
+# A command that no longer matches the form still has the secrets removed
+_s236_stale = ["pw236", "-kportsecretB", "x=secretA"]
+_s236_sm = _s236_f._mask_passwords_for_display(_s236_stale)
+check("secret" not in " ".join(_s236_sm),
+      f"236c: fallback masks secrets in a command built earlier ({_s236_sm!r})")
+_s236_close(_s236_win)
+
+# 236c2: a subcommand password flag that shares its name with a global
+# space-separated flag is still masked
+_s236_sc = _s236_tool("sc236", [{"name": "P", "flag": "-p", "type": "string"}],
+                      subcommands=[{"name": "login", "description": "d", "arguments": [
+                          {"name": "P", "flag": "-p", "type": "password", "separator": "none"}]}])
+_s236_win = scaffold.MainWindow(tool_path=_s236_sc)
+_s236_f = _s236_win.form
+_s236_f.sub_combo.setCurrentIndex(_s236_f.sub_combo.findData("login"))
+_s236_f._set_field_value((_s236_f.GLOBAL, "-p"), "public")
+_s236_f._set_field_value(("login", "-p"), "hunter2")
+_s236_cmd, _ = _s236_f.build_command()
+_s236_masked = _s236_f._mask_passwords_for_display(_s236_cmd)
+check("hunter2" not in " ".join(_s236_masked) and "public" in _s236_masked,
+      f"236c: scoped password masked, same-named global flag kept ({_s236_masked!r})")
+_s236_close(_s236_win)
+
+
+# 236d: an invalid validation regex drops only the check; a password field
+# keeps its masked widget instead of falling back to a clear-text line edit
+_s236_rx = _s236_tool("rx236", [
+    {"name": "Secret", "flag": "--secret", "type": "password", "validation": "[unclosed"},
+])
+with _patch_stderr() as _s236_err:
+    _s236_win = scaffold.MainWindow(tool_path=_s236_rx)
+_s236_w = _s236_win.form.fields[(_s236_win.form.GLOBAL, "--secret")]["widget"]
+_s236_le = getattr(_s236_w, "_line_edit", _s236_w)
+check(_s236_le.echoMode() == QLineEdit.EchoMode.Password,
+      "236d: password widget stays masked when its validation regex is invalid")
+check("invalid validation regex" in _s236_err.getvalue(),
+      "236d: the invalid regex is reported on stderr")
+_s236_close(_s236_win)
+with _patch_stderr():
+    _s236_fb = scaffold.ToolForm.__new__(scaffold.ToolForm)
+    _s236_fbw = scaffold.ToolForm._build_widget(_s236_fb, {"name": "x", "type": "password"}, ("", "x"))
+check(_s236_fbw.echoMode() == QLineEdit.EchoMode.Password,
+      "236d: the fallback widget for a password field is masked")
+
+
+# 236e: input failing a validation pattern blocks the run, as the README says
+_s236_v = _s236_tool("val236", [
+    {"name": "Port", "flag": "--port", "type": "string", "validation": "^[0-9]+$"},
+], binary=sys.executable)
+_s236_win = scaffold.MainWindow(tool_path=_s236_v)
+_s236_f = _s236_win.form
+_s236_f._set_field_value((_s236_f.GLOBAL, "--port"), "abc")
+_s236_win._update_preview()
+check(not _s236_win.run_btn.isEnabled() and "Port" in _s236_win.status.text(),
+      f"236e: Run disabled and field named while input is invalid ({_s236_win.status.text()!r})")
+_s236_win._on_run_stop()
+check(_s236_win.process is None or _s236_win.process.state() == QProcess.ProcessState.NotRunning,
+      "236e: _on_run_stop refuses to run invalid input")
+_s236_f._set_field_value((_s236_f.GLOBAL, "--port"), "8080")
+_s236_win._update_preview()
+check(_s236_win.run_btn.isEnabled() and _s236_f.invalid_fields() == [],
+      "236e: valid input re-enables Run")
+_s236_close(_s236_win)
+
+
+# 236f: numeric spinboxes take their final range before any value
+_s236_num = _s236_tool("num236", [
+    {"name": "Big", "flag": "--big", "type": "integer", "default": 33554432},
+    {"name": "Bounded", "flag": "--bounded", "type": "integer", "default": 2000000, "max": 5000000},
+    {"name": "Sleep", "flag": "--sleep", "type": "float", "min": 0.0},
+    {"name": "Fine", "flag": "--fine", "type": "float", "min": 0.001, "default": 0.005},
+    {"name": "Neg", "flag": "--neg", "type": "integer", "max": -5},
+])
+_s236_win = scaffold.MainWindow(tool_path=_s236_num)
+_s236_f = _s236_win.form
+_s236_G = _s236_f.GLOBAL
+check(_s236_f.get_field_value((_s236_G, "--big")) == 33554432,
+      f"236f: a default above 999999 is not clamped ({_s236_f.get_field_value((_s236_G, '--big'))})")
+check(_s236_f.get_field_value((_s236_G, "--bounded")) == 2000000,
+      f"236f: a default inside a large max is kept ({_s236_f.get_field_value((_s236_G, '--bounded'))})")
+_s236_sw = _s236_f.fields[(_s236_G, "--sleep")]["widget"]
+_s236_sw.setValue(-0.5)
+check(_s236_sw.value() == 0.0 and _s236_f.get_field_value((_s236_G, "--sleep")) == 0.0,
+      f"236f: a float typed between the unset sentinel and min snaps to min ({_s236_sw.value()})")
+_s236_sw.setValue(_s236_sw.minimum())
+check(_s236_f.get_field_value((_s236_G, "--sleep")) is None,
+      "236f: the float sentinel still reads as unset")
+check(_s236_f.get_field_value((_s236_G, "--fine")) == 0.005,
+      f"236f: float decimals follow the schema ({_s236_f.get_field_value((_s236_G, '--fine'))})")
+_s236_nw = _s236_f.fields[(_s236_G, "--neg")]["widget"]
+_s236_nw.setValue(-10)
+check(_s236_f.get_field_value((_s236_G, "--neg")) == -10,
+      f"236f: a negative max without min still accepts values ({_s236_f.get_field_value((_s236_G, '--neg'))})")
+_s236_close(_s236_win)
+_s236_hc = json.loads((Path(scaffold.__file__).parent / "scaffold_data" / "tools" / "hashcat.json")
+                      .read_text(encoding="utf-8"))
+_s236_seg = [a for a in _s236_hc["arguments"] if a["flag"] == "--segment-size"][0]
+check(_s236_seg["default"] == 32,
+      f"236f: hashcat --segment-size defaults to 32 MB ({_s236_seg['default']})")
+
+
+# 236g: a preset value the widget can't hold falls back to the default
+# instead of keeping whatever the previous preset left there
+_s236_pv = _s236_tool("pv236", [
+    {"name": "Mode", "flag": "--mode", "type": "enum", "choices": ["a", "b", "c"], "default": "a"},
+    {"name": "Count", "flag": "--count", "type": "integer", "default": 5},
+    {"name": "Rate", "flag": "--rate", "type": "float", "default": 1.5},
+    {"name": "Level", "flag": "--level", "type": "integer", "min": 3, "max": 9},
+])
+_s236_win = scaffold.MainWindow(tool_path=_s236_pv)
+_s236_f = _s236_win.form
+_s236_G = _s236_f.GLOBAL
+_s236_f.apply_values({"--mode": "c", "--count": 7, "--rate": 2.5})
+with _patch_stderr() as _s236_err:
+    _s236_f.apply_values({"--mode": "zzz", "--count": "abc", "--rate": "x", "--level": 1})
+check(_s236_f.get_field_value((_s236_G, "--mode")) == "a",
+      f"236g: unknown enum value falls back to the default ({_s236_f.get_field_value((_s236_G, '--mode'))!r})")
+check(_s236_f.get_field_value((_s236_G, "--count")) == 5,
+      f"236g: non-integer value falls back to the default ({_s236_f.get_field_value((_s236_G, '--count'))!r})")
+check(_s236_f.get_field_value((_s236_G, "--rate")) == 1.5,
+      f"236g: non-float value falls back to the default ({_s236_f.get_field_value((_s236_G, '--rate'))!r})")
+check(_s236_f.get_field_value((_s236_G, "--level")) == 3 and "preset=1 clamped to 3" in _s236_err.getvalue(),
+      f"236g: a below-min value clamps to min, not to unset "
+      f"({_s236_f.get_field_value((_s236_G, '--level'))!r}, {_s236_err.getvalue()!r})")
+check("using the default" in _s236_err.getvalue(),
+      "236g: the fallback is reported on stderr")
+_s236_close(_s236_win)
+
+
+# 236h: a multi_enum default is checked when the form is first built
+_s236_me = _s236_tool("me236", [
+    {"name": "Fmt", "flag": "--fmt", "type": "multi_enum", "choices": ["x", "y", "z"],
+     "default": ["y", "z"]},
+])
+_s236_win = scaffold.MainWindow(tool_path=_s236_me)
+check(_s236_win.form.get_field_value((_s236_win.form.GLOBAL, "--fmt")) == ["y", "z"],
+      f"236h: multi_enum default checked on first build "
+      f"({_s236_win.form.get_field_value((_s236_win.form.GLOBAL, '--fmt'))!r})")
+_s236_close(_s236_win)
+
+
+# 236i: group exclusivity covers every widget type, not only checkboxes
+_s236_gr = _s236_tool("gr236", [
+    {"name": "Out", "flag": "--out", "type": "string", "group": "dest"},
+    {"name": "Stdout", "flag": "--stdout", "type": "boolean", "group": "dest"},
+    {"name": "Port", "flag": "--port", "type": "integer", "group": "dest"},
+    {"name": "Fmt", "flag": "--fmt", "type": "enum", "choices": ["a", "b"], "group": "dest"},
+])
+_s236_win = scaffold.MainWindow(tool_path=_s236_gr)
+_s236_f = _s236_win.form
+_s236_G = _s236_f.GLOBAL
+_s236_f.fields[(_s236_G, "--out")]["widget"].setText("file.txt")
+_s236_f.fields[(_s236_G, "--port")]["widget"].setValue(80)
+check(_s236_f.get_field_value((_s236_G, "--out")) is None
+      and _s236_f.get_field_value((_s236_G, "--port")) == 80,
+      "236i: setting a grouped integer clears a grouped string")
+_s236_f.fields[(_s236_G, "--stdout")]["widget"].setChecked(True)
+check(_s236_f.get_field_value((_s236_G, "--port")) is None
+      and _s236_f.get_field_value((_s236_G, "--stdout")) == 1,
+      "236i: checking a grouped boolean clears a grouped integer")
+_s236_fw = _s236_f.fields[(_s236_G, "--fmt")]["widget"]
+_s236_fw.setCurrentIndex(_s236_fw.findData("b"))
+check(_s236_f.get_field_value((_s236_G, "--stdout")) is None
+      and _s236_f.get_field_value((_s236_G, "--fmt")) == "b",
+      "236i: choosing a grouped enum unchecks a grouped boolean")
+_s236_cmd, _ = _s236_f.build_command()
+check(_s236_cmd == ["gr236", "--fmt", "b"], f"236i: only one group member reaches the command ({_s236_cmd})")
+_s236_close(_s236_win)
+
+
+# 236j: depends_on chains: clearing the root disables every level below it
+_s236_dep = _s236_tool("dep236", [
+    {"name": "Gss", "flag": "--gss", "type": "boolean", "depends_on": "--socks"},
+    {"name": "Svc", "flag": "--svc", "type": "string", "depends_on": "--gss"},
+    {"name": "Socks", "flag": "--socks", "type": "string"},
+])
+_s236_win = scaffold.MainWindow(tool_path=_s236_dep)
+_s236_f = _s236_win.form
+_s236_G = _s236_f.GLOBAL
+_s236_sv = _s236_f.fields[(_s236_G, "--svc")]["widget"]
+check(not _s236_sv.isEnabled(),
+      "236j: a grandchild starts disabled whatever order the fields are declared in")
+_s236_f.fields[(_s236_G, "--socks")]["widget"].setText("host:1080")
+_s236_f.fields[(_s236_G, "--gss")]["widget"].setChecked(True)
+_s236_sv.setText("rcmd")
+check(_s236_sv.isEnabled() and "--svc" in _s236_f.build_command()[0],
+      "236j: the whole chain is enabled once every parent is set")
+_s236_f.fields[(_s236_G, "--socks")]["widget"].setText("")
+_s236_cmd, _ = _s236_f.build_command()
+check(not _s236_sv.isEnabled() and "--svc" not in _s236_cmd and "--gss" not in _s236_cmd,
+      f"236j: clearing the root disables the grandchild too ({_s236_cmd})")
+_s236_close(_s236_win)
+# a cycle (rejected by validation, but the form must not recurse forever)
+_s236_cyc_data = {"tool": "cyc236", "binary": "cyc236", "description": "d", "subcommands": None,
+                  "arguments": [{"name": "A", "flag": "--a", "type": "boolean", "depends_on": "--b"},
+                                {"name": "B", "flag": "--b", "type": "boolean", "depends_on": "--a"}]}
+_s236_cyc_form = scaffold.ToolForm(scaffold.normalize_tool(_s236_cyc_data))
+_s236_cyc_form.fields[(_s236_cyc_form.GLOBAL, "--a")]["widget"].setChecked(True)
+check(True, "236j: a depends_on cycle does not recurse forever")
+_s236_cyc_form.deleteLater()
+app.processEvents()
+
+
+# 236k: autosave sees a change to only the extra flags or the subcommand
+_s236_as = _s236_tool("as236", [{"name": "V", "flag": "--v", "type": "boolean"}],
+                      subcommands=[{"name": "one", "description": "d", "arguments": []},
+                                   {"name": "two", "description": "d", "arguments": []}])
+_s236_win = scaffold.MainWindow(tool_path=_s236_as)
+_s236_rp = _s236_win._recovery_file_path()
+_s236_win._clear_recovery_file()
+_s236_win._autosave_form()
+check(_s236_rp is not None and not _s236_rp.exists(), "236k: an untouched form is not autosaved")
+_s236_win.form.extra_flags_group.setChecked(True)
+_s236_win.form.extra_flags_edit.setPlainText("--debug")
+_s236_win._autosave_form()
+check(_s236_rp.exists() and "--debug" in _s236_rp.read_text(encoding="utf-8"),
+      "236k: a change to only the extra flags is autosaved")
+_s236_win._clear_recovery_file()
+_s236_win.form.extra_flags_group.setChecked(False)
+_s236_win.form.extra_flags_edit.clear()
+_s236_win.form.sub_combo.setCurrentIndex(_s236_win.form.sub_combo.findData("two"))
+_s236_win._autosave_form()
+check(_s236_rp.exists(), "236k: a change to only the subcommand is autosaved")
+_s236_win._clear_recovery_file()
+_s236_close(_s236_win)
+
+
+# 236l: a trailing partial UTF-8 sequence is flushed at exit, not dropped
+_s236_win = scaffold.MainWindow(tool_path=_s236_sleep)
+_s236_win.form._set_field_value(
+    (_s236_win.form.GLOBAL, "-c"),
+    "import sys; sys.stdout.buffer.write(b'tail-ok' + bytes([0xe2, 0x82])); sys.stdout.flush()")
+_s236_win._on_run_stop()
+if _s236_win.process:
+    _s236_win.process.waitForFinished(10000)
+for _ in range(20):
+    app.processEvents()
+    time.sleep(0.02)
+_s236_win._flush_output()
+check("tail-ok" + chr(0xFFFD) in _s236_win.output.toPlainText(),
+      f"236l: trailing partial UTF-8 shows as U+FFFD ({_s236_win.output.toPlainText()[-60:]!r})")
+_s236_close(_s236_win)
+
+# 236m: after a read/write error the button says Stopping... until the child
+# exits, then goes back to Run
+_s236_win = scaffold.MainWindow(tool_path=_s236_sleep)
+_s236_win.form._set_field_value((_s236_win.form.GLOBAL, "-c"), "import time; time.sleep(20)")
+_s236_win._on_run_stop()
+_s236_started = _s236_win.process is not None and _s236_win.process.waitForStarted(5000)
+_s236_win._on_error(QProcess.ProcessError.ReadError)
+check(_s236_started and _s236_win.run_btn.text() == "Stopping..." and not _s236_win.run_btn.isEnabled(),
+      f"236m: Run stays locked while the errored child exits ({_s236_win.run_btn.text()!r})")
+_s236_deadline = time.monotonic() + 15
+while _s236_win.process is not None and time.monotonic() < _s236_deadline:
+    app.processEvents()
+    time.sleep(0.02)
+check(_s236_win.run_btn.text() == "Run" and _s236_win.run_btn.isEnabled(),
+      f"236m: Run is restored once the child has exited ({_s236_win.run_btn.text()!r})")
+_s236_close(_s236_win)
+
+
+# 236n: a corrupt integer setting falls back to its default instead of
+# crashing the tool load
+_s236_set = scaffold._create_settings()
+_s236_set.setValue("timeout/as236", "abc")
+_s236_set.setValue("output/height", "tall")
+try:
+    _s236_win = scaffold.MainWindow(tool_path=_s236_as)
+    _s236_ok = _s236_win.form is not None
+except (TypeError, ValueError):
+    _s236_ok = False
+check(_s236_ok, "236n: corrupt timeout and output-height settings don't break loading")
+_s236_set.remove("timeout/as236")
+_s236_set.remove("output/height")
+if _s236_ok:
+    _s236_close(_s236_win)
+check(scaffold._settings_int(_s236_set, "nope/missing", 7) == 7,
+      "236n: _settings_int returns the default for a missing key")
+
+
+# 236o: preset dialogs: validation errors are shown literally, import checks
+# value types against the tool
+_s236_ip = _s236_tool("ip236", [
+    {"name": "Mode", "flag": "--mode", "type": "enum", "choices": ["a", "b"]},
+    {"name": "N", "flag": "--n", "type": "integer"},
+])
+_s236_win = scaffold.MainWindow(tool_path=_s236_ip)
+_s236_bad = _s236_dir / "bad236.json"
+_s236_bad.write_text(json.dumps({"_format": "scaffold_preset", "--n": "<b>x</b>"}), encoding="utf-8")
+_s236_saved_open = scaffold.QFileDialog.getOpenFileName
+scaffold.QFileDialog.getOpenFileName = staticmethod(lambda *a, **kw: (str(_s236_bad), ""))
+try:
+    with _patch_qmb("warning") as _s236_msgs:
+        _s236_win._on_import_preset()
+        _s236_win._apply_preset_from_path(_s236_bad)
+finally:
+    scaffold.QFileDialog.getOpenFileName = _s236_saved_open
+check(not (scaffold._presets_dir("ip236") / "bad236.json").exists(),
+      "236o: import rejects a wrong-typed value for this tool")
+check(len(_s236_msgs) == 2 and all("<b>" not in m[1] for m in _s236_msgs),
+      f"236o: preset validation errors carry no markup ({_s236_msgs!r})")
+_s236_close(_s236_win)
+
+
+# 236q: history notes and file-derived paths in history/preset dialogs are
+# shown literally
+_s236_hd = scaffold.HistoryDialog("hd236", [
+    {"display": "x", "exit_code": 0, "timestamp": time.time(), "preset_data": {},
+     "notes": "<b>bold</b>"}])
+_s236_tip = _s236_hd.table.item(0, 2).toolTip()
+check("&lt;b&gt;" in _s236_tip and "<b>" not in _s236_tip,
+      f"236q: a history note tooltip is escaped ({_s236_tip!r})")
+_s236_hd.deleteLater()
+_s236_cd = scaffold.CascadeHistoryDialog([])
+from PySide6.QtWidgets import QTreeWidgetItem
+_s236_top = QTreeWidgetItem()
+_s236_child = QTreeWidgetItem(_s236_top)
+_s236_child.setData(0, Qt.ItemDataRole.UserRole, {"tool_path": str(_s236_dir / "<b>gone</b>.json")})
+_s236_cd.tree.selectedItems = lambda: [_s236_child]
+with _patch_qmb("warning") as _s236_msgs:
+    _s236_cd._on_restore_step()
+check(len(_s236_msgs) == 1 and "<b>" not in _s236_msgs[0][1],
+      f"236q: a missing tool path in Cascade History carries no markup ({_s236_msgs!r})")
+_s236_cd.deleteLater()
+app.processEvents()
+
+
+# 236p: the About box names the real license (AGPL v3, as LICENSE says)
+_s236_about = []
+_s236_saved_about = QMessageBox.about
+QMessageBox.about = staticmethod(lambda *a, **kw: _s236_about.append(a[2]))
+try:
+    _s236_win = scaffold.MainWindow()
+    _s236_win._on_about()
+    _s236_close(_s236_win)
+finally:
+    QMessageBox.about = _s236_saved_about
+check(_s236_about and "AGPL" in _s236_about[0] and "PolyForm" not in _s236_about[0],
+      f"236p: About names the AGPL license ({_s236_about!r})")
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
+shutil.rmtree(_s236_dir, ignore_errors=True)
 
 window.close()
 window.deleteLater()

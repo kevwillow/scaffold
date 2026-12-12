@@ -58,6 +58,7 @@ import time
 import uuid
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 VALID_TYPES = {"boolean", "string", "text", "integer", "float", "enum", "multi_enum", "file", "directory", "password"}
 VALID_SEPARATORS = {"space", "equals", "none"}
@@ -111,6 +112,14 @@ def _user_id() -> str:
         return os.getlogin()
     except OSError:
         return "default"
+
+
+def _settings_int(settings, key: str, default: int) -> int:
+    """Read an integer setting, falling back to default if it is corrupt."""
+    try:
+        return int(settings.value(key, default))
+    except (TypeError, ValueError):
+        return default
 
 
 def _sanitize_filename_component(name: str) -> str:
@@ -2029,10 +2038,29 @@ class ToolForm(QWidget):
             traceback.print_exc(file=sys.stderr)
             w = QLineEdit()
             w._is_fallback = True
+            if arg.get("type") == "password":
+                w.setEchoMode(QLineEdit.EchoMode.Password)
             w.setToolTip(f"<p>This field could not be rendered as '{html.escape(str(arg.get('type', '?')))}' "
                          f"-- using text input as fallback</p>")
             w.textChanged.connect(lambda _: self.command_changed.emit())
             return w
+
+    @staticmethod
+    def _compile_validation(arg: dict):
+        """Compile arg's validation regex, or return None if absent or invalid.
+
+        A bad pattern drops only the check, not the widget: falling back to
+        a plain QLineEdit would show a password field's value in clear text.
+        """
+        pattern = arg.get("validation")
+        if not pattern:
+            return None
+        try:
+            return re.compile(pattern)
+        except (re.error, TypeError) as exc:
+            print(f"Warning: ignoring invalid validation regex for "
+                  f"\"{arg.get('name', '?')}\": {exc}", file=sys.stderr)
+            return None
 
     def _build_widget_inner(self, arg: dict, key: tuple) -> QWidget:
         """Instantiate and return the appropriate widget for the given arg's type."""
@@ -2058,8 +2086,8 @@ class ToolForm(QWidget):
                     w.setCurrentText("")
                 if arg["description"]:
                     w.lineEdit().setPlaceholderText(arg["description"])
-                if arg["validation"]:
-                    regex = re.compile(arg["validation"])
+                regex = self._compile_validation(arg)
+                if regex is not None:
                     self.validators[key] = regex
                     w.lineEdit().textChanged.connect(
                         lambda text, ww=w.lineEdit(), rx=regex: self._validate_input(ww, rx, text)
@@ -2072,8 +2100,8 @@ class ToolForm(QWidget):
                     w.setText(str(arg["default"]))
                 if arg["description"]:
                     w.setPlaceholderText(arg["description"])
-                if arg["validation"]:
-                    regex = re.compile(arg["validation"])
+                regex = self._compile_validation(arg)
+                if regex is not None:
                     self.validators[key] = regex
                     w.textChanged.connect(lambda text, ww=w, rx=regex: self._validate_input(ww, rx, text))
                 w.textChanged.connect(lambda _: self.command_changed.emit())
@@ -2088,8 +2116,8 @@ class ToolForm(QWidget):
                 line.setText(str(arg["default"]))
             if arg["description"]:
                 line.setPlaceholderText(arg["description"])
-            if arg["validation"]:
-                regex = re.compile(arg["validation"])
+            regex = self._compile_validation(arg)
+            if regex is not None:
                 self.validators[key] = regex
                 line.textChanged.connect(lambda text, ww=line, rx=regex: self._validate_input(ww, rx, text))
             line.textChanged.connect(lambda _: self.command_changed.emit())
@@ -2136,7 +2164,8 @@ class ToolForm(QWidget):
             for choice in (arg["choices"] or []):
                 item = QListWidgetItem(choice)
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                item.setCheckState(Qt.CheckState.Unchecked)
+                checked = isinstance(arg["default"], list) and choice in arg["default"]
+                item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
                 w.addItem(item)
             w.itemChanged.connect(lambda: self.command_changed.emit())
 
@@ -2158,33 +2187,45 @@ class ToolForm(QWidget):
     def _build_numeric_spinbox(self, arg: dict, *, integer_type: bool) -> "QAbstractSpinBox":
         """Build a QSpinBox (integer) or QDoubleSpinBox (float) from a numeric arg.
 
-        The two types share all structural setup — range, sentinel handling for
-        null defaults, min/max clamping, valueChanged wiring. The only behavior
-        differences are (1) the widget class, (2) the numeric cast, and (3)
-        setDecimals(2) for floats. This helper consolidates both paths.
+        The final range is set before any value, so a default is never
+        clamped by a temporary range. Without a schema max the range reaches
+        SPINBOX_RANGE, or the default if that is larger. A null default puts
+        an "unset" sentinel one below the lowest real value; for floats a
+        value typed between the sentinel and the minimum snaps to the
+        minimum, so it can't escape the schema range.
         """
         cls = QSpinBox if integer_type else QDoubleSpinBox
         cast = int if integer_type else float
-        sentinel = -1 if integer_type else -1.0
+        limit = 2**31 - 1 if integer_type else float("inf")  # QSpinBox is 32-bit
         w = cls()
-        w.setRange(-SPINBOX_RANGE, SPINBOX_RANGE)
         if not integer_type:
-            w.setDecimals(2)
-        if arg["default"] is not None:
-            w.setValue(cast(arg["default"]))
+            w.setDecimals(_spinbox_decimals(arg))
+        default = arg["default"]
+        # Any: int for QSpinBox, float for QDoubleSpinBox (cast decides)
+        lo: Any = cast(arg["min"]) if arg.get("min") is not None else None
+        hi: Any = cast(arg["max"]) if arg.get("max") is not None else None
+        if default is not None:
+            value = cast(default)
+            if lo is None:
+                lo = min(cast(-SPINBOX_RANGE), value)
+            if hi is None:
+                hi = max(cast(SPINBOX_RANGE), value)
+            lo, hi = max(lo, -limit), min(hi, limit)
+            w.setRange(lo, max(lo, hi))
+            w.setValue(value)
         else:
-            w.setRange(sentinel, SPINBOX_RANGE)
+            if hi is None:
+                hi = cast(SPINBOX_RANGE)
+            if lo is None:
+                lo = cast(0) if hi >= 0 else cast(-SPINBOX_RANGE)
+            lo, hi = max(lo, -limit + 1), min(hi, limit)
+            sentinel = lo - cast(1)
+            w.setRange(sentinel, max(lo, hi))
             w.setValue(sentinel)
             w.setSpecialValueText(" ")
-        if arg.get("min") is not None:
-            if arg["default"] is None:
-                # Sentinel is one below the schema min
-                w.setMinimum(cast(arg["min"]) - cast(1))
-                w.setValue(cast(arg["min"]) - cast(1))
-            else:
-                w.setMinimum(cast(arg["min"]))
-        if arg.get("max") is not None:
-            w.setMaximum(cast(arg["max"]))
+            if not integer_type:
+                w.valueChanged.connect(
+                    lambda v, w=w, lo=lo, s=sentinel: w.setValue(lo) if s < v < lo else None)
         w.valueChanged.connect(lambda _: self.command_changed.emit())
         return w
 
@@ -2254,28 +2295,33 @@ class ToolForm(QWidget):
     # ------------------------------------------------------------------
 
     def _apply_groups(self) -> None:
-        """Wire up mutual-exclusivity signals for all groups."""
+        """Wire up mutual-exclusivity signals for every member of every group."""
+        self._group_guard = False
         for group_key, field_keys in self.groups.items():
             for fk in field_keys:
-                field = self.fields[fk]
-                widget = field["widget"]
-                if isinstance(widget, QCheckBox):
-                    widget.stateChanged.connect(
-                        lambda state, active=fk, gk=group_key: self._on_group_toggled(gk, active, state)
-                    )
+                self._connect_changed(
+                    self.fields[fk]["widget"],
+                    lambda gk=group_key, active=fk: self._on_group_member_changed(gk, active),
+                )
 
-    def _on_group_toggled(self, group_key: tuple, active_key: tuple, state: int) -> None:
-        """Uncheck all other members of a mutual-exclusivity group when one is checked."""
-        if state != Qt.CheckState.Checked.value:
+    def _on_group_member_changed(self, group_key: tuple, active_key: tuple) -> None:
+        """Clear the other members of a group when one becomes active.
+
+        Works for every widget type (schema.md: grouped arguments are
+        radio-exclusive whatever their type). A boolean sibling is
+        unchecked; any other sibling is reset to empty.
+        """
+        if self._group_guard or not self._is_field_active(active_key):
             return
-        for fk in self.groups[group_key]:
-            if fk != active_key:
-                field = self.fields[fk]
-                w = field["widget"]
-                if isinstance(w, QCheckBox):
+        self._group_guard = True
+        try:
+            for fk in self.groups[group_key]:
+                if fk != active_key and self._is_field_active(fk):
                     # Signals stay live so the sibling's depends_on children
-                    # are re-evaluated; the unchecked state returns early above.
-                    w.setChecked(False)
+                    # are re-evaluated.
+                    self._set_field_value(fk, None)
+        finally:
+            self._group_guard = False
         self.command_changed.emit()
 
     # ------------------------------------------------------------------
@@ -2284,6 +2330,7 @@ class ToolForm(QWidget):
 
     def _apply_dependencies(self) -> None:
         """Wire up enable/disable signals for all fields that have a depends_on parent."""
+        self._dependents: dict[tuple, list[tuple]] = {}
         for key, field in self.fields.items():
             dep_flag = field["arg"]["depends_on"]
             if not dep_flag:
@@ -2300,65 +2347,74 @@ class ToolForm(QWidget):
                       f"Field left enabled (fail-open).", file=sys.stderr)
                 continue
             parent_field = self.fields[parent_key]
-            # Set initial disabled state
-            field["widget"].setEnabled(self._is_field_active(parent_key))
-            field["label"].setEnabled(self._is_field_active(parent_key))
+            self._dependents.setdefault(parent_key, []).append(key)
             # Connect parent changes
-            self._connect_dependency(parent_key, parent_field, child_field=field)
+            self._connect_dependency(parent_key, parent_field, child_key=key)
+        # Set the initial enabled states. Each update walks down its chain,
+        # so the result doesn't depend on the order fields were declared in.
+        for parent_key, children in self._dependents.items():
+            for child_key in children:
+                self._update_dependent(parent_key, child_key, emit=False)
 
-    def _connect_dependency(self, parent_key: tuple, parent_field: dict, child_field: dict) -> None:
+    def _connect_dependency(self, parent_key: tuple, parent_field: dict, child_key: tuple) -> None:
         """Connect the appropriate change signal on the parent widget to update the child's enabled state."""
-        pw = parent_field["widget"]
-        if isinstance(pw, QCheckBox):
-            pw.stateChanged.connect(
-                lambda: self._update_dependent(parent_key, child_field)
-            )
-        elif isinstance(pw, QLineEdit):
-            pw.textChanged.connect(
-                lambda: self._update_dependent(parent_key, child_field)
-            )
-        elif isinstance(pw, QPlainTextEdit):
-            pw.textChanged.connect(
-                lambda: self._update_dependent(parent_key, child_field)
-            )
-        elif isinstance(pw, QComboBox):
-            if pw.isEditable():
-                pw.currentTextChanged.connect(
-                    lambda: self._update_dependent(parent_key, child_field)
-                )
-            else:
-                pw.currentIndexChanged.connect(
-                    lambda: self._update_dependent(parent_key, child_field)
-                )
-        elif isinstance(pw, QSpinBox):
-            pw.valueChanged.connect(
-                lambda: self._update_dependent(parent_key, child_field)
-            )
-        elif isinstance(pw, QDoubleSpinBox):
-            pw.valueChanged.connect(
-                lambda: self._update_dependent(parent_key, child_field)
-            )
-        elif isinstance(pw, QListWidget):
-            pw.itemChanged.connect(
-                lambda: self._update_dependent(parent_key, child_field)
-            )
-        # file/directory containers — connect the inner QLineEdit
-        elif hasattr(pw, '_line_edit'):
-            pw._line_edit.textChanged.connect(
-                lambda: self._update_dependent(parent_key, child_field)
-            )
+        self._connect_changed(
+            parent_field["widget"],
+            lambda: self._update_dependent(parent_key, child_key),
+        )
 
-    def _update_dependent(self, parent_key: tuple, child_field: dict) -> None:
-        """Enable or disable a dependent field based on the parent's current value."""
+    @staticmethod
+    def _connect_changed(w: QWidget, slot) -> None:
+        """Call slot() whenever the value of a field widget w changes."""
+        if isinstance(w, QCheckBox):
+            w.stateChanged.connect(lambda *_: slot())
+        elif isinstance(w, (QLineEdit, QPlainTextEdit)):
+            w.textChanged.connect(lambda *_: slot())
+        elif isinstance(w, QComboBox):
+            if w.isEditable():
+                w.currentTextChanged.connect(lambda *_: slot())
+            else:
+                w.currentIndexChanged.connect(lambda *_: slot())
+        elif isinstance(w, (QSpinBox, QDoubleSpinBox)):
+            w.valueChanged.connect(lambda *_: slot())
+        elif isinstance(w, QListWidget):
+            w.itemChanged.connect(lambda *_: slot())
+        # password, file and directory containers: connect the inner QLineEdit
+        elif hasattr(w, '_line_edit'):
+            w._line_edit.textChanged.connect(lambda *_: slot())
+
+    def _update_dependent(self, parent_key: tuple, child_key: tuple, *, emit: bool = True,
+                          _seen: set | None = None) -> None:
+        """Enable or disable a dependent field based on the parent's current value.
+
+        Disabling a widget emits no value-change signal, so the child's own
+        dependents are updated here too: a chain C -> B -> A turns C off
+        when A is cleared. _seen stops a depends_on cycle from recursing
+        forever.
+        """
+        _seen = set() if _seen is None else _seen
+        if child_key in _seen:
+            return
+        _seen.add(child_key)
+        child_field = self.fields[child_key]
         active = self._is_field_active(parent_key)
         child_field["widget"].setEnabled(active)
         child_field["label"].setEnabled(active)
-        self.command_changed.emit()
+        for grandchild_key in self._dependents.get(child_key, []):
+            self._update_dependent(child_key, grandchild_key, emit=False, _seen=_seen)
+        if emit:
+            self.command_changed.emit()
 
     def _is_field_active(self, key: tuple) -> bool:
-        """Return True if the given field's widget has a meaningful value."""
+        """Return True if the given field's widget has a meaningful value.
+
+        A field disabled by its own depends_on parent is inactive whatever
+        it holds (isEnabledTo ignores the form's own enabled state).
+        """
         field = self.fields[key]
         w = field["widget"]
+        if not w.isEnabledTo(self):
+            return False
         if isinstance(w, QCheckBox):
             return w.isChecked()
         if isinstance(w, QLineEdit):
@@ -2651,14 +2707,24 @@ class ToolForm(QWidget):
                 try:
                     numeric = int(value)
                 except (ValueError, TypeError):
-                    return
+                    print(f"[preset] invalid value for {arg['flag']}: "
+                          f"preset={value!r}, using the default", file=sys.stderr)
+                    value = None
+            if value is not None:
                 schema_min = arg.get("min")
                 schema_max = arg.get("max")
                 out_of_range = (
                     (schema_min is not None and numeric < schema_min)
                     or (schema_max is not None and numeric > schema_max)
                 )
-                w.setValue(numeric)
+                # Clamp to the schema range, not the widget's: below the
+                # minimum the widget holds the "unset" sentinel.
+                target = numeric
+                if schema_min is not None:
+                    target = max(target, int(schema_min))
+                if schema_max is not None:
+                    target = min(target, int(schema_max))
+                w.setValue(target)
                 if out_of_range:
                     clamped = w.value()
                     lo = schema_min if schema_min is not None else "*"
@@ -2677,9 +2743,13 @@ class ToolForm(QWidget):
         elif t == "float":
             if value is not None:
                 try:
-                    numeric = float(value)
+                    fnumeric = float(value)
                 except (ValueError, TypeError):
-                    return
+                    print(f"[preset] invalid value for {arg['flag']}: "
+                          f"preset={value!r}, using the default", file=sys.stderr)
+                    value = None
+            if value is not None:
+                numeric = fnumeric
                 if math.isnan(numeric) or math.isinf(numeric):
                     w.setValue(numeric)
                     clamped = w.value()
@@ -2695,7 +2765,12 @@ class ToolForm(QWidget):
                         (schema_min is not None and numeric < schema_min)
                         or (schema_max is not None and numeric > schema_max)
                     )
-                    w.setValue(numeric)
+                    ftarget = float(numeric)
+                    if schema_min is not None:
+                        ftarget = max(ftarget, float(schema_min))
+                    if schema_max is not None:
+                        ftarget = min(ftarget, float(schema_max))
+                    w.setValue(ftarget)
                     if out_of_range:
                         clamped = w.value()
                         lo = schema_min if schema_min is not None else "*"
@@ -2714,8 +2789,11 @@ class ToolForm(QWidget):
         elif t == "enum":
             if value is not None:
                 idx = w.findData(str(value))
-                if idx >= 0:
-                    w.setCurrentIndex(idx)
+                if idx < 0:
+                    print(f"[preset] value for {arg['flag']} is not a choice: "
+                          f"preset={value!r}, using the default", file=sys.stderr)
+                    idx = w.findData(str(arg["default"])) if arg["default"] is not None else 0
+                w.setCurrentIndex(max(idx, 0))
             else:
                 w.setCurrentIndex(0)
 
@@ -2746,21 +2824,26 @@ class ToolForm(QWidget):
             return self.elevation_check.isChecked()
         return False
 
-    def build_command(self) -> tuple[list[str], str]:
-        """Build the CLI command. Returns (cmd_list, display_string)."""
+    def build_command(self, *, mask_passwords: bool = False) -> tuple[list[str], str]:
+        """Build the CLI command. Returns (cmd_list, display_string).
+
+        With mask_passwords, each password value is ******** in the result.
+        """
         cmd = [self.data["binary"]]
         positional = []
 
         sub = self.get_current_subcommand()
 
         # Process global args before inserting subcommand name
-        self._assemble_args(self.data["arguments"], self.GLOBAL, cmd, positional)
+        self._assemble_args(self.data["arguments"], self.GLOBAL, cmd, positional,
+                            mask_passwords=mask_passwords)
 
         # Insert subcommand name and its args
         if sub:
             sub_data = next(s for s in self.data["subcommands"] if s["name"] == sub)
             cmd.extend(sub.split())
-            self._assemble_args(sub_data["arguments"], sub, cmd, positional)
+            self._assemble_args(sub_data["arguments"], sub, cmd, positional,
+                                mask_passwords=mask_passwords)
 
         # Positional args at end
         cmd.extend(positional)
@@ -2774,77 +2857,46 @@ class ToolForm(QWidget):
         return cmd, display
 
     def _mask_passwords_for_display(self, cmd: list[str]) -> list[str]:
-        """Return a copy of cmd with password-type values replaced by ********."""
-        # Collect password flags and their separators for active scopes
-        pw_flags = {}
-        pw_positional = set()
-        sub = self.get_current_subcommand()
-        scopes = {self.GLOBAL}
-        if sub:
-            scopes.add(sub)
-        for key, field in self.fields.items():
-            scope, flag = key
-            if scope not in scopes:
-                continue
-            if field["arg"]["type"] != "password":
-                continue
-            value = self.get_field_value(key)
-            if value is None:
-                continue
-            if field["arg"]["positional"]:
-                # No flag token precedes a positional value, so match the value
-                pw_positional.add(str(value))
-                continue
-            pw_flags[flag] = field["arg"].get("separator", "space")
+        """Return a copy of cmd with password-type values replaced by ********.
 
-        if not pw_flags and not pw_positional:
+        cmd is a command this form built: build_command()'s list, possibly
+        with an elevation prefix and a resolved binary path in front. The
+        masked form is rebuilt with each password value swapped for
+        ******** at assembly time, where every token's source argument is
+        known, and laid over the tail of cmd. That avoids guessing which
+        flat token holds a password (a value equal to a flag, or a flag that
+        prefixes another, used to leak it). If cmd doesn't line up with the
+        current form, every token containing a password value is masked.
+        """
+        secrets = [str(v) for v in self._active_password_values() if str(v)]
+        if not secrets:
             return list(cmd)
-
-        # Build set of ALL flags in the schema (for prefix-collision checks)
-        all_flags = set()
-        for arg in self.data["arguments"]:
-            all_flags.add(arg["flag"])
-        for sub_data in (self.data["subcommands"] or []):
-            for arg in sub_data["arguments"]:
-                all_flags.add(arg["flag"])
-
+        base, _ = self.build_command()
+        masked_base, _ = self.build_command(mask_passwords=True)
+        k = len(cmd) - len(base) + 1
+        if k >= 1 and list(cmd[k:]) == base[1:]:
+            return list(cmd[:k]) + masked_base[1:]
         masked = []
-        i = 0
-        while i < len(cmd):
-            token = cmd[i]
-            matched = False
-            if token in pw_flags and pw_flags[token] == "space":
-                # Space separator: flag is one token, value is the next
-                masked.append(token)
-                if i + 1 < len(cmd):
-                    i += 1
-                    masked.append("********")
-                matched = True
-            if not matched:
-                for flag, sep in pw_flags.items():
-                    if sep == "equals" and token.startswith(f"{flag}="):
-                        masked.append(f"{flag}=********")
-                        matched = True
-                        break
-                    if sep == "none" and token.startswith(flag) and len(token) > len(flag):
-                        # Check if a longer non-password flag also matches
-                        longer_match = any(
-                            other != flag
-                            and token.startswith(other)
-                            and len(other) > len(flag)
-                            for other in all_flags
-                        )
-                        if longer_match:
-                            continue
-                        masked.append(f"{flag}********")
-                        matched = True
-                        break
-            if not matched:
-                masked.append("********" if token in pw_positional else token)
-            i += 1
+        for token in cmd:
+            for secret in sorted(secrets, key=len, reverse=True):
+                token = token.replace(secret, "********")
+            masked.append(token)
         return masked
 
-    def _assemble_args(self, args: list, scope: str, cmd: list, positional: list) -> None:
+    def _active_password_values(self) -> list:
+        """Return the values of filled password fields in the active scopes."""
+        sub = self.get_current_subcommand()
+        values = []
+        for key, field in self.fields.items():
+            if field["arg"]["type"] != "password" or key[0] not in (self.GLOBAL, sub):
+                continue
+            value = self.get_field_value(key)
+            if value is not None:
+                values.append(value)
+        return values
+
+    def _assemble_args(self, args: list, scope: str, cmd: list, positional: list,
+                       *, mask_passwords: bool = False) -> None:
         """Append active flag tokens to cmd and active positional tokens to positional."""
         for arg in args:
             flag = arg["flag"]
@@ -2852,6 +2904,8 @@ class ToolForm(QWidget):
             value = self.get_field_value(key)
             if value is None:
                 continue
+            if mask_passwords and arg["type"] == "password":
+                value = "********"
 
             t = arg["type"]
             sep = arg["separator"]
@@ -2909,6 +2963,18 @@ class ToolForm(QWidget):
         err_color = _c("error")
         self._search_no_match_label.setStyleSheet(f"color: {err_color}; font-style: italic; margin-left: 4px;")
 
+    def invalid_fields(self) -> list[tuple]:
+        """Return keys of active fields whose value fails their validation regex."""
+        sub = self.get_current_subcommand()
+        invalid = []
+        for key, regex in self.validators.items():
+            if key[0] not in (self.GLOBAL, sub):
+                continue
+            value = self.get_field_value(key)
+            if value is not None and not regex.search(str(value)):
+                invalid.append(key)
+        return invalid
+
     def validate_required(self) -> list[tuple]:
         """Check required fields. Returns list of field keys that are missing values."""
         missing = []
@@ -2943,6 +3009,18 @@ class ToolForm(QWidget):
                             w.setStyleSheet("")
 
         return missing
+
+
+def _spinbox_decimals(arg: dict) -> int:
+    """Decimals a float spinbox needs to show the schema's min, max and default (2 to 6)."""
+    places = 2
+    for key in ("min", "max", "default"):
+        v = arg.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
+            text = repr(float(v))
+            if "e" not in text and "." in text:
+                places = max(places, len(text.split(".")[1].rstrip("0")))
+    return min(places, 6)
 
 
 def _quote_token(token: str) -> str:
@@ -3033,7 +3111,9 @@ def _format_cmd(cmd: list[str]) -> str:
         if _SAFE_TOKEN_RE.match(token):
             parts.append(token)
         else:
-            escaped = token.replace('"', '""')
+            # MSVCRT reads backslashes before a quote as escapes, so a run of
+            # them before a literal " is doubled; the " itself becomes "".
+            escaped = re.sub(r'(\\*)"', lambda m: m.group(1) * 2 + '""', token)
             # cmd.exe expands %VAR% before it looks at quotes, and ^ does not
             # escape inside them. Closing the quotes around each % makes the
             # would-be variable name contain quote characters, so it can't
@@ -4494,13 +4574,11 @@ class ToolPicker(QWidget):
         if has_presets:
             msg = QMessageBox(self)
             msg.setWindowTitle("Delete Tool")
+            msg.setTextFormat(Qt.TextFormat.PlainText)
             msg.setText(
                 f"Delete tool schema '{tool_name}'?\n\n"
                 f"This will permanently remove {filename} from the tools directory.\n"
-                f"This tool has {len(preset_files)} saved preset(s).\n\n"
-                "Tip: Bundled files can be restored with:\n"
-                f"  git checkout -- tools/{filename}\n"
-                f"  git checkout -- presets/{tool_name}/"
+                f"This tool has {len(preset_files)} saved preset(s)."
             )
             btn_all = msg.addButton("Delete All", QMessageBox.ButtonRole.DestructiveRole)
             btn_schema = msg.addButton("Schema Only", QMessageBox.ButtonRole.AcceptRole)
@@ -4516,8 +4594,8 @@ class ToolPicker(QWidget):
         else:
             confirm = QMessageBox.question(
                 self, "Delete Tool Schema",
-                f"Delete schema '{tool_name}'?\n\n"
-                f"The file {filename} will be permanently removed.",
+                f"Delete schema '{_no_markup(tool_name, limit=None)}'?\n\n"
+                f"The file {_no_markup(filename, limit=None)} will be permanently removed.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -4856,15 +4934,15 @@ class PresetPicker(QDialog):
         try:
             data = _read_user_json(preset_path)
         except RuntimeError as e:
-            QMessageBox.warning(self, "Error", f"Cannot read preset file:\n{e}")
+            QMessageBox.warning(self, "Error", f"Cannot read preset file:\n{_no_markup(e, limit=None)}")
             return
         except (OSError, json.JSONDecodeError) as e:
-            QMessageBox.warning(self, "Error", f"Cannot read preset file:\n{e}")
+            QMessageBox.warning(self, "Error", f"Cannot read preset file:\n{_no_markup(e, limit=None)}")
             return
         if not isinstance(data, dict):
             QMessageBox.warning(
                 self, "Error",
-                f"Cannot read preset file:\n{preset_path.name} is not a JSON object",
+                f"Cannot read preset file:\n{_no_markup(preset_path.name, limit=None)} is not a JSON object",
             )
             return
 
@@ -4912,9 +4990,7 @@ class PresetPicker(QDialog):
 
         confirm = QMessageBox.question(
             self, "Confirm Delete",
-            f"Delete preset '{_no_markup(name, limit=None)}'?\n\n"
-            "Tip: Bundled presets can be restored with:\n"
-            f"  git checkout -- presets/{self.tool_name}/{name}.json",
+            f"Delete preset '{_no_markup(name, limit=None)}'?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if confirm != QMessageBox.StandardButton.Yes:
@@ -5076,7 +5152,7 @@ class HistoryDialog(QDialog):
             notes = entry.get("notes", "") or ""
             notes_item = QTableWidgetItem(notes)
             if notes:
-                notes_item.setToolTip(notes)
+                notes_item.setToolTip(_plain_tooltip(notes))
             self.table.setItem(row, 2, notes_item)
 
             # Time column — "Mar 31, 14:23"
@@ -5207,7 +5283,7 @@ class HistoryDialog(QDialog):
         entry["notes"] = new_notes
         new_item = QTableWidgetItem(new_notes)
         if new_notes:
-            new_item.setToolTip(new_notes)
+            new_item.setToolTip(_plain_tooltip(new_notes))
         self.table.setItem(row, 2, new_item)
 
     def eventFilter(self, obj, event):
@@ -5491,7 +5567,7 @@ class CascadeHistoryDialog(QDialog):
             QMessageBox.warning(
                 self,
                 "Tool Not Found",
-                f"The tool schema file no longer exists:\n{tool_path or '(unknown)'}",
+                f"The tool schema file no longer exists:\n{_no_markup(tool_path or '(unknown)', limit=None)}",
             )
             return
         self.restore_result = {"action": "step", "step": step}
@@ -5570,7 +5646,7 @@ class CascadeHistoryDialog(QDialog):
             QMessageBox.critical(
                 self,
                 "Export Failed",
-                f"Could not write to {dest}:\n{exc}",
+                f"Could not write to {_no_markup(dest, limit=None)}:\n{_no_markup(exc, limit=None)}",
             )
 
     def _on_export_all(self) -> None:
@@ -5600,7 +5676,7 @@ class CascadeHistoryDialog(QDialog):
             QMessageBox.critical(
                 self,
                 "Export Failed",
-                f"Could not write to {dest}:\n{exc}",
+                f"Could not write to {_no_markup(dest, limit=None)}:\n{_no_markup(exc, limit=None)}",
             )
 
     def _on_delete(self) -> None:
@@ -10183,12 +10259,12 @@ class MainWindow(QMainWindow):
         # First-run welcome: schedule after the window is fully painted.
         # _maybe_show_welcome re-checks the flag at fire time.
         if (not type(self)._suppress_welcome_dialog
-                and int(self.settings.value("picker/welcome_dismissed", 0) or 0) != 1):
+                and _settings_int(self.settings, "picker/welcome_dismissed", 0) != 1):
             QTimer.singleShot(0, self._maybe_show_welcome)
 
     def _maybe_show_welcome(self) -> None:
         """Show the WelcomeDialog if the dismissed flag is still false."""
-        if int(self.settings.value("picker/welcome_dismissed", 0) or 0) == 1:
+        if _settings_int(self.settings, "picker/welcome_dismissed", 0) == 1:
             return
         WelcomeDialog(self).exec()
 
@@ -10364,7 +10440,7 @@ class MainWindow(QMainWindow):
             "About Scaffold",
             f"<b>Scaffold {__version__}</b><br><br>"
             "Dynamic GUI form generator for CLI tools.<br>"
-            "License: PolyForm Noncommercial 1.0.0<br><br>"
+            "License: GNU AGPL v3.0<br><br>"
             "<a href='https://github.com/kevwillow/scaffold'>github.com/kevwillow/scaffold</a>",
         )
 
@@ -10398,9 +10474,9 @@ class MainWindow(QMainWindow):
 
             "<h3>Command Preview</h3>"
             "<p>The bottom of the window shows the assembled command in real "
-            "time. Copy Command places it on the clipboard. On Windows, a "
-            "CMD/PowerShell dropdown switches the quoting style for the copied "
-            "command.</p>"
+            "time. Copy Command places it on the clipboard. The arrow next to "
+            "it picks the quoting style: Bash, PowerShell, CMD, or Generic "
+            "(display only, not quoted for any shell).</p>"
 
             "<h3>Running</h3>"
             "<p>Run with the Run button, Ctrl+Enter, or bare Enter when focus "
@@ -10416,7 +10492,7 @@ class MainWindow(QMainWindow):
             "<h3>History</h3>"
             "<p>View \u2192 History (Ctrl+H) lists previous runs of the current "
             "tool. Clicking an entry restores that run's preset into the form. "
-            "History can be exported to JSON.</p>"
+            "Cascade History (Ctrl+Shift+H) can be exported to JSON.</p>"
 
             "<h3>Creating New Schemas</h3>"
             "<p>Place new JSON schema files in the <code>tools/</code> folder. "
@@ -10555,7 +10631,14 @@ class MainWindow(QMainWindow):
             "  Ctrl+Enter      Run Command\n"
             "  Enter           Run Command (when not typing)\n"
             "  Shift+Enter     Run Cascade (when not typing)\n"
-            "  Escape          Stop Process / Close Search"
+            "  Escape          Stop Process / Close Search\n"
+            "\n"
+            "<b>Cascade</b>\n"
+            "  Ctrl+Shift+A    Add Step\n"
+            "  Ctrl+P          Pause / Resume Cascade\n"
+            "  Ctrl+.          Stop Cascade\n"
+            "  Ctrl+Shift+L    Toggle Loop\n"
+            "  Ctrl+Shift+E    Toggle Stop on Error"
             "</pre>"
         )
         QMessageBox.information(self, "Keyboard Shortcuts", shortcuts)
@@ -10797,11 +10880,17 @@ class MainWindow(QMainWindow):
         if hasattr(self, '_output_search_widget') and self._output_search_widget.isVisible() and self._output_search_bar.hasFocus():
             self._close_output_search()
             return
-        if hasattr(self, 'form') and self.form and self.form._search_row_widget.isVisible():
+        # The field search row is always visible (and often focused), so it
+        # only takes Escape ahead of a running process when it holds text.
+        has_form = hasattr(self, 'form') and self.form
+        if has_form and self.form._search_bar.text():
             self.form.close_search()
             return
         if self.process and self.process.state() != QProcess.ProcessState.NotRunning:
             self._on_run_stop()
+            return
+        if has_form and self.form._search_bar.hasFocus():
+            self.form.close_search()
 
     def _shortcut_find(self) -> None:
         """Open field search bar via Ctrl+F when form view is active."""
@@ -11028,14 +11117,15 @@ class MainWindow(QMainWindow):
         if self.form is None or self.data is None:
             return
         values = self.form.serialize_values()
-        # Don't save if form matches default state (user hasn't changed anything)
-        if self._default_form_snapshot is not None:
-            current = {k: v for k, v in values.items() if not k.startswith("_")}
-            default = {k: v for k, v in self._default_form_snapshot.items() if not k.startswith("_")}
-            if current == default:
-                return
-        # Don't save if only meta keys are present (form is at defaults/empty)
-        if not any(k for k in values if not k.startswith("_")):
+        # Don't save if form matches default state (user hasn't changed
+        # anything). The whole dict is compared, so a change to only the
+        # subcommand, extra flags or elevation still counts.
+        if values == self._default_form_snapshot:
+            return
+        # Don't save an empty form: no field values and no meta choices
+        if not (any(not k.startswith("_") for k in values)
+                or values.get("_extra_flags") or values.get("_subcommand")
+                or values.get("_elevated")):
             return
         values["_recovery_tool_path"] = self.tool_path
         values["_recovery_timestamp"] = time.time()
@@ -11353,7 +11443,7 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(1)
         self._record_recent_tool(path)
         self.setWindowTitle(f"Scaffold \u2014 {data['tool']}")
-        saved_timeout = int(self.settings.value(f"timeout/{data['tool']}", 0))
+        saved_timeout = _settings_int(self.settings, f"timeout/{data['tool']}", 0)
         self.timeout_spin.blockSignals(True)
         self.timeout_spin.setValue(saved_timeout)
         self.timeout_spin.blockSignals(False)
@@ -11610,7 +11700,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._output_search_widget)
 
         # Output panel (create first so DragHandle can reference it)
-        saved_height = int(self.settings.value("output/height", OUTPUT_DEFAULT_HEIGHT))
+        saved_height = _settings_int(self.settings, "output/height", OUTPUT_DEFAULT_HEIGHT)
         saved_height = max(OUTPUT_MIN_HEIGHT, saved_height)
         self.output = QPlainTextEdit()
         self.output.setReadOnly(True)
@@ -11826,7 +11916,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(
                 self, "Invalid Preset",
                 f"Preset '{_no_markup(name, limit=None)}' failed validation:\n"
-                + "\n".join(f"  - {e}" for e in verrors),
+                + "\n".join(f"  - {_no_markup(e, limit=None)}" for e in verrors),
             )
             return
 
@@ -11940,13 +12030,15 @@ class MainWindow(QMainWindow):
             if btn != QMessageBox.StandardButton.Yes:
                 return
 
-        # Validate preset structure before importing
-        verrors = validate_preset(data)
+        # Validate preset structure and per-key types against this tool's
+        # schema before importing (as loading does), so a wrong-typed value
+        # is caught here rather than when the preset is first loaded.
+        verrors = validate_preset(data, tool_data=self.data, report_unknown_keys=False)
         if verrors:
             QMessageBox.warning(
                 self, "Import Failed",
                 "Preset failed validation:\n"
-                + "\n".join(f"  - {e}" for e in verrors),
+                + "\n".join(f"  - {_no_markup(e, limit=None)}" for e in verrors),
             )
             return
 
@@ -12063,6 +12155,12 @@ class MainWindow(QMainWindow):
             # Keep Stop button clickable while a process is running
             self.run_btn.setEnabled(process_running)
         elif not self.form.extra_flags_valid():
+            self.run_btn.setEnabled(process_running)
+        elif invalid := self.form.invalid_fields():
+            names = [self.form.fields[key]["arg"]["name"] for key in invalid]
+            self.status.setText(f"Invalid: {', '.join(names)}")
+            self.status.setStyleSheet(f"color: {_c('error')}; padding: 0 8px 4px 8px;")
+            self._status_timer.stop()
             self.run_btn.setEnabled(process_running)
         else:
             self.status.setText("")
@@ -12302,6 +12400,13 @@ class MainWindow(QMainWindow):
             )
             return
 
+        # Block execution when a field fails its schema validation pattern
+        invalid = self.form.invalid_fields()
+        if invalid:
+            names = ", ".join(self.form.fields[key]["arg"]["name"] for key in invalid)
+            self._show_status(f"Fix invalid input before running: {names}", _c("error"))
+            return
+
         cmd, _ = self.form.build_command()
         if not cmd:
             return
@@ -12446,11 +12551,22 @@ class MainWindow(QMainWindow):
         self._progress_label.setText("")
         self._timeout_timer.stop()
         self._force_kill_timer.stop()
+        # An incremental decoder holds back a trailing partial UTF-8
+        # sequence; flush it (as U+FFFD) instead of dropping it.
+        for decoder, color in ((self._stdout_decoder, OUTPUT_FG),
+                               (self._stderr_decoder, COLOR_WARN)):
+            tail = decoder.decode(b"", final=True)
+            if tail:
+                self._append_to_buffer(tail, color)
         self._flush_output()
         if self._error_reported:
-            # _on_error already handled UI and recorded history; just
-            # clear process and return — no double-record needed.
+            # _on_error already recorded history; a read/write error left
+            # the button at "Stopping..." until this exit, so restore it.
             self._release_process()
+            self.run_btn.setEnabled(True)
+            self.run_btn.setText("Run")
+            self._style_run_btn()
+            self._update_preview()
             return
         elapsed_str = ""
         elapsed = None
@@ -12545,10 +12661,6 @@ class MainWindow(QMainWindow):
         self._record_history_entry(-1, error=_error_tokens.get(error, "unknown"))
         self._set_output_summary(
             (_error_tokens.get(error, "error").replace("_", " "), "error", None, None))
-        self.run_btn.setEnabled(True)
-        self.run_btn.setText("Run")
-        self._style_run_btn()
-        self._update_preview()
         # Clean up timers and process — needed for FailedToStart where
         # _on_finished() is never called.  Harmless double-set for Crashed.
         self._timeout_timer.stop()
@@ -12557,9 +12669,16 @@ class MainWindow(QMainWindow):
         if self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
             # Read/write errors leave the child running. Releasing it now would
             # let deleteLater kill it and block on it; stop it instead, and
-            # _on_finished releases it once it exits.
+            # _on_finished releases it (and restores Run) once it exits.
+            self.run_btn.setEnabled(False)
+            self.run_btn.setText("Stopping...")
+            self._style_run_btn()
             self._stop_process()
             return
+        self.run_btn.setEnabled(True)
+        self.run_btn.setText("Run")
+        self._style_run_btn()
+        self._update_preview()
         self._force_kill_timer.stop()
         self._release_process()
 
