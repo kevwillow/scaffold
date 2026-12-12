@@ -3694,6 +3694,14 @@ def _resolve_app_relative(rel_path: str) -> Path | None:
     bundled = _bundled_root() / rel_path
     if bundled.exists():
         return bundled
+    # Shipped presets live in default_presets/<tool>/ and are copied to the
+    # user's presets/<tool>/ only when that tool is first opened. Until
+    # then a cascade's presets/<tool>/<name>.json means the shipped copy.
+    parts = Path(rel_path).parts
+    if len(parts) == 3 and parts[0] == "presets":
+        stock = _bundled_root() / "default_presets" / parts[1] / parts[2]
+        if stock.is_file():
+            return stock
     return None
 
 
@@ -3734,12 +3742,19 @@ def _bundled_tools_dir() -> Path:
     return _bundled_root() / "tools"
 
 
+# Hidden file in presets/<tool>/ listing the shipped presets already copied
+# there (one name per line).
+_SEEDED_PRESETS_FILE = ".scaffold_defaults"
+
+
 def _presets_dir(tool_name: str) -> Path:
     """Return the presets/{tool_name}/ directory, creating it if needed.
 
-    On first access for a tool, copies any bundled presets from
-    {bundled}/default_presets/{tool_name}/ into the user's preset directory
-    (without overwriting existing files).
+    Copies each bundled preset from {bundled}/default_presets/{tool_name}/
+    into the user's preset directory once (without overwriting existing
+    files). The names copied are recorded in _SEEDED_PRESETS_FILE, so a
+    shipped preset the user deletes stays deleted, while presets added in
+    a later version are still copied in.
     """
     d = _user_data_root() / "presets" / tool_name
     if d.exists() and not d.is_dir():
@@ -3750,11 +3765,51 @@ def _presets_dir(tool_name: str) -> Path:
     # take the name of the user's own edited copy.
     defaults = _bundled_root() / "default_presets" / tool_name
     if defaults.is_dir() and not _legacy_migration_pending:
-        for src in defaults.glob("*.json"):
+        marker = d / _SEEDED_PRESETS_FILE
+        try:
+            seeded = set(marker.read_text(encoding="utf-8").splitlines())
+        except (OSError, UnicodeDecodeError):
+            seeded = set()
+        new = [src for src in defaults.glob("*.json") if src.name not in seeded]
+        for src in new:
             dest = d / src.name
             if not dest.exists():
                 shutil.copy2(src, dest)
+        if new:
+            try:
+                marker.write_text(
+                    "\n".join(sorted(seeded | {src.name for src in new})) + "\n",
+                    encoding="utf-8",
+                )
+            except OSError:
+                pass  # can't record: the next call copies missing defaults again
     return d
+
+
+def _list_preset_files(tool_name: str) -> list[Path]:
+    """Return a tool's preset files without creating or seeding anything.
+
+    The user's presets/<tool>/ once it exists; before that, the presets
+    Scaffold ships for the tool.
+    """
+    d = _user_data_root() / "presets" / tool_name
+    if not d.is_dir():
+        d = _bundled_root() / "default_presets" / tool_name
+    return sorted(d.glob("*.json")) if d.is_dir() else []
+
+
+def _user_copy_of_preset(path: str) -> str:
+    """Return the user's copy of a shipped preset, seeding its folder.
+
+    Paths outside default_presets/ are returned unchanged.
+    """
+    p = Path(path)
+    try:
+        rel = p.relative_to(_bundled_root() / "default_presets")
+    except ValueError:
+        return path
+    user = _presets_dir(rel.parts[0]) / p.name
+    return str(user) if user.exists() else path
 
 
 def _cascades_dir() -> Path:
@@ -6459,8 +6514,9 @@ class CascadePickerDialog(QDialog):
 
         for tool_path, data, available in entries:
             tool_name = data["tool"]
-            presets_path = _presets_dir(tool_name)
-            preset_files = sorted(presets_path.glob("*.json"))
+            # Listing only: creating and seeding presets/<tool>/ for every
+            # tool in the catalog happens when a preset is picked.
+            preset_files = _list_preset_files(tool_name)
 
             # Build parent node
             suffix = f" ({len(preset_files)} preset{'s' if len(preset_files) != 1 else ''})"
@@ -6493,7 +6549,7 @@ class CascadePickerDialog(QDialog):
         node_type = item.data(0, Qt.ItemDataRole.UserRole + 1)
         if node_type == "preset":
             self.selected_tool = item.data(0, Qt.ItemDataRole.UserRole + 2)
-            self.selected_preset = item.data(0, Qt.ItemDataRole.UserRole)
+            self.selected_preset = _user_copy_of_preset(item.data(0, Qt.ItemDataRole.UserRole))
             self.accept()
         # tool or placeholder: do nothing (tree handles expand/collapse)
 
@@ -6505,7 +6561,7 @@ class CascadePickerDialog(QDialog):
         node_type = item.data(0, Qt.ItemDataRole.UserRole + 1)
         if node_type == "preset":
             self.selected_tool = item.data(0, Qt.ItemDataRole.UserRole + 2)
-            self.selected_preset = item.data(0, Qt.ItemDataRole.UserRole)
+            self.selected_preset = _user_copy_of_preset(item.data(0, Qt.ItemDataRole.UserRole))
             self.accept()
         elif node_type == "tool":
             self.selected_tool = item.data(0, Qt.ItemDataRole.UserRole)
