@@ -187,6 +187,36 @@ See [Detailed Features](#detailed-features) below for the full descriptions.
 
 ---
 
+## Why One File
+
+`scaffold.py` is about 13,000 lines in a single file. That's deliberate:
+
+- You download one file and run it.
+- The only dependency is PySide6.
+- There's no package layout, build step or import graph to trust.
+- One file is easy to audit in a single pass.
+
+The tradeoff is navigation. You find your way around by searching, not by opening a module. To help with that, the code is laid out in labelled sections, each under a `# ---` banner, in this order:
+
+1. Constants and limits (top of the file, no banner)
+2. JSON loader, validator, normalizer
+3. Elevation helpers
+4. GUI renderer
+5. Tool picker
+6. Preset picker dialog
+7. Command history dialog
+8. Cascade history dialog
+9. Cascade headless runner (CLI `--run-cascade` entry point)
+10. Cascade picker dialog
+11. Cascade list picker dialog
+12. Cascade variable input dialog
+13. Cascade variable definition dialog
+14. Cascade sidebar dock widget
+15. Main window
+16. CLI entry points
+
+---
+
 ## How It Works
 
 Each CLI tool is described by a JSON schema file. Here's a minimal example:
