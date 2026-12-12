@@ -51,6 +51,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import sys
 import tempfile
 import threading
@@ -372,27 +373,38 @@ def _read_user_json(path, max_size: int = MAX_PRESET_SIZE) -> dict:
     return _read_json_file(p)
 
 
-def _atomic_write_json(path: Path, data: dict) -> None:
+def _read_umask() -> int:
+    umask = os.umask(0)
+    os.umask(umask)
+    return umask
+
+
+# Read once at import, before any threads exist: os.umask can only be read by
+# setting it, and setting it is process-wide.
+_PROCESS_UMASK = _read_umask()
+
+
+def _atomic_write_json(path: Path, data: dict, mode: int | None = None) -> None:
     """Write JSON atomically: write to temp, then os.replace.
 
+    The file gets `mode`, or by default the mode a plain create would give.
     Raises OSError on failure; callers handle it. The temp file is cleaned
-    up on failure so partial writes don't leave debris.
+    up on any failure so partial writes don't leave debris.
     """
     path = Path(path)
-    # mkstemp picks an unpredictable name and creates it exclusively, so a
-    # file or symlink planted at a guessable <name>.tmp (recovery files sit
-    # in the shared temp dir on Linux) is never written through.
+    # mkstemp picks an unpredictable name and creates it exclusively (0600),
+    # so a file or symlink planted at a guessable <name>.tmp (recovery files
+    # sit in the shared temp dir on Linux) is never written through.
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
     tmp = Path(tmp_name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(json.dumps(data, indent=2, ensure_ascii=False))
-        # mkstemp creates 0600; give the file the mode a plain create would have
-        umask = os.umask(0)
-        os.umask(umask)
-        os.chmod(tmp, 0o666 & ~umask)
+        os.chmod(tmp, mode if mode is not None else 0o666 & ~_PROCESS_UMASK)
         os.replace(tmp, path)
-    except OSError:
+    except BaseException:
+        # Not just OSError: json.dumps raises TypeError/ValueError on data
+        # it can't serialise, and that must not leave the temp file behind.
         try:
             tmp.unlink(missing_ok=True)
         except OSError:
@@ -403,6 +415,37 @@ def _atomic_write_json(path: Path, data: dict) -> None:
 def _owned_privately(st, uid: int) -> bool:
     """True if a file's stat shows it is owned by uid and nobody else can write it."""
     return st.st_uid == uid and not (st.st_mode & 0o022)
+
+
+class _NotOurFile(Exception):
+    """A recovery-file path holds something this user didn't write."""
+
+
+def _read_recovery_text(path: Path) -> str:
+    """Read a crash-recovery file from the shared temp dir.
+
+    Another local user can plant anything at our predictable name: a
+    symlink, a FIFO (an open would block forever), or a huge file. Raises
+    _NotOurFile for a non-regular file, a symlink or (on POSIX) a file
+    owned by someone else, which the caller must leave alone. Raises
+    ValueError for our own file when it is over MAX_PRESET_SIZE, OSError
+    or UnicodeDecodeError if it can't be read.
+    """
+    if path.is_symlink():
+        raise _NotOurFile(str(path))
+    # O_NOFOLLOW closes the race with the check above; O_NONBLOCK stops a
+    # FIFO from blocking the open. Neither exists on Windows.
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                 | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise _NotOurFile(str(path))
+        if hasattr(os, "getuid") and not _owned_privately(st, os.getuid()):
+            raise _NotOurFile(str(path))
+        if st.st_size > MAX_PRESET_SIZE:
+            raise ValueError(f"recovery file too large ({st.st_size:,} bytes)")
+        return f.read(MAX_PRESET_SIZE + 1).decode("utf-8")
 
 
 def validate_tool(data: dict) -> list[str]:
@@ -11098,7 +11141,18 @@ class MainWindow(QMainWindow):
         tmp = Path(tempfile.gettempdir())
         for f in tmp.glob(f"scaffold_recovery_{_user_id()}_*.json"):
             try:
-                data = json.loads(f.read_text(encoding="utf-8"))
+                data = json.loads(_read_recovery_text(f))
+            except _NotOurFile:
+                continue
+            except (OSError, ValueError):
+                # ValueError covers UnicodeDecodeError, JSONDecodeError and
+                # an oversized file: ours, but unusable.
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+                continue
+            try:
                 ts = data.get("_recovery_timestamp", 0) if isinstance(data, dict) else None
                 # Defensive: non-numeric (or bool) timestamp — treat as stale.
                 # isinstance(True, int) is True in Python, so check bool first.
@@ -11107,11 +11161,8 @@ class MainWindow(QMainWindow):
                     continue
                 if (time.time() - ts) > AUTOSAVE_EXPIRY_HOURS * 3600:
                     f.unlink()
-            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-                try:
-                    f.unlink()
-                except OSError:
-                    pass
+            except OSError:
+                pass
 
     def _recovery_file_path(self) -> Path | None:
         """Return the recovery file path for the current tool, or None."""
@@ -11146,18 +11197,10 @@ class MainWindow(QMainWindow):
         if path is None:
             return
         try:
-            # Owner-only umask so the temp file is never world-readable in the
-            # shared temp dir before the chmod below (the chmod still covers
-            # a pre-existing file, whose mode the umask cannot change).
-            old_umask = os.umask(0o077)
-            try:
-                _atomic_write_json(path, values)
-            finally:
-                os.umask(old_umask)
-            try:
-                os.chmod(path, 0o600)
-            except OSError:
-                pass
+            # Owner-only: the temp file is created 0600 and keeps that mode,
+            # so the recovery file is never readable by others in the shared
+            # temp dir.
+            _atomic_write_json(path, values, mode=0o600)
         except OSError as exc:
             if not self._autosave_warned:
                 self._autosave_warned = True
@@ -11182,18 +11225,14 @@ class MainWindow(QMainWindow):
         if self._chain_preserve_output:
             return
         path = self._recovery_file_path()
-        if path is None or not path.exists():
+        if path is None or not os.path.lexists(path):
             return
-        # The temp dir is shared on Linux: ignore a file another user planted
-        if hasattr(os, "getuid"):
-            try:
-                if not _owned_privately(path.stat(), os.getuid()):
-                    return
-            except OSError:
-                return
         try:
-            recovery_data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            recovery_data = json.loads(_read_recovery_text(path))
+        except _NotOurFile:
+            # The temp dir is shared on Linux: ignore a file another user planted
+            return
+        except (OSError, ValueError):
             try:
                 path.unlink(missing_ok=True)
             except OSError:
