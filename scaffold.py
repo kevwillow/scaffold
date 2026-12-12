@@ -8025,7 +8025,7 @@ class CascadeSidebar(QDockWidget):
         self.stop_chain_btn = QPushButton("Stop")
         self.stop_chain_btn.setToolTip("<p>Stop and reset the cascade</p>")
         self.clear_all_btn = QPushButton("Clear")
-        self.clear_all_btn.setToolTip("<p>Clear output</p>")
+        self.clear_all_btn.setToolTip("<p>Clear all cascade steps and variables</p>")
         self.stop_chain_btn.setEnabled(False)
         self.pause_chain_btn.setEnabled(False)
         # Compact padding prevents "Running..." text clipping in light mode
@@ -8227,6 +8227,8 @@ class CascadeSidebar(QDockWidget):
 
     def _on_add_slot(self) -> None:
         """Add a new empty slot at the end."""
+        if self._chain_state != CHAIN_IDLE:
+            return  # Ctrl+Shift+A: the button is disabled while a cascade runs
         if len(self._slots) >= CASCADE_MAX_SLOTS:
             self._main_window.statusBar().showMessage(f"Maximum {CASCADE_MAX_SLOTS} steps")
             return
@@ -8250,6 +8252,13 @@ class CascadeSidebar(QDockWidget):
         w.hide()
         w.setParent(None)
         w.deleteLater()
+        # Variables that target specific steps by index follow their steps;
+        # one that only targeted the removed step now targets none.
+        for var in self._cascade_variables:
+            at = var.get("apply_to") if isinstance(var, dict) else None
+            if isinstance(at, list):
+                shifted = [i - 1 if i > index else i for i in at if i != index]
+                var["apply_to"] = shifted if shifted else "none"
         self._renumber_slots()
         self._save_cascade()
         self._update_add_button_state()
@@ -8278,6 +8287,8 @@ class CascadeSidebar(QDockWidget):
 
     def _toggle_loop(self) -> None:
         """Toggle loop mode on/off."""
+        if self._chain_state != CHAIN_IDLE:
+            return  # Ctrl+Shift+L: the button is disabled while a cascade runs
         self._loop_enabled = not self._loop_enabled
         self._style_loop_btn()
         self._save_cascade()
@@ -8294,6 +8305,8 @@ class CascadeSidebar(QDockWidget):
 
     def _toggle_stop_on_error(self) -> None:
         """Toggle stop-on-error mode on/off."""
+        if self._chain_state != CHAIN_IDLE:
+            return  # Ctrl+Shift+E: the button is disabled while a cascade runs
         self._stop_on_error = not self._stop_on_error
         self._style_stop_on_error_btn()
         self._save_cascade()
@@ -9097,7 +9110,7 @@ class CascadeSidebar(QDockWidget):
             return
         answer = QMessageBox.question(
             self, "Clear Cascade",
-            "Clear all cascade slots?",
+            "Clear all cascade steps and variables?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
@@ -9111,9 +9124,10 @@ class CascadeSidebar(QDockWidget):
         self._slot_widgets.clear()
         self._slot_buttons.clear()
         self._arrow_buttons.clear()
-        # Reset to initial empty slots
-        self._slots = [{"tool_path": None, "preset_path": None, "delay": 0}
-                       for _ in range(CASCADE_INITIAL_SLOTS)]
+        # Reset to initial empty slots. Variables point at steps by index,
+        # so they go too: the cleared cascade is a new, unsaved one.
+        self._slots = [self._new_slot() for _ in range(CASCADE_INITIAL_SLOTS)]
+        self._cascade_variables = []
         for i in range(CASCADE_INITIAL_SLOTS):
             self._add_slot_widget(i)
         self._refresh_button_labels()
@@ -10529,9 +10543,8 @@ class MainWindow(QMainWindow):
         content.setText(
             "<h2>What is a Cascade?</h2>"
             "<p>A cascade chains multiple tools together to run in sequence. Each step "
-            "uses its own tool and preset configuration. Steps run one after another, but "
-            "the output of one step is <b>not</b> automatically fed into the next — each "
-            "step operates independently with its own configured arguments.</p>"
+            "uses its own tool and preset configuration, and steps run one after another. "
+            "A step's output only reaches later steps through captures (below).</p>"
 
             "<h3>Slots</h3>"
             "<p>The cascade panel shows up to 20 numbered slots. To add a tool to a slot, "
@@ -10566,6 +10579,15 @@ class MainWindow(QMainWindow):
             "numbers). When the chain starts, you enter values for each variable, and they "
             "are injected into matching field flags across the selected slots. Use the "
             "Edit Variables button in the cascade panel to define them.</p>"
+
+            "<h3>Captures</h3>"
+            "<p>Click Captures... under a step to save part of its result for later "
+            "steps: text matched by a regex in stdout or stderr, a file path, the exit "
+            "code, or the tail of an output stream. A later step uses it by putting "
+            "<code>{name}</code> in a field or in Additional Flags. A capture that didn't "
+            "match becomes empty, and with Stop on Error on it halts the cascade. If a "
+            "capture used as a whole argument looks like a flag (starts with - or --), "
+            "you get a warning, and with Stop on Error on the cascade halts.</p>"
 
             "<h3>Save / Load / Import / Export</h3>"
             "<p>Named cascade configurations can be saved and loaded from the cascade "
