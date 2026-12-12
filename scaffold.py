@@ -2681,13 +2681,22 @@ class ToolForm(QWidget):
                 try:
                     numeric = int(value)
                 except (ValueError, TypeError):
-                    return
+                    numeric = None
+                    print(f"[preset] invalid value for {arg['flag']}: "
+                          f"preset={value!r}, using the default", file=sys.stderr)
+            if value is not None and numeric is not None:
                 schema_min = arg.get("min")
                 schema_max = arg.get("max")
                 out_of_range = (
                     (schema_min is not None and numeric < schema_min)
                     or (schema_max is not None and numeric > schema_max)
                 )
+                # Clamp to the schema range, not the widget's: below the
+                # minimum the widget holds the "unset" sentinel.
+                if schema_min is not None:
+                    numeric = max(numeric, int(schema_min))
+                if schema_max is not None:
+                    numeric = min(numeric, int(schema_max))
                 w.setValue(numeric)
                 if out_of_range:
                     clamped = w.value()
@@ -2709,7 +2718,10 @@ class ToolForm(QWidget):
                 try:
                     numeric = float(value)
                 except (ValueError, TypeError):
-                    return
+                    numeric = None
+                    print(f"[preset] invalid value for {arg['flag']}: "
+                          f"preset={value!r}, using the default", file=sys.stderr)
+            if value is not None and numeric is not None:
                 if math.isnan(numeric) or math.isinf(numeric):
                     w.setValue(numeric)
                     clamped = w.value()
@@ -2725,6 +2737,10 @@ class ToolForm(QWidget):
                         (schema_min is not None and numeric < schema_min)
                         or (schema_max is not None and numeric > schema_max)
                     )
+                    if schema_min is not None:
+                        numeric = max(numeric, float(schema_min))
+                    if schema_max is not None:
+                        numeric = min(numeric, float(schema_max))
                     w.setValue(numeric)
                     if out_of_range:
                         clamped = w.value()
@@ -2744,8 +2760,11 @@ class ToolForm(QWidget):
         elif t == "enum":
             if value is not None:
                 idx = w.findData(str(value))
-                if idx >= 0:
-                    w.setCurrentIndex(idx)
+                if idx < 0:
+                    print(f"[preset] value for {arg['flag']} is not a choice: "
+                          f"preset={value!r}, using the default", file=sys.stderr)
+                    idx = w.findData(str(arg["default"])) if arg["default"] is not None else 0
+                w.setCurrentIndex(max(idx, 0))
             else:
                 w.setCurrentIndex(0)
 

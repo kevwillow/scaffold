@@ -32922,6 +32922,34 @@ check(_s236_seg["default"] == 32,
       f"236f: hashcat --segment-size defaults to 32 MB ({_s236_seg['default']})")
 
 
+# 236g: a preset value the widget can't hold falls back to the default
+# instead of keeping whatever the previous preset left there
+_s236_pv = _s236_tool("pv236", [
+    {"name": "Mode", "flag": "--mode", "type": "enum", "choices": ["a", "b", "c"], "default": "a"},
+    {"name": "Count", "flag": "--count", "type": "integer", "default": 5},
+    {"name": "Rate", "flag": "--rate", "type": "float", "default": 1.5},
+    {"name": "Level", "flag": "--level", "type": "integer", "min": 3, "max": 9},
+])
+_s236_win = scaffold.MainWindow(tool_path=_s236_pv)
+_s236_f = _s236_win.form
+_s236_G = _s236_f.GLOBAL
+_s236_f.apply_values({"--mode": "c", "--count": 7, "--rate": 2.5})
+with _patch_stderr() as _s236_err:
+    _s236_f.apply_values({"--mode": "zzz", "--count": "abc", "--rate": "x", "--level": 1})
+check(_s236_f.get_field_value((_s236_G, "--mode")) == "a",
+      f"236g: unknown enum value falls back to the default ({_s236_f.get_field_value((_s236_G, '--mode'))!r})")
+check(_s236_f.get_field_value((_s236_G, "--count")) == 5,
+      f"236g: non-integer value falls back to the default ({_s236_f.get_field_value((_s236_G, '--count'))!r})")
+check(_s236_f.get_field_value((_s236_G, "--rate")) == 1.5,
+      f"236g: non-float value falls back to the default ({_s236_f.get_field_value((_s236_G, '--rate'))!r})")
+check(_s236_f.get_field_value((_s236_G, "--level")) == 3 and "clamped to 3" in _s236_err.getvalue(),
+      f"236g: a below-min value clamps to min, not to unset "
+      f"({_s236_f.get_field_value((_s236_G, '--level'))!r}, {_s236_err.getvalue()!r})")
+check("using the default" in _s236_err.getvalue(),
+      "236g: the fallback is reported on stderr")
+_s236_close(_s236_win)
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
