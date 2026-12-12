@@ -32760,6 +32760,37 @@ if sys.platform == "win32":
     check(not _s236_bad, f"236a: Copy as CMD round-trips backslash-quote through cmd.exe ({_s236_bad!r})")
 
 
+# 236b: Escape stops a running process on a shown window. The field search
+# row is always visible, so it used to swallow Escape whenever a form was up.
+_s236_sleep = _s236_tool("sleep236", [{"name": "Code", "flag": "-c", "type": "string"}],
+                         binary=sys.executable)
+_s236_win = scaffold.MainWindow(tool_path=_s236_sleep)
+_s236_win.show()
+app.processEvents()
+_s236_win.form._set_field_value((_s236_win.form.GLOBAL, "-c"), "import time; time.sleep(20)")
+_s236_win._on_run_stop()
+app.processEvents()
+_s236_started = (_s236_win.process is not None
+                 and _s236_win.process.waitForStarted(5000))
+check(_s236_started and _s236_win.form._search_row_widget.isVisible(),
+      "236b: precondition: process running and field search row visible")
+_s236_win._shortcut_stop()
+app.processEvents()
+check(_s236_win.run_btn.text() == "Stopping..."
+      or _s236_win.process is None
+      or _s236_win.process.state() == QProcess.ProcessState.NotRunning,
+      f"236b: Escape stops the running process (button {_s236_win.run_btn.text()!r})")
+if _s236_win.process:
+    _s236_win.process.waitForFinished(5000)
+app.processEvents()
+# 236b2: with text in the field search, Escape clears the search first
+_s236_win.form._search_bar.setText("code")
+_s236_win._shortcut_stop()
+check(_s236_win.form._search_bar.text() == "",
+      "236b: Escape clears an active field search")
+_s236_close(_s236_win)
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================

@@ -10799,11 +10799,17 @@ class MainWindow(QMainWindow):
         if hasattr(self, '_output_search_widget') and self._output_search_widget.isVisible() and self._output_search_bar.hasFocus():
             self._close_output_search()
             return
-        if hasattr(self, 'form') and self.form and self.form._search_row_widget.isVisible():
+        # The field search row is always visible (and often focused), so it
+        # only takes Escape ahead of a running process when it holds text.
+        has_form = hasattr(self, 'form') and self.form
+        if has_form and self.form._search_bar.text():
             self.form.close_search()
             return
         if self.process and self.process.state() != QProcess.ProcessState.NotRunning:
             self._on_run_stop()
+            return
+        if has_form and self.form._search_bar.hasFocus():
+            self.form.close_search()
 
     def _shortcut_find(self) -> None:
         """Open field search bar via Ctrl+F when form view is active."""
