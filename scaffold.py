@@ -2177,33 +2177,44 @@ class ToolForm(QWidget):
     def _build_numeric_spinbox(self, arg: dict, *, integer_type: bool) -> "QAbstractSpinBox":
         """Build a QSpinBox (integer) or QDoubleSpinBox (float) from a numeric arg.
 
-        The two types share all structural setup — range, sentinel handling for
-        null defaults, min/max clamping, valueChanged wiring. The only behavior
-        differences are (1) the widget class, (2) the numeric cast, and (3)
-        setDecimals(2) for floats. This helper consolidates both paths.
+        The final range is set before any value, so a default is never
+        clamped by a temporary range. Without a schema max the range reaches
+        SPINBOX_RANGE, or the default if that is larger. A null default puts
+        an "unset" sentinel one below the lowest real value; for floats a
+        value typed between the sentinel and the minimum snaps to the
+        minimum, so it can't escape the schema range.
         """
         cls = QSpinBox if integer_type else QDoubleSpinBox
         cast = int if integer_type else float
-        sentinel = -1 if integer_type else -1.0
+        limit = 2**31 - 1 if integer_type else float("inf")  # QSpinBox is 32-bit
         w = cls()
-        w.setRange(-SPINBOX_RANGE, SPINBOX_RANGE)
         if not integer_type:
-            w.setDecimals(2)
-        if arg["default"] is not None:
-            w.setValue(cast(arg["default"]))
+            w.setDecimals(_spinbox_decimals(arg))
+        default = arg["default"]
+        lo = cast(arg["min"]) if arg.get("min") is not None else None
+        hi = cast(arg["max"]) if arg.get("max") is not None else None
+        if default is not None:
+            value = cast(default)
+            if lo is None:
+                lo = min(cast(-SPINBOX_RANGE), value)
+            if hi is None:
+                hi = max(cast(SPINBOX_RANGE), value)
+            lo, hi = max(lo, -limit), min(hi, limit)
+            w.setRange(lo, max(lo, hi))
+            w.setValue(value)
         else:
-            w.setRange(sentinel, SPINBOX_RANGE)
+            if hi is None:
+                hi = cast(SPINBOX_RANGE)
+            if lo is None:
+                lo = cast(0) if hi >= 0 else cast(-SPINBOX_RANGE)
+            lo, hi = max(lo, -limit + 1), min(hi, limit)
+            sentinel = lo - cast(1)
+            w.setRange(sentinel, max(lo, hi))
             w.setValue(sentinel)
             w.setSpecialValueText(" ")
-        if arg.get("min") is not None:
-            if arg["default"] is None:
-                # Sentinel is one below the schema min
-                w.setMinimum(cast(arg["min"]) - cast(1))
-                w.setValue(cast(arg["min"]) - cast(1))
-            else:
-                w.setMinimum(cast(arg["min"]))
-        if arg.get("max") is not None:
-            w.setMaximum(cast(arg["max"]))
+            if not integer_type:
+                w.valueChanged.connect(
+                    lambda v, w=w, lo=lo, s=sentinel: w.setValue(lo) if s < v < lo else None)
         w.valueChanged.connect(lambda _: self.command_changed.emit())
         return w
 
@@ -2950,6 +2961,18 @@ class ToolForm(QWidget):
                             w.setStyleSheet("")
 
         return missing
+
+
+def _spinbox_decimals(arg: dict) -> int:
+    """Decimals a float spinbox needs to show the schema's min, max and default (2 to 6)."""
+    places = 2
+    for key in ("min", "max", "default"):
+        v = arg.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
+            text = repr(float(v))
+            if "e" not in text and "." in text:
+                places = max(places, len(text.split(".")[1].rstrip("0")))
+    return min(places, 6)
 
 
 def _quote_token(token: str) -> str:

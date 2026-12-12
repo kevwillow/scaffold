@@ -32886,6 +32886,42 @@ check(_s236_win.run_btn.isEnabled() and _s236_f.invalid_fields() == [],
 _s236_close(_s236_win)
 
 
+# 236f: numeric spinboxes take their final range before any value
+_s236_num = _s236_tool("num236", [
+    {"name": "Big", "flag": "--big", "type": "integer", "default": 33554432},
+    {"name": "Bounded", "flag": "--bounded", "type": "integer", "default": 2000000, "max": 5000000},
+    {"name": "Sleep", "flag": "--sleep", "type": "float", "min": 0.0},
+    {"name": "Fine", "flag": "--fine", "type": "float", "min": 0.001, "default": 0.005},
+    {"name": "Neg", "flag": "--neg", "type": "integer", "max": -5},
+])
+_s236_win = scaffold.MainWindow(tool_path=_s236_num)
+_s236_f = _s236_win.form
+_s236_G = _s236_f.GLOBAL
+check(_s236_f.get_field_value((_s236_G, "--big")) == 33554432,
+      f"236f: a default above 999999 is not clamped ({_s236_f.get_field_value((_s236_G, '--big'))})")
+check(_s236_f.get_field_value((_s236_G, "--bounded")) == 2000000,
+      f"236f: a default inside a large max is kept ({_s236_f.get_field_value((_s236_G, '--bounded'))})")
+_s236_sw = _s236_f.fields[(_s236_G, "--sleep")]["widget"]
+_s236_sw.setValue(-0.5)
+check(_s236_sw.value() == 0.0 and _s236_f.get_field_value((_s236_G, "--sleep")) == 0.0,
+      f"236f: a float typed between the unset sentinel and min snaps to min ({_s236_sw.value()})")
+_s236_sw.setValue(_s236_sw.minimum())
+check(_s236_f.get_field_value((_s236_G, "--sleep")) is None,
+      "236f: the float sentinel still reads as unset")
+check(_s236_f.get_field_value((_s236_G, "--fine")) == 0.005,
+      f"236f: float decimals follow the schema ({_s236_f.get_field_value((_s236_G, '--fine'))})")
+_s236_nw = _s236_f.fields[(_s236_G, "--neg")]["widget"]
+_s236_nw.setValue(-10)
+check(_s236_f.get_field_value((_s236_G, "--neg")) == -10,
+      f"236f: a negative max without min still accepts values ({_s236_f.get_field_value((_s236_G, '--neg'))})")
+_s236_close(_s236_win)
+_s236_hc = json.loads((Path(scaffold.__file__).parent / "scaffold_data" / "tools" / "hashcat.json")
+                      .read_text(encoding="utf-8"))
+_s236_seg = [a for a in _s236_hc["arguments"] if a["flag"] == "--segment-size"][0]
+check(_s236_seg["default"] == 32,
+      f"236f: hashcat --segment-size defaults to 32 MB ({_s236_seg['default']})")
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
