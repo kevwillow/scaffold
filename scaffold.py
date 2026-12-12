@@ -702,7 +702,7 @@ def _validate_args(args: list, scope: str, errors: list) -> None:
                 # bool is an int subclass, and NaN/Infinity (which json.loads
                 # accepts) make every range comparison below come out False.
                 if not _is_finite_number(arg[bound]):
-                    errors.append(f"{prefix}: \"{bound}\" must be a finite number or null")
+                    errors.append(f"{prefix}: \"{bound}\" must be a number or null (finite, not true/false)")
                 elif "type" in arg and arg["type"] not in ("integer", "float"):
                     errors.append(f"{prefix}: \"{bound}\" is only valid for integer and float types")
         if _is_finite_number(arg.get("min")) and _is_finite_number(arg.get("max")):

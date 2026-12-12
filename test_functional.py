@@ -1317,15 +1317,17 @@ bad_tool = {
     ],
 }
 
-bad_path = Path(_s15_tmpdir) / "fallback_test.json"
-bad_path.write_text(json.dumps(bad_tool))
+# validate_tool now rejects non-string choices, so a file like this never
+# reaches the form. The per-widget fallback is still the safety net for
+# anything validation misses: build the form directly to exercise it.
+check(any("\"choices\" must be a list of strings" in e for e in scaffold.validate_tool(bad_tool)),
+      "validate_tool rejects the non-string choices")
 
 import io as _io
 _s15_stderr_buf = _io.StringIO()
 _s15_old_stderr = sys.stderr
 sys.stderr = _s15_stderr_buf
-w15 = scaffold.MainWindow(tool_path=str(bad_path))
-f15 = w15.form
+f15 = scaffold.ToolForm(scaffold.normalize_tool(bad_tool))
 sys.stderr = _s15_old_stderr
 _stderr_output = _s15_stderr_buf.getvalue()
 
@@ -1355,8 +1357,7 @@ good_str = f15.fields.get(good_str_key)
 check(good_str is not None and isinstance(good_str["widget"], QLineEdit),
       f"good string after bad field rendered as QLineEdit: {type(good_str['widget']).__name__ if good_str else 'MISSING'}")
 
-w15.close()
-w15.deleteLater()
+f15.deleteLater()
 app.processEvents()
 shutil.rmtree(_s15_tmpdir, ignore_errors=True)
 
@@ -19160,9 +19161,9 @@ app.processEvents()
 _s159_calls = []
 _s159_orig_atomic = scaffold._atomic_write_json
 
-def _s159_counting_atomic(path, data):
+def _s159_counting_atomic(path, data, **kwargs):
     _s159_calls.append(str(path))
-    return _s159_orig_atomic(path, data)
+    return _s159_orig_atomic(path, data, **kwargs)
 
 scaffold._atomic_write_json = _s159_counting_atomic
 
@@ -22621,7 +22622,7 @@ print("\n--- T3: autosave OSError → warning surfaced + dedup ---")
 _s179_orig_atomic = scaffold._atomic_write_json
 _s179_t3_write_calls = [0]
 
-def _s179_t3_bad_write(path, data):
+def _s179_t3_bad_write(path, data, **kwargs):
     _s179_t3_write_calls[0] += 1
     raise OSError("ENOSPC synthetic (T3)")
 
@@ -32746,9 +32747,9 @@ _s236_bad = [
     ("236c", {"type": "boolean", "default": "yes"}, "does not match type \"boolean\""),
     ("236c", {"type": "float", "default": float("nan")}, "does not match type \"float\""),
     ("236c", {"type": "string", "default": 5}, "does not match type \"string\""),
-    ("236d", {"type": "integer", "min": True}, "\"min\" must be a finite number or null"),
-    ("236d", {"type": "float", "min": float("nan"), "max": 1.0}, "\"min\" must be a finite number or null"),
-    ("236d", {"type": "float", "max": float("inf")}, "\"max\" must be a finite number or null"),
+    ("236d", {"type": "integer", "min": True}, "\"min\" must be a number or null"),
+    ("236d", {"type": "float", "min": float("nan"), "max": 1.0}, "\"min\" must be a number or null"),
+    ("236d", {"type": "float", "max": float("inf")}, "\"max\" must be a number or null"),
     ("236e", {"required": "yes"}, "\"required\" must be a boolean"),
     ("236e", {"repeatable": 1}, "\"repeatable\" must be a boolean"),
     ("236e", {"positional": "no"}, "\"positional\" must be a boolean"),
