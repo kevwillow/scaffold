@@ -11103,14 +11103,15 @@ class MainWindow(QMainWindow):
         if self.form is None or self.data is None:
             return
         values = self.form.serialize_values()
-        # Don't save if form matches default state (user hasn't changed anything)
-        if self._default_form_snapshot is not None:
-            current = {k: v for k, v in values.items() if not k.startswith("_")}
-            default = {k: v for k, v in self._default_form_snapshot.items() if not k.startswith("_")}
-            if current == default:
-                return
-        # Don't save if only meta keys are present (form is at defaults/empty)
-        if not any(k for k in values if not k.startswith("_")):
+        # Don't save if form matches default state (user hasn't changed
+        # anything). The whole dict is compared, so a change to only the
+        # subcommand, extra flags or elevation still counts.
+        if values == self._default_form_snapshot:
+            return
+        # Don't save an empty form: no field values and no meta choices
+        if not (any(not k.startswith("_") for k in values)
+                or values.get("_extra_flags") or values.get("_subcommand")
+                or values.get("_elevated")):
             return
         values["_recovery_tool_path"] = self.tool_path
         values["_recovery_timestamp"] = time.time()

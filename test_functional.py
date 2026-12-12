@@ -33024,6 +33024,30 @@ _s236_cyc_form.deleteLater()
 app.processEvents()
 
 
+# 236k: autosave sees a change to only the extra flags or the subcommand
+_s236_as = _s236_tool("as236", [{"name": "V", "flag": "--v", "type": "boolean"}],
+                      subcommands=[{"name": "one", "description": "d", "arguments": []},
+                                   {"name": "two", "description": "d", "arguments": []}])
+_s236_win = scaffold.MainWindow(tool_path=_s236_as)
+_s236_rp = _s236_win._recovery_file_path()
+_s236_win._clear_recovery_file()
+_s236_win._autosave_form()
+check(_s236_rp is not None and not _s236_rp.exists(), "236k: an untouched form is not autosaved")
+_s236_win.form.extra_flags_group.setChecked(True)
+_s236_win.form.extra_flags_edit.setPlainText("--debug")
+_s236_win._autosave_form()
+check(_s236_rp.exists() and "--debug" in _s236_rp.read_text(encoding="utf-8"),
+      "236k: a change to only the extra flags is autosaved")
+_s236_win._clear_recovery_file()
+_s236_win.form.extra_flags_group.setChecked(False)
+_s236_win.form.extra_flags_edit.clear()
+_s236_win.form.sub_combo.setCurrentIndex(_s236_win.form.sub_combo.findData("two"))
+_s236_win._autosave_form()
+check(_s236_rp.exists(), "236k: a change to only the subcommand is autosaved")
+_s236_win._clear_recovery_file()
+_s236_close(_s236_win)
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
