@@ -12535,11 +12535,22 @@ class MainWindow(QMainWindow):
         self._progress_label.setText("")
         self._timeout_timer.stop()
         self._force_kill_timer.stop()
+        # An incremental decoder holds back a trailing partial UTF-8
+        # sequence; flush it (as U+FFFD) instead of dropping it.
+        for decoder, color in ((self._stdout_decoder, OUTPUT_FG),
+                               (self._stderr_decoder, COLOR_WARN)):
+            tail = decoder.decode(b"", final=True)
+            if tail:
+                self._append_to_buffer(tail, color)
         self._flush_output()
         if self._error_reported:
-            # _on_error already handled UI and recorded history; just
-            # clear process and return — no double-record needed.
+            # _on_error already recorded history; a read/write error left
+            # the button at "Stopping..." until this exit, so restore it.
             self._release_process()
+            self.run_btn.setEnabled(True)
+            self.run_btn.setText("Run")
+            self._style_run_btn()
+            self._update_preview()
             return
         elapsed_str = ""
         elapsed = None
@@ -12646,9 +12657,16 @@ class MainWindow(QMainWindow):
         if self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
             # Read/write errors leave the child running. Releasing it now would
             # let deleteLater kill it and block on it; stop it instead, and
-            # _on_finished releases it once it exits.
+            # _on_finished releases it (and restores Run) once it exits.
+            self.run_btn.setEnabled(False)
+            self.run_btn.setText("Stopping...")
+            self._style_run_btn()
             self._stop_process()
             return
+        self.run_btn.setEnabled(True)
+        self.run_btn.setText("Run")
+        self._style_run_btn()
+        self._update_preview()
         self._force_kill_timer.stop()
         self._release_process()
 

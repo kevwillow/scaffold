@@ -33048,6 +33048,40 @@ _s236_win._clear_recovery_file()
 _s236_close(_s236_win)
 
 
+# 236l: a trailing partial UTF-8 sequence is flushed at exit, not dropped
+_s236_win = scaffold.MainWindow(tool_path=_s236_sleep)
+_s236_win.form._set_field_value(
+    (_s236_win.form.GLOBAL, "-c"),
+    "import sys; sys.stdout.buffer.write(b'tail-ok' + bytes([0xe2, 0x82])); sys.stdout.flush()")
+_s236_win._on_run_stop()
+if _s236_win.process:
+    _s236_win.process.waitForFinished(10000)
+for _ in range(20):
+    app.processEvents()
+    time.sleep(0.02)
+_s236_win._flush_output()
+check("tail-ok" + chr(0xFFFD) in _s236_win.output.toPlainText(),
+      f"236l: trailing partial UTF-8 shows as U+FFFD ({_s236_win.output.toPlainText()[-60:]!r})")
+_s236_close(_s236_win)
+
+# 236m: after a read/write error the button says Stopping... until the child
+# exits, then goes back to Run
+_s236_win = scaffold.MainWindow(tool_path=_s236_sleep)
+_s236_win.form._set_field_value((_s236_win.form.GLOBAL, "-c"), "import time; time.sleep(20)")
+_s236_win._on_run_stop()
+_s236_started = _s236_win.process is not None and _s236_win.process.waitForStarted(5000)
+_s236_win._on_error(QProcess.ProcessError.ReadError)
+check(_s236_started and _s236_win.run_btn.text() == "Stopping..." and not _s236_win.run_btn.isEnabled(),
+      f"236m: Run stays locked while the errored child exits ({_s236_win.run_btn.text()!r})")
+_s236_deadline = time.monotonic() + 15
+while _s236_win.process is not None and time.monotonic() < _s236_deadline:
+    app.processEvents()
+    time.sleep(0.02)
+check(_s236_win.run_btn.text() == "Run" and _s236_win.run_btn.isEnabled(),
+      f"236m: Run is restored once the child has exited ({_s236_win.run_btn.text()!r})")
+_s236_close(_s236_win)
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
