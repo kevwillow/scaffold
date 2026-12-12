@@ -7764,7 +7764,11 @@ def _get_regex_pool():
                         had_file = False
             try:
                 try:
-                    _regex_pool = multiprocessing.Pool(processes=1)
+                    # spawn, not Linux's default fork (before 3.14): forking
+                    # a process that already runs Qt's threads can deadlock
+                    # the child, and 3.12+ warns about it. Windows already
+                    # spawns, so the __main__ handling above covers it.
+                    _regex_pool = multiprocessing.get_context("spawn").Pool(processes=1)
                 except (OSError, RuntimeError, ValueError) as _pool_exc:
                     print(
                         f"[scaffold] regex pool unavailable: {_pool_exc}",
@@ -9821,6 +9825,21 @@ class CascadeSidebar(QDockWidget):
                             scope, flag_name = key
                             pk = flag_name if scope == form.GLOBAL else f"{scope}:{flag_name}"
                             if pk == flag:
+                                # A number field silently keeps its old value
+                                # when given text it can't parse; halt instead
+                                # (e.g. headless --var --count=abc).
+                                arg_type = form.fields[key]["arg"].get("type")
+                                if arg_type in ("integer", "float") and value not in (None, ""):
+                                    try:
+                                        (int if arg_type == "integer" else float)(value)
+                                    except (TypeError, ValueError):
+                                        kind = "a whole number" if arg_type == "integer" else "a number"
+                                        self._cascade_finish_status = "error_halted"
+                                        self._chain_cleanup(
+                                            f"Cascade stopped: variable '{var.get('name') or flag}' "
+                                            f"value {value!r} is not {kind} ({flag})"
+                                        )
+                                        return
                                 form._set_field_value(key, value)
                                 break
 
@@ -10716,6 +10735,13 @@ class MainWindow(QMainWindow):
             "  Ctrl+G          Toggle Cascade Panel\n"
             "  Ctrl+F          Find Field\n"
             "  Ctrl+Shift+F    Search Output\n"
+            "\n"
+            "<b>Cascade</b>\n"
+            "  Ctrl+Shift+A    Add Step\n"
+            "  Ctrl+P          Pause / Resume\n"
+            "  Ctrl+.          Stop Cascade\n"
+            "  Ctrl+Shift+L    Toggle Loop\n"
+            "  Ctrl+Shift+E    Toggle Stop on Error\n"
             "\n"
             "<b>Execution</b>\n"
             "  Ctrl+Enter      Run Command\n"

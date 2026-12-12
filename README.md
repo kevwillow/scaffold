@@ -410,6 +410,11 @@ The main use is script-based tools. Write a schema with `"binary": "myscript.py"
 | **Ctrl+Shift+F** | Search within output panel |
 | **Ctrl+D** | Switch between light and dark themes |
 | **Ctrl+G** | Toggle cascade panel |
+| **Ctrl+Shift+A** | Add a cascade step |
+| **Ctrl+P** | Pause or resume the cascade |
+| **Ctrl+.** | Stop the cascade |
+| **Ctrl+Shift+L** | Toggle cascade loop mode |
+| **Ctrl+Shift+E** | Toggle cascade stop-on-error |
 | **Ctrl+B** | Tool list |
 | **Ctrl+Q** | Quit |
 
@@ -463,11 +468,11 @@ The options can go in any order.
 |-----------|---------|
 | 0 | Every step finished with exit code 0 |
 | 1 | The run couldn't start or was aborted (bad arguments, an unreadable cascade file, missing variables) |
-| 2 | Stop-on-error halted the cascade at a failing step |
+| 2 | The cascade stopped early: stop-on-error halted it at a failing step, or a step couldn't run (a missing or invalid preset, a required field left empty, a variable value a number field can't take) |
 | 3 | The cascade finished, but at least one step exited non-zero |
 | 130 | Interrupted with Ctrl+C |
 
-A headless run doesn't disturb your GUI setup. Settings like recent tools, cascade slots and window size are put back afterwards, nothing is written to history, and your crash-recovery files are left alone. On a machine with no display, like a server you reach over SSH, set `QT_QPA_PLATFORM=offscreen` first. Qt needs a display platform even for a hidden window.
+A headless run doesn't disturb your GUI setup. It works on a private copy of your settings, so recent tools, cascade slots and history stay as they were, even if the GUI is open and changes them during the run, and your crash-recovery files are left alone. On a machine with no display, like a server you reach over SSH, set `QT_QPA_PLATFORM=offscreen` first. Qt needs a display platform even for a hidden window.
 
 ---
 
