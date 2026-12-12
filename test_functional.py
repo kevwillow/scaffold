@@ -32845,6 +32845,27 @@ check("hunter2" not in " ".join(_s236_masked) and "public" in _s236_masked,
 _s236_close(_s236_win)
 
 
+# 236d: an invalid validation regex drops only the check; a password field
+# keeps its masked widget instead of falling back to a clear-text line edit
+_s236_rx = _s236_tool("rx236", [
+    {"name": "Secret", "flag": "--secret", "type": "password", "validation": "[unclosed"},
+])
+with _patch_stderr() as _s236_err:
+    _s236_win = scaffold.MainWindow(tool_path=_s236_rx)
+_s236_w = _s236_win.form.fields[(_s236_win.form.GLOBAL, "--secret")]["widget"]
+_s236_le = getattr(_s236_w, "_line_edit", _s236_w)
+check(_s236_le.echoMode() == QLineEdit.EchoMode.Password,
+      "236d: password widget stays masked when its validation regex is invalid")
+check("invalid validation regex" in _s236_err.getvalue(),
+      "236d: the invalid regex is reported on stderr")
+_s236_close(_s236_win)
+with _patch_stderr():
+    _s236_fb = scaffold.ToolForm.__new__(scaffold.ToolForm)
+    _s236_fbw = scaffold.ToolForm._build_widget(_s236_fb, {"name": "x", "type": "password"}, ("", "x"))
+check(_s236_fbw.echoMode() == QLineEdit.EchoMode.Password,
+      "236d: the fallback widget for a password field is masked")
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================

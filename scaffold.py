@@ -2029,10 +2029,29 @@ class ToolForm(QWidget):
             traceback.print_exc(file=sys.stderr)
             w = QLineEdit()
             w._is_fallback = True
+            if arg.get("type") == "password":
+                w.setEchoMode(QLineEdit.EchoMode.Password)
             w.setToolTip(f"<p>This field could not be rendered as '{html.escape(str(arg.get('type', '?')))}' "
                          f"-- using text input as fallback</p>")
             w.textChanged.connect(lambda _: self.command_changed.emit())
             return w
+
+    @staticmethod
+    def _compile_validation(arg: dict):
+        """Compile arg's validation regex, or return None if absent or invalid.
+
+        A bad pattern drops only the check, not the widget: falling back to
+        a plain QLineEdit would show a password field's value in clear text.
+        """
+        pattern = arg.get("validation")
+        if not pattern:
+            return None
+        try:
+            return re.compile(pattern)
+        except (re.error, TypeError) as exc:
+            print(f"Warning: ignoring invalid validation regex for "
+                  f"\"{arg.get('name', '?')}\": {exc}", file=sys.stderr)
+            return None
 
     def _build_widget_inner(self, arg: dict, key: tuple) -> QWidget:
         """Instantiate and return the appropriate widget for the given arg's type."""
@@ -2058,8 +2077,8 @@ class ToolForm(QWidget):
                     w.setCurrentText("")
                 if arg["description"]:
                     w.lineEdit().setPlaceholderText(arg["description"])
-                if arg["validation"]:
-                    regex = re.compile(arg["validation"])
+                regex = self._compile_validation(arg)
+                if regex is not None:
                     self.validators[key] = regex
                     w.lineEdit().textChanged.connect(
                         lambda text, ww=w.lineEdit(), rx=regex: self._validate_input(ww, rx, text)
@@ -2072,8 +2091,8 @@ class ToolForm(QWidget):
                     w.setText(str(arg["default"]))
                 if arg["description"]:
                     w.setPlaceholderText(arg["description"])
-                if arg["validation"]:
-                    regex = re.compile(arg["validation"])
+                regex = self._compile_validation(arg)
+                if regex is not None:
                     self.validators[key] = regex
                     w.textChanged.connect(lambda text, ww=w, rx=regex: self._validate_input(ww, rx, text))
                 w.textChanged.connect(lambda _: self.command_changed.emit())
@@ -2088,8 +2107,8 @@ class ToolForm(QWidget):
                 line.setText(str(arg["default"]))
             if arg["description"]:
                 line.setPlaceholderText(arg["description"])
-            if arg["validation"]:
-                regex = re.compile(arg["validation"])
+            regex = self._compile_validation(arg)
+            if regex is not None:
                 self.validators[key] = regex
                 line.textChanged.connect(lambda text, ww=line, rx=regex: self._validate_input(ww, rx, text))
             line.textChanged.connect(lambda _: self.command_changed.emit())
