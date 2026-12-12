@@ -32942,7 +32942,7 @@ check(_s236_f.get_field_value((_s236_G, "--count")) == 5,
       f"236g: non-integer value falls back to the default ({_s236_f.get_field_value((_s236_G, '--count'))!r})")
 check(_s236_f.get_field_value((_s236_G, "--rate")) == 1.5,
       f"236g: non-float value falls back to the default ({_s236_f.get_field_value((_s236_G, '--rate'))!r})")
-check(_s236_f.get_field_value((_s236_G, "--level")) == 3 and "clamped to 3" in _s236_err.getvalue(),
+check(_s236_f.get_field_value((_s236_G, "--level")) == 3 and "preset=1 clamped to 3" in _s236_err.getvalue(),
       f"236g: a below-min value clamps to min, not to unset "
       f"({_s236_f.get_field_value((_s236_G, '--level'))!r}, {_s236_err.getvalue()!r})")
 check("using the default" in _s236_err.getvalue(),

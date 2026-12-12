@@ -2709,11 +2709,12 @@ class ToolForm(QWidget):
                 )
                 # Clamp to the schema range, not the widget's: below the
                 # minimum the widget holds the "unset" sentinel.
+                target = numeric
                 if schema_min is not None:
-                    numeric = max(numeric, int(schema_min))
+                    target = max(target, int(schema_min))
                 if schema_max is not None:
-                    numeric = min(numeric, int(schema_max))
-                w.setValue(numeric)
+                    target = min(target, int(schema_max))
+                w.setValue(target)
                 if out_of_range:
                     clamped = w.value()
                     lo = schema_min if schema_min is not None else "*"
@@ -2753,11 +2754,12 @@ class ToolForm(QWidget):
                         (schema_min is not None and numeric < schema_min)
                         or (schema_max is not None and numeric > schema_max)
                     )
+                    target = numeric
                     if schema_min is not None:
-                        numeric = max(numeric, float(schema_min))
+                        target = max(target, float(schema_min))
                     if schema_max is not None:
-                        numeric = min(numeric, float(schema_max))
-                    w.setValue(numeric)
+                        target = min(target, float(schema_max))
+                    w.setValue(target)
                     if out_of_range:
                         clamped = w.value()
                         lo = schema_min if schema_min is not None else "*"
