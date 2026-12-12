@@ -393,3 +393,4 @@ print(f"EXAMPLES FEATURE RESULTS: {PASSED}/{PASSED + FAILED} passed, {FAILED} fa
 if FAILED == 0:
     print("ALL TESTS PASSED")
 print(f"{'=' * 60}")
+sys.exit(0 if FAILED == 0 else 1)
