@@ -4571,13 +4571,11 @@ class ToolPicker(QWidget):
         if has_presets:
             msg = QMessageBox(self)
             msg.setWindowTitle("Delete Tool")
+            msg.setTextFormat(Qt.TextFormat.PlainText)
             msg.setText(
                 f"Delete tool schema '{tool_name}'?\n\n"
                 f"This will permanently remove {filename} from the tools directory.\n"
-                f"This tool has {len(preset_files)} saved preset(s).\n\n"
-                "Tip: Bundled files can be restored with:\n"
-                f"  git checkout -- tools/{filename}\n"
-                f"  git checkout -- presets/{tool_name}/"
+                f"This tool has {len(preset_files)} saved preset(s)."
             )
             btn_all = msg.addButton("Delete All", QMessageBox.ButtonRole.DestructiveRole)
             btn_schema = msg.addButton("Schema Only", QMessageBox.ButtonRole.AcceptRole)
@@ -4593,8 +4591,8 @@ class ToolPicker(QWidget):
         else:
             confirm = QMessageBox.question(
                 self, "Delete Tool Schema",
-                f"Delete schema '{tool_name}'?\n\n"
-                f"The file {filename} will be permanently removed.",
+                f"Delete schema '{_no_markup(tool_name, limit=None)}'?\n\n"
+                f"The file {_no_markup(filename, limit=None)} will be permanently removed.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -4989,9 +4987,7 @@ class PresetPicker(QDialog):
 
         confirm = QMessageBox.question(
             self, "Confirm Delete",
-            f"Delete preset '{_no_markup(name, limit=None)}'?\n\n"
-            "Tip: Bundled presets can be restored with:\n"
-            f"  git checkout -- presets/{self.tool_name}/{name}.json",
+            f"Delete preset '{_no_markup(name, limit=None)}'?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if confirm != QMessageBox.StandardButton.Yes:
@@ -11910,7 +11906,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(
                 self, "Invalid Preset",
                 f"Preset '{_no_markup(name, limit=None)}' failed validation:\n"
-                + "\n".join(f"  - {e}" for e in verrors),
+                + "\n".join(f"  - {_no_markup(e, limit=None)}" for e in verrors),
             )
             return
 
@@ -12024,13 +12020,15 @@ class MainWindow(QMainWindow):
             if btn != QMessageBox.StandardButton.Yes:
                 return
 
-        # Validate preset structure before importing
-        verrors = validate_preset(data)
+        # Validate preset structure and per-key types against this tool's
+        # schema before importing (as loading does), so a wrong-typed value
+        # is caught here rather than when the preset is first loaded.
+        verrors = validate_preset(data, tool_data=self.data, report_unknown_keys=False)
         if verrors:
             QMessageBox.warning(
                 self, "Import Failed",
                 "Preset failed validation:\n"
-                + "\n".join(f"  - {e}" for e in verrors),
+                + "\n".join(f"  - {_no_markup(e, limit=None)}" for e in verrors),
             )
             return
 

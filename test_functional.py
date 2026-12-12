@@ -3376,7 +3376,8 @@ for _pname in ("delete_me", "delete_me2", "delete_me3"):
     if _pd.is_dir():
         shutil.rmtree(_pd)
 
-# 187j: PresetPicker edit mode delete includes git restore tip and actually deletes
+# 187j: PresetPicker edit mode delete names the preset (with no git restore
+# tip: presets/ is gitignored, so `git checkout` can't restore one) and deletes
 window._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
 app.processEvents()
 _preset_dir_j = scaffold._presets_dir(window.data["tool"])
@@ -3411,11 +3412,11 @@ finally:
 check(len(_captured_question_args_j) == 1, "187j: preset delete dialog was shown")
 if _captured_question_args_j:
     _dialog_text_j = _captured_question_args_j[0][2]
-    check("git checkout" in _dialog_text_j, "187j: preset delete dialog includes git restore tip")
-    check("presets/" in _dialog_text_j, "187j: preset delete dialog includes preset path")
+    check("git checkout" not in _dialog_text_j, "187j: preset delete dialog has no stale git restore tip")
+    check("test_del_tip" in _dialog_text_j, "187j: preset delete dialog names the preset")
 else:
-    check(False, "187j: preset delete dialog includes git restore tip")
-    check(False, "187j: preset delete dialog includes preset path")
+    check(False, "187j: preset delete dialog has no stale git restore tip")
+    check(False, "187j: preset delete dialog names the preset")
 
 check(not _preset_file_j.exists(), "187j: preset file actually deleted from disk")
 _pp_j.close()
@@ -33099,6 +33100,30 @@ if _s236_ok:
     _s236_close(_s236_win)
 check(scaffold._settings_int(_s236_set, "nope/missing", 7) == 7,
       "236n: _settings_int returns the default for a missing key")
+
+
+# 236o: preset dialogs: validation errors are shown literally, import checks
+# value types against the tool
+_s236_ip = _s236_tool("ip236", [
+    {"name": "Mode", "flag": "--mode", "type": "enum", "choices": ["a", "b"]},
+    {"name": "N", "flag": "--n", "type": "integer"},
+])
+_s236_win = scaffold.MainWindow(tool_path=_s236_ip)
+_s236_bad = _s236_dir / "bad236.json"
+_s236_bad.write_text(json.dumps({"_format": "scaffold_preset", "--n": "<b>x</b>"}), encoding="utf-8")
+_s236_saved_open = scaffold.QFileDialog.getOpenFileName
+scaffold.QFileDialog.getOpenFileName = staticmethod(lambda *a, **kw: (str(_s236_bad), ""))
+try:
+    with _patch_qmb("warning") as _s236_msgs:
+        _s236_win._on_import_preset()
+        _s236_win._apply_preset_from_path(_s236_bad)
+finally:
+    scaffold.QFileDialog.getOpenFileName = _s236_saved_open
+check(not (scaffold._presets_dir("ip236") / "bad236.json").exists(),
+      "236o: import rejects a wrong-typed value for this tool")
+check(len(_s236_msgs) == 2 and all("<b>" not in m[1] for m in _s236_msgs),
+      f"236o: preset validation errors carry no markup ({_s236_msgs!r})")
+_s236_close(_s236_win)
 
 
 # =====================================================================
