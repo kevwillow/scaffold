@@ -51,6 +51,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import sys
 import tempfile
 import threading
@@ -98,8 +99,15 @@ MAX_REGEX_SECONDS = 2.0  # per-regex wall-clock budget
 # open-endedly (+ * or {n,}), e.g. (a+)+, (\w+\s?)*, ((a+))+, (a+){2,}.
 # A group ending in a literal, like (\w+\.)+, can't overlap and is allowed.
 _REDOS_NESTED_QUANT_RE = re.compile(r"\([^)]*[+*?}]\)+(?:[+*]|\{\d*,)")
-_REDOS_ALT_QUANT_RE = re.compile(r"\([^|)]+\|[^)]+\)[+*]")
+# An alternation repeated open-endedly, also through extra parentheses or a
+# {n,} bound: (a|a)+, ((a|a))+, (a|a){2,}. Each doubles its run time per
+# input character when the branches overlap.
+_REDOS_ALT_QUANT_RE = re.compile(r"\([^|)]+\|[^)]+\)+(?:[+*]|\{\d*,\})")
 _SHELL_METACHAR = frozenset("|;&$`(){}<>!~\x00#\\'\"")
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
+)
 
 
 def _user_id() -> str:
@@ -383,27 +391,38 @@ def _read_user_json(path, max_size: int = MAX_PRESET_SIZE) -> dict:
     return _read_json_file(p)
 
 
-def _atomic_write_json(path: Path, data: dict) -> None:
+def _read_umask() -> int:
+    umask = os.umask(0)
+    os.umask(umask)
+    return umask
+
+
+# Read once at import, before any threads exist: os.umask can only be read by
+# setting it, and setting it is process-wide.
+_PROCESS_UMASK = _read_umask()
+
+
+def _atomic_write_json(path: Path, data: dict, mode: int | None = None) -> None:
     """Write JSON atomically: write to temp, then os.replace.
 
+    The file gets `mode`, or by default the mode a plain create would give.
     Raises OSError on failure; callers handle it. The temp file is cleaned
-    up on failure so partial writes don't leave debris.
+    up on any failure so partial writes don't leave debris.
     """
     path = Path(path)
-    # mkstemp picks an unpredictable name and creates it exclusively, so a
-    # file or symlink planted at a guessable <name>.tmp (recovery files sit
-    # in the shared temp dir on Linux) is never written through.
+    # mkstemp picks an unpredictable name and creates it exclusively (0600),
+    # so a file or symlink planted at a guessable <name>.tmp (recovery files
+    # sit in the shared temp dir on Linux) is never written through.
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
     tmp = Path(tmp_name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(json.dumps(data, indent=2, ensure_ascii=False))
-        # mkstemp creates 0600; give the file the mode a plain create would have
-        umask = os.umask(0)
-        os.umask(umask)
-        os.chmod(tmp, 0o666 & ~umask)
+        os.chmod(tmp, mode if mode is not None else 0o666 & ~_PROCESS_UMASK)
         os.replace(tmp, path)
-    except OSError:
+    except BaseException:
+        # Not just OSError: json.dumps raises TypeError/ValueError on data
+        # it can't serialise, and that must not leave the temp file behind.
         try:
             tmp.unlink(missing_ok=True)
         except OSError:
@@ -414,6 +433,37 @@ def _atomic_write_json(path: Path, data: dict) -> None:
 def _owned_privately(st, uid: int) -> bool:
     """True if a file's stat shows it is owned by uid and nobody else can write it."""
     return st.st_uid == uid and not (st.st_mode & 0o022)
+
+
+class _NotOurFile(Exception):
+    """A recovery-file path holds something this user didn't write."""
+
+
+def _read_recovery_text(path: Path) -> str:
+    """Read a crash-recovery file from the shared temp dir.
+
+    Another local user can plant anything at our predictable name: a
+    symlink, a FIFO (an open would block forever), or a huge file. Raises
+    _NotOurFile for a non-regular file, a symlink or (on POSIX) a file
+    owned by someone else, which the caller must leave alone. Raises
+    ValueError for our own file when it is over MAX_PRESET_SIZE, OSError
+    or UnicodeDecodeError if it can't be read.
+    """
+    if path.is_symlink():
+        raise _NotOurFile(str(path))
+    # O_NOFOLLOW closes the race with the check above; O_NONBLOCK stops a
+    # FIFO from blocking the open. Neither exists on Windows.
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                 | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise _NotOurFile(str(path))
+        if hasattr(os, "getuid") and not _owned_privately(st, os.getuid()):
+            raise _NotOurFile(str(path))
+        if st.st_size > MAX_PRESET_SIZE:
+            raise ValueError(f"recovery file too large ({st.st_size:,} bytes)")
+        return f.read(MAX_PRESET_SIZE + 1).decode("utf-8")
 
 
 def validate_tool(data: dict) -> list[str]:
@@ -449,6 +499,12 @@ def validate_tool(data: dict) -> list[str]:
             errors.append("Invalid \"tool\": must not contain \"..\"")
         elif tool_name != tool_name.strip():
             errors.append("Invalid \"tool\": must not have leading or trailing whitespace")
+        # The name becomes a folder under presets/. Windows strips a trailing
+        # dot (so "nmap." would share nmap's folder) and refuses device names.
+        elif tool_name.endswith("."):
+            errors.append("Invalid \"tool\": must not end with \".\"")
+        elif tool_name.split(".")[0].strip().upper() in _WINDOWS_RESERVED_NAMES:
+            errors.append(f"Invalid \"tool\": \"{tool_name}\" is a reserved device name on Windows")
 
     # Validate binary field — security-sensitive (passed to QProcess.setProgram)
     if "binary" in data:
@@ -488,7 +544,8 @@ def validate_tool(data: dict) -> list[str]:
             if has_sep:
                 is_absolute = (
                     binary.startswith("/")  # Unix absolute
-                    or (len(binary) >= 3 and binary[1] == ":" and binary[2] in "/\\")  # Windows C:\
+                    or (len(binary) >= 3 and binary[0].isascii() and binary[0].isalpha()
+                        and binary[1] == ":" and binary[2] in "/\\")  # Windows C:\
                 )
                 if not is_absolute:
                     errors.append(
@@ -560,6 +617,8 @@ def validate_tool(data: dict) -> list[str]:
                             errors.append(f"duplicate subcommand name \"{name}\"")
                         seen_sub_names[name] = True
                     label = f"subcommand \"{name}\""
+                if sub.get("description") is not None and not isinstance(sub["description"], str):
+                    errors.append(f"{label}: \"description\" must be a string or null")
                 if "arguments" not in sub:
                     errors.append(f"{label}: missing required key \"arguments\"")
                 elif not isinstance(sub["arguments"], list):
@@ -569,7 +628,10 @@ def validate_tool(data: dict) -> list[str]:
                     sub_name = sub.get("name", "?")
                     _check_duplicate_flag_values(sub["arguments"], f"subcommand '{sub_name}'", errors)
                     _check_groups(sub["arguments"], label, errors)
-                    _check_dependencies(sub["arguments"], label, errors)
+                    _check_dependencies(
+                        sub["arguments"], label, errors,
+                        global_args=data["arguments"] if isinstance(data.get("arguments"), list) else [],
+                    )
 
     return errors
 
@@ -585,6 +647,17 @@ def _validate_args(args: list, scope: str, errors: list) -> None:
         for key in ("name", "flag", "type"):
             if key not in arg:
                 errors.append(f"{prefix}: missing required key \"{key}\"")
+
+        # The form builds labels, tooltips and placeholders from these, and a
+        # non-string crashes it.
+        if "name" in arg and (not isinstance(arg["name"], str) or not arg["name"].strip()):
+            errors.append(f"{prefix}: \"name\" must be a non-empty string")
+        for key in ("description", "short_flag"):
+            if arg.get(key) is not None and not isinstance(arg[key], str):
+                errors.append(f"{prefix}: \"{key}\" must be a string or null")
+        for key in ("required", "repeatable", "positional"):
+            if key in arg and not isinstance(arg[key], bool):
+                errors.append(f"{prefix}: \"{key}\" must be a boolean")
 
         if "flag" in arg:
             if not isinstance(arg["flag"], str):
@@ -610,6 +683,8 @@ def _validate_args(args: list, scope: str, errors: list) -> None:
                 choices = arg.get("choices")
                 if not isinstance(choices, list) or len(choices) == 0:
                     errors.append(f"{prefix}: type \"{t}\" requires a non-empty \"choices\" list")
+                elif not all(isinstance(c, str) for c in choices):
+                    errors.append(f"{prefix}: \"choices\" must be a list of strings")
                 # Required enum/multi_enum must declare an explicit default —
                 # otherwise the widget silently selects the first choice and
                 # the user never sees a "no value chosen" state. Empty list []
@@ -620,6 +695,8 @@ def _validate_args(args: list, scope: str, errors: list) -> None:
                         errors.append(
                             f"Argument \"{flag_label}\": required {t} must specify a non-null \"default\""
                         )
+
+        _check_default(arg, prefix, errors)
 
         if "separator" in arg and (not isinstance(arg["separator"], str)
                                    or arg["separator"] not in VALID_SEPARATORS):
@@ -640,13 +717,13 @@ def _validate_args(args: list, scope: str, errors: list) -> None:
         # min/max validation
         for bound in ("min", "max"):
             if bound in arg and arg[bound] is not None:
-                if not isinstance(arg[bound], (int, float)):
-                    errors.append(f"{prefix}: \"{bound}\" must be a number or null")
+                # bool is an int subclass, and NaN/Infinity (which json.loads
+                # accepts) make every range comparison below come out False.
+                if not _is_finite_number(arg[bound]):
+                    errors.append(f"{prefix}: \"{bound}\" must be a number or null (finite, not true/false)")
                 elif "type" in arg and arg["type"] not in ("integer", "float"):
                     errors.append(f"{prefix}: \"{bound}\" is only valid for integer and float types")
-        if (arg.get("min") is not None and arg.get("max") is not None
-                and isinstance(arg.get("min"), (int, float))
-                and isinstance(arg.get("max"), (int, float))):
+        if _is_finite_number(arg.get("min")) and _is_finite_number(arg.get("max")):
             if arg["min"] > arg["max"]:
                 errors.append(f"{prefix}: \"min\" ({arg['min']}) must be <= \"max\" ({arg['max']})")
 
@@ -683,10 +760,59 @@ def _validate_args(args: list, scope: str, errors: list) -> None:
         # time so the downstream re.compile(arg["validation"]) sites in
         # ToolForm widgets cannot be fed a catastrophic-backtracking regex.
         v = arg.get("validation")
-        if isinstance(v, str) and v:
+        if v is not None and not isinstance(v, str):
+            errors.append(f"{prefix}: \"validation\" must be a string or null")
+        elif isinstance(v, str) and v:
             is_prone, reason = _pattern_is_redos_prone(v)
             if is_prone:
                 errors.append(f"{prefix}: \"validation\" regex has {reason}")
+            else:
+                # The form compiles this when it builds the widget; a bad
+                # pattern would otherwise surface there as a fallback field.
+                try:
+                    re.compile(v)
+                except re.error as e:
+                    errors.append(f"{prefix}: \"validation\" is not a valid regex ({e})")
+
+
+def _is_finite_number(value) -> bool:
+    """True for an int or float that is not a bool, NaN or infinite."""
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value))
+
+
+def _check_default(arg: dict, prefix: str, errors: list) -> None:
+    """Check that a non-null "default" fits the argument's type and choices.
+
+    The form feeds the default straight into its widget, so a mismatch
+    either crashes the widget (it falls back to a plain text field) or is
+    silently dropped (an enum default that isn't a choice).
+    """
+    default = arg.get("default")
+    t = arg.get("type")
+    if default is None or not isinstance(t, str):
+        return
+    choices = arg.get("choices") if isinstance(arg.get("choices"), list) else None
+    if t == "boolean":
+        ok = isinstance(default, bool)
+    elif t == "integer":
+        ok = isinstance(default, int) and not isinstance(default, bool)
+    elif t == "float":
+        ok = _is_finite_number(default)
+    elif t == "enum":
+        ok = isinstance(default, str) and (choices is None or default in choices)
+    elif t == "multi_enum":
+        ok = (isinstance(default, list) and all(isinstance(d, str) for d in default)
+              and (choices is None or all(d in choices for d in default)))
+    elif t in ("string", "text", "file", "directory", "password"):
+        ok = isinstance(default, str)
+    else:
+        return  # unknown type is reported elsewhere
+    if not ok:
+        if t in ("enum", "multi_enum"):
+            errors.append(f"{prefix}: \"default\" {default!r} is not one of the \"choices\"")
+        else:
+            errors.append(f"{prefix}: \"default\" {default!r} does not match type \"{t}\"")
 
 
 def _check_duplicate_flag_values(args: list, scope_label: str, errors: list) -> None:
@@ -739,15 +865,17 @@ def _check_groups(args: list, scope: str, errors: list) -> None:
             errors.append(f"{scope}: group \"{g}\" has only 1 member (\"{members[0]}\") — mutual exclusivity requires at least 2")
 
 
-def _check_dependencies(args: list, scope: str, errors: list) -> None:
-    """Validate that every depends_on reference points to an existing flag in the same scope."""
-    flags = set()
-    for arg in args:
-        if not isinstance(arg, dict):
-            continue
-        flag = arg.get("flag")
-        if isinstance(flag, str) and flag:
-            flags.add(flag)
+def _check_dependencies(args: list, scope: str, errors: list, global_args: list | None = None) -> None:
+    """Validate depends_on references and reject dependency cycles.
+
+    A reference resolves in the same scope first, then (for a subcommand)
+    in the global arguments, which is how ToolForm wires it up.
+    """
+    def _flags(arg_list):
+        return {a["flag"]: a for a in arg_list or []
+                if isinstance(a, dict) and isinstance(a.get("flag"), str) and a["flag"]}
+    flags = _flags(args)
+    global_flags = _flags(global_args)
     for arg in args:
         if not isinstance(arg, dict):
             continue
@@ -755,8 +883,26 @@ def _check_dependencies(args: list, scope: str, errors: list) -> None:
         name = arg.get("name", "?")
         if dep and not isinstance(dep, str):
             errors.append(f"{scope}: argument \"{name}\": \"depends_on\" must be a string or null")
-        elif dep and dep not in flags:
-            errors.append(f"{scope}: argument \"{name}\" depends on \"{dep}\" which does not exist in this scope")
+        elif dep and dep not in flags and dep not in global_flags:
+            where = "this scope or the global arguments" if global_args is not None else "this scope"
+            errors.append(f"{scope}: argument \"{name}\" depends on \"{dep}\" which does not exist in {where}")
+    # A cycle leaves every field in it disabled forever. Follow same-scope
+    # edges only: a global argument never depends on a subcommand one, so
+    # cycles among globals are reported by the global-scope pass.
+    reported: set[str] = set()
+    for start in flags:
+        seen: list[str] = []
+        cur = start
+        while cur in flags and cur not in seen:
+            seen.append(cur)
+            dep = flags[cur].get("depends_on")
+            cur = dep if isinstance(dep, str) else None
+        if cur in seen:
+            cycle = seen[seen.index(cur):]
+            if not reported & set(cycle):
+                reported.update(cycle)
+                path = " -> ".join(cycle + [cur])
+                errors.append(f"{scope}: circular depends_on: {path}")
 
 
 def normalize_tool(data: dict) -> dict:
@@ -1071,9 +1217,9 @@ def get_elevation_command(cmd_list: list[str]) -> tuple[list[str], str | None]:
     tool = _find_elevation_tool()
     if tool:
         # pkexec(1) documents `--` as the options terminator between itself
-        # and the target command. Binary-name validation does not reject a
-        # leading `-`, so a hostile schema with e.g. "binary": "--user" could
-        # otherwise be parsed as a pkexec option. gsudo (win32) is excluded —
+        # and the target command. validate_tool already rejects a binary
+        # starting with `-`; the `--` is defense in depth against one like
+        # "--user" being parsed as a pkexec option. gsudo (win32) is excluded —
         # older gsudo versions reject `--` and the convention does not apply.
         return ([tool] if sys.platform == "win32" else [tool, "--"]) + cmd_list, None
 
@@ -1085,9 +1231,8 @@ def get_elevation_command(cmd_list: list[str]) -> tuple[list[str], str | None]:
         )
     elif sys.platform == "darwin":
         return cmd_list, (
-            "Elevated execution requires pkexec.\n"
-            "Install it with: brew install polkit\n"
-            "Or run Scaffold itself with sudo."
+            "Elevated execution requires pkexec, which macOS doesn't provide.\n"
+            "Run Scaffold itself with sudo instead."
         )
     else:
         return cmd_list, (
@@ -11280,7 +11425,18 @@ class MainWindow(QMainWindow):
         tmp = Path(tempfile.gettempdir())
         for f in tmp.glob(f"scaffold_recovery_{_user_id()}_*.json"):
             try:
-                data = json.loads(f.read_text(encoding="utf-8"))
+                data = json.loads(_read_recovery_text(f))
+            except _NotOurFile:
+                continue
+            except (OSError, ValueError):
+                # ValueError covers UnicodeDecodeError, JSONDecodeError and
+                # an oversized file: ours, but unusable.
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+                continue
+            try:
                 ts = data.get("_recovery_timestamp", 0) if isinstance(data, dict) else None
                 # Defensive: non-numeric (or bool) timestamp — treat as stale.
                 # isinstance(True, int) is True in Python, so check bool first.
@@ -11289,11 +11445,8 @@ class MainWindow(QMainWindow):
                     continue
                 if (time.time() - ts) > AUTOSAVE_EXPIRY_HOURS * 3600:
                     f.unlink()
-            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-                try:
-                    f.unlink()
-                except OSError:
-                    pass
+            except OSError:
+                pass
 
     def _recovery_file_path(self) -> Path | None:
         """Return the recovery file path for the current tool, or None."""
@@ -11329,18 +11482,10 @@ class MainWindow(QMainWindow):
         if path is None:
             return
         try:
-            # Owner-only umask so the temp file is never world-readable in the
-            # shared temp dir before the chmod below (the chmod still covers
-            # a pre-existing file, whose mode the umask cannot change).
-            old_umask = os.umask(0o077)
-            try:
-                _atomic_write_json(path, values)
-            finally:
-                os.umask(old_umask)
-            try:
-                os.chmod(path, 0o600)
-            except OSError:
-                pass
+            # Owner-only: the temp file is created 0600 and keeps that mode,
+            # so the recovery file is never readable by others in the shared
+            # temp dir.
+            _atomic_write_json(path, values, mode=0o600)
         except OSError as exc:
             if not self._autosave_warned:
                 self._autosave_warned = True
@@ -11365,18 +11510,14 @@ class MainWindow(QMainWindow):
         if self._chain_preserve_output:
             return
         path = self._recovery_file_path()
-        if path is None or not path.exists():
+        if path is None or not os.path.lexists(path):
             return
-        # The temp dir is shared on Linux: ignore a file another user planted
-        if hasattr(os, "getuid"):
-            try:
-                if not _owned_privately(path.stat(), os.getuid()):
-                    return
-            except OSError:
-                return
         try:
-            recovery_data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            recovery_data = json.loads(_read_recovery_text(path))
+        except _NotOurFile:
+            # The temp dir is shared on Linux: ignore a file another user planted
+            return
+        except (OSError, ValueError):
             try:
                 path.unlink(missing_ok=True)
             except OSError:
@@ -13302,8 +13443,14 @@ def main() -> None:
     else:
         apply_theme(_detect_system_dark())
 
-    # Direct launch with a JSON path
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    # Direct launch with a JSON path. app.arguments() has Qt's own options
+    # (-platform offscreen, -style fusion) removed; every Scaffold option
+    # was handled above, so anything else starting with "-" is a mistake.
+    args = app.arguments()[1:]
+    unknown = [a for a in args if a.startswith("-")]
+    if unknown:
+        print(f"Error: unknown option {unknown[0]!r} (see --help)", file=sys.stderr)
+        sys.exit(1)
     if args:
         path = args[0]
         try:

@@ -1317,15 +1317,17 @@ bad_tool = {
     ],
 }
 
-bad_path = Path(_s15_tmpdir) / "fallback_test.json"
-bad_path.write_text(json.dumps(bad_tool))
+# validate_tool now rejects non-string choices, so a file like this never
+# reaches the form. The per-widget fallback is still the safety net for
+# anything validation misses: build the form directly to exercise it.
+check(any("\"choices\" must be a list of strings" in e for e in scaffold.validate_tool(bad_tool)),
+      "validate_tool rejects the non-string choices")
 
 import io as _io
 _s15_stderr_buf = _io.StringIO()
 _s15_old_stderr = sys.stderr
 sys.stderr = _s15_stderr_buf
-w15 = scaffold.MainWindow(tool_path=str(bad_path))
-f15 = w15.form
+f15 = scaffold.ToolForm(scaffold.normalize_tool(bad_tool))
 sys.stderr = _s15_old_stderr
 _stderr_output = _s15_stderr_buf.getvalue()
 
@@ -1355,8 +1357,7 @@ good_str = f15.fields.get(good_str_key)
 check(good_str is not None and isinstance(good_str["widget"], QLineEdit),
       f"good string after bad field rendered as QLineEdit: {type(good_str['widget']).__name__ if good_str else 'MISSING'}")
 
-w15.close()
-w15.deleteLater()
+f15.deleteLater()
 app.processEvents()
 shutil.rmtree(_s15_tmpdir, ignore_errors=True)
 
@@ -19163,9 +19164,9 @@ app.processEvents()
 _s159_calls = []
 _s159_orig_atomic = scaffold._atomic_write_json
 
-def _s159_counting_atomic(path, data):
+def _s159_counting_atomic(path, data, **kwargs):
     _s159_calls.append(str(path))
-    return _s159_orig_atomic(path, data)
+    return _s159_orig_atomic(path, data, **kwargs)
 
 scaffold._atomic_write_json = _s159_counting_atomic
 
@@ -22630,7 +22631,7 @@ print("\n--- T3: autosave OSError → warning surfaced + dedup ---")
 _s179_orig_atomic = scaffold._atomic_write_json
 _s179_t3_write_calls = [0]
 
-def _s179_t3_bad_write(path, data):
+def _s179_t3_bad_write(path, data, **kwargs):
     _s179_t3_write_calls[0] += 1
     raise OSError("ENOSPC synthetic (T3)")
 
@@ -33789,6 +33790,118 @@ app.processEvents()
 
 shutil.rmtree(_s237_dir, ignore_errors=True)
 scaffold._create_settings().remove("cascade")
+
+
+# =====================================================================
+# Section 236
+# =====================================================================
+print("\n--- Section 236: validate_tool catches fields that crash or mislead the form ---")
+
+# Each of these passed validate_tool before and then crashed ToolForm
+# (AttributeError/TypeError) or quietly rendered a fallback text field.
+
+
+def _s236_tool(arg_extra=None, **top):
+    arg = {"name": "A", "flag": "--a", "type": "string"}
+    arg.update(arg_extra or {})
+    d = {"tool": "t236", "binary": "echo", "description": "", "arguments": [arg]}
+    d.update(top)
+    return d
+
+
+def _s236_errs(arg_extra=None, **top):
+    return scaffold.validate_tool(_s236_tool(arg_extra, **top))
+
+
+_s236_bad = [
+    ("236a", {"name": 5}, "\"name\" must be a non-empty string"),
+    ("236a", {"description": 5}, "\"description\" must be a string or null"),
+    ("236a", {"short_flag": 5}, "\"short_flag\" must be a string or null"),
+    ("236b", {"type": "enum", "choices": [1, 2]}, "\"choices\" must be a list of strings"),
+    ("236c", {"type": "enum", "choices": ["a", "b"], "default": "c"}, "is not one of the \"choices\""),
+    ("236c", {"type": "multi_enum", "choices": ["a"], "default": ["a", "z"]}, "is not one of the \"choices\""),
+    ("236c", {"type": "integer", "default": "x"}, "does not match type \"integer\""),
+    ("236c", {"type": "integer", "default": True}, "does not match type \"integer\""),
+    ("236c", {"type": "boolean", "default": "yes"}, "does not match type \"boolean\""),
+    ("236c", {"type": "float", "default": float("nan")}, "does not match type \"float\""),
+    ("236c", {"type": "string", "default": 5}, "does not match type \"string\""),
+    ("236d", {"type": "integer", "min": True}, "\"min\" must be a number or null"),
+    ("236d", {"type": "float", "min": float("nan"), "max": 1.0}, "\"min\" must be a number or null"),
+    ("236d", {"type": "float", "max": float("inf")}, "\"max\" must be a number or null"),
+    ("236e", {"required": "yes"}, "\"required\" must be a boolean"),
+    ("236e", {"repeatable": 1}, "\"repeatable\" must be a boolean"),
+    ("236e", {"positional": "no"}, "\"positional\" must be a boolean"),
+]
+for _s236_id, _s236_extra, _s236_want in _s236_bad:
+    _s236_e = _s236_errs(_s236_extra)
+    check(any(_s236_want in e for e in _s236_e),
+          f"{_s236_id}: {_s236_extra} rejected with '{_s236_want}' (got {_s236_e})")
+
+_s236_e = _s236_errs(subcommands=[{"name": "s", "description": 5, "arguments": []}])
+check(any("\"description\" must be a string or null" in e for e in _s236_e),
+      f"236a: a non-string subcommand description is rejected (got {_s236_e})")
+
+# Valid defaults of every type still pass
+for _s236_extra in ({"type": "enum", "choices": ["a", "b"], "default": "b"},
+                    {"type": "multi_enum", "choices": ["a", "b"], "default": ["a"]},
+                    {"type": "multi_enum", "choices": ["a", "b"], "default": []},
+                    {"type": "integer", "default": 3, "min": 0, "max": 10},
+                    {"type": "float", "default": 1.5, "min": 0.5},
+                    {"type": "boolean", "default": True},
+                    {"type": "text", "default": "x"},
+                    {"type": "string", "default": None, "required": False, "positional": False}):
+    check(_s236_errs(_s236_extra) == [], f"236f: valid {_s236_extra} still accepted")
+
+# 236g: depends_on cycles are rejected (schema.md: "Circular dependencies
+# are invalid and should be rejected at load time")
+_s236_e = scaffold.validate_tool(_s236_tool(arguments=[
+    {"name": "A", "flag": "--a", "type": "boolean", "depends_on": "--b"},
+    {"name": "B", "flag": "--b", "type": "boolean", "depends_on": "--a"},
+]))
+check(any("circular depends_on" in e for e in _s236_e), f"236g: A->B->A cycle rejected (got {_s236_e})")
+_s236_e = scaffold.validate_tool(_s236_tool(arguments=[
+    {"name": "A", "flag": "--a", "type": "boolean", "depends_on": "--a"},
+]))
+check(any("circular depends_on" in e for e in _s236_e), f"236g: self-dependency rejected (got {_s236_e})")
+_s236_e = scaffold.validate_tool(_s236_tool(arguments=[
+    {"name": "A", "flag": "--a", "type": "boolean"},
+    {"name": "B", "flag": "--b", "type": "boolean", "depends_on": "--a"},
+    {"name": "C", "flag": "--c", "type": "boolean", "depends_on": "--b"},
+]))
+check(_s236_e == [], f"236g: a plain chain is still accepted (got {_s236_e})")
+
+# 236h: a subcommand argument may depend on a global flag, as the form wires it
+_s236_sub_tool = _s236_tool(
+    arguments=[{"name": "G", "flag": "--g", "type": "boolean"}],
+    subcommands=[{"name": "s", "arguments": [
+        {"name": "X", "flag": "--x", "type": "boolean", "depends_on": "--g"}]}],
+)
+check(scaffold.validate_tool(_s236_sub_tool) == [],
+      f"236h: subcommand -> global depends_on accepted (got {scaffold.validate_tool(_s236_sub_tool)})")
+_s236_form = scaffold.ToolForm(scaffold.normalize_tool(_s236_sub_tool))
+_s236_form.sub_combo.setCurrentIndex(0)
+app.processEvents()
+_s236_child = _s236_form.fields[("s", "--x")]["widget"]
+_s236_parent = _s236_form.fields[(scaffold.ToolForm.GLOBAL, "--g")]["widget"]
+check(not _s236_child.isEnabled(), "236h: the form keeps the dependent field disabled until --g is set")
+_s236_parent.setChecked(True)
+app.processEvents()
+check(_s236_child.isEnabled(), "236h: checking the global --g enables the subcommand field")
+_s236_form.deleteLater()
+_s236_e = scaffold.validate_tool(_s236_tool(
+    arguments=[{"name": "G", "flag": "--g", "type": "boolean"}],
+    subcommands=[{"name": "s", "arguments": [
+        {"name": "X", "flag": "--x", "type": "boolean", "depends_on": "--nope"}]}],
+))
+check(any("does not exist" in e for e in _s236_e), f"236h: a missing parent is still rejected (got {_s236_e})")
+
+# 236i: every bundled schema still validates
+_s236_bundled_bad = []
+for _s236_p in sorted((Path(__file__).parent / "scaffold_data" / "tools").rglob("*.json")):
+    _s236_v = scaffold.validate_tool(scaffold.load_tool(str(_s236_p)))
+    if _s236_v:
+        _s236_bundled_bad.append((_s236_p.name, _s236_v[:2]))
+check(_s236_bundled_bad == [], f"236i: all bundled schemas validate (bad: {_s236_bundled_bad})")
 
 
 # =====================================================================

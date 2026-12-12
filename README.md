@@ -251,7 +251,7 @@ This comes up most with downloaded release binaries and script-based tools. Say 
 
 1. **Add the folder under File > Custom PATH Directories.** It works on every platform, doesn't change anything on your system, persists between sessions, and works the same for binaries and scripts. This is the best choice when you only need the tool inside Scaffold. Details are in [Custom PATH Directories](#custom-path-directories).
 2. **Put the binary on your system PATH.** On Unix, symlink it into `/usr/local/bin` (for example `ln -s ~/rayhunter/installer /usr/local/bin/installer`). On Windows, add its folder to your PATH environment variable.
-3. **Use an absolute path in the schema.** Change `"binary": "installer"` to `"binary": "/home/you/rayhunter/installer"`, or on Windows `"C:\\Tools\\rayhunter\\installer.exe"` (backslashes are doubled inside JSON strings).
+3. **Use an absolute path in the schema.** Change `"binary": "installer"` to `"binary": "/home/you/rayhunter/installer"`, or on Windows `"C:\\Tools\\rayhunter\\installer.exe"` (backslashes are doubled inside JSON strings). The path can't contain spaces or parentheses, so a tool under `C:\Program Files` needs option 1 or 2.
 
 Options 1 and 2 keep the schema portable between machines. An absolute path is quicker when you only need it on one machine.
 
