@@ -33160,7 +33160,7 @@ try:
 finally:
     QMessageBox.about = _s236_saved_about
 check(_s236_about and "AGPL" in _s236_about[0] and "PolyForm" not in _s236_about[0],
-      f"236o: About names the AGPL license ({_s236_about!r})")
+      f"236p: About names the AGPL license ({_s236_about!r})")
 
 
 # =====================================================================
