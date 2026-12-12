@@ -83,7 +83,7 @@ All arguments sharing the same `group` string are presented as radio-exclusive. 
 
 ### Dependencies
 
-When `depends_on` names another argument's `flag`, the dependent argument is disabled (greyed out) until the parent argument is active (checked/filled). The parent must be in the same argument list (the same subcommand, or the top-level arguments). Circular dependencies, including a flag that depends on itself, are invalid and should be rejected at load time.
+When `depends_on` names another argument's `flag`, the dependent argument is disabled (greyed out) until the parent argument is active (checked/filled). The parent must be in the same argument list, or, for a subcommand argument, in the top-level arguments. Circular dependencies, including a flag that depends on itself, are invalid and should be rejected at load time.
 
 ---
 
