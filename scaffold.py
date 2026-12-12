@@ -113,6 +113,14 @@ def _user_id() -> str:
         return "default"
 
 
+def _settings_int(settings, key: str, default: int) -> int:
+    """Read an integer setting, falling back to default if it is corrupt."""
+    try:
+        return int(settings.value(key, default))
+    except (TypeError, ValueError):
+        return default
+
+
 def _sanitize_filename_component(name: str) -> str:
     """Return a filename-safe version of name.
 
@@ -10252,12 +10260,12 @@ class MainWindow(QMainWindow):
         # First-run welcome: schedule after the window is fully painted.
         # _maybe_show_welcome re-checks the flag at fire time.
         if (not type(self)._suppress_welcome_dialog
-                and int(self.settings.value("picker/welcome_dismissed", 0) or 0) != 1):
+                and _settings_int(self.settings, "picker/welcome_dismissed", 0) != 1):
             QTimer.singleShot(0, self._maybe_show_welcome)
 
     def _maybe_show_welcome(self) -> None:
         """Show the WelcomeDialog if the dismissed flag is still false."""
-        if int(self.settings.value("picker/welcome_dismissed", 0) or 0) == 1:
+        if _settings_int(self.settings, "picker/welcome_dismissed", 0) == 1:
             return
         WelcomeDialog(self).exec()
 
@@ -11429,7 +11437,7 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(1)
         self._record_recent_tool(path)
         self.setWindowTitle(f"Scaffold \u2014 {data['tool']}")
-        saved_timeout = int(self.settings.value(f"timeout/{data['tool']}", 0))
+        saved_timeout = _settings_int(self.settings, f"timeout/{data['tool']}", 0)
         self.timeout_spin.blockSignals(True)
         self.timeout_spin.setValue(saved_timeout)
         self.timeout_spin.blockSignals(False)
@@ -11686,7 +11694,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._output_search_widget)
 
         # Output panel (create first so DragHandle can reference it)
-        saved_height = int(self.settings.value("output/height", OUTPUT_DEFAULT_HEIGHT))
+        saved_height = _settings_int(self.settings, "output/height", OUTPUT_DEFAULT_HEIGHT)
         saved_height = max(OUTPUT_MIN_HEIGHT, saved_height)
         self.output = QPlainTextEdit()
         self.output.setReadOnly(True)

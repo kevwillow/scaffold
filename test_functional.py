@@ -33082,6 +33082,25 @@ check(_s236_win.run_btn.text() == "Run" and _s236_win.run_btn.isEnabled(),
 _s236_close(_s236_win)
 
 
+# 236n: a corrupt integer setting falls back to its default instead of
+# crashing the tool load
+_s236_set = scaffold._create_settings()
+_s236_set.setValue("timeout/as236", "abc")
+_s236_set.setValue("output/height", "tall")
+try:
+    _s236_win = scaffold.MainWindow(tool_path=_s236_as)
+    _s236_ok = _s236_win.form is not None
+except (TypeError, ValueError):
+    _s236_ok = False
+check(_s236_ok, "236n: corrupt timeout and output-height settings don't break loading")
+_s236_set.remove("timeout/as236")
+_s236_set.remove("output/height")
+if _s236_ok:
+    _s236_close(_s236_win)
+check(scaffold._settings_int(_s236_set, "nope/missing", 7) == 7,
+      "236n: _settings_int returns the default for a missing key")
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
