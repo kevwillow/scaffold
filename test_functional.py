@@ -23141,23 +23141,18 @@ check(_s179_t15_state == scaffold.CHAIN_IDLE,
 
 
 # ---------------------------------------------------------------
-# T16 — snapshot overlay preserves step-2 preset fields absent from step-1 snapshot
+# T16 — consecutive same-tool steps each run their own preset
 # ---------------------------------------------------------------
-print("\n--- T16: step-2 preset field preserved when step-1 snapshot omits it ---")
+print("\n--- T16: step 2 runs its own preset, not step 1's form state ---")
 
 # Two-step cascade, same tool both steps. Step 1's preset sets only -c.
-# Step 2's preset sets -c (different value) AND -n. At step 2's entry,
-# the serialize_values snapshot captures step 1's -c but not -n (step 1
-# never set it, so serialize_values skips it as None). The per-key overlay
-# fix must satisfy BOTH halves of the merge semantic:
-#  (a) Fields present in snapshot override preset — step 2's argv has -c
-#      set to STEP 1's value (not step 2's preset value "pass"). This
-#      distinguishes a real fix from a silent no-op (e.g. one that passed
-#      string keys to _set_field_value, which expects a tuple and would
-#      silently return).
-#  (b) Fields absent from snapshot retain preset value — step 2's argv
-#      has -n="step2val" from step 2's preset. Pre-fix behavior would
-#      have zeroed -n because step 1's snapshot didn't mention it.
+# Step 2's preset sets -c (different value) AND -n. Step 2 must run
+# exactly its own preset:
+#  (a) step 2's -c is its preset value "pass", not step 1's code (the
+#      user-input snapshot overlay applies to the first step only; an
+#      earlier version overlaid step 1's form onto every same-tool step,
+#      which broke the bundled pandoc and yt-dlp cascades).
+#  (b) step 2's -n="step2val" from its preset is present.
 
 _s179_t16_p1 = _s179_write_preset(
     "t16_p1.json", "import sys; sys.stdout.write('READY\\n')"
@@ -23222,20 +23217,19 @@ if len(_s179_t16_argvs) >= 2:
     check("step2val" in _s179_t16_step2,
           f"T16: step-2 argv contains 'step2val' from step-2 preset "
           f"(got {_s179_t16_step2!r})")
-    # (a) snapshot-present field overrides preset — distinguishes real
-    # fix from a silent no-op (a no-op would leave step 2's -c == "pass")
-    check("import sys; sys.stdout.write('READY\\n')" in _s179_t16_step2,
-          f"T16: step-2 argv -c contains step 1's value (snapshot "
-          f"overlay applied) (got {_s179_t16_step2!r})")
-    check("pass" not in _s179_t16_step2,
-          f"T16: step-2 argv does NOT contain 'pass' (step 2's preset "
-          f"-c was overlaid by step 1's snapshot value) "
+    # (a) step 1's form state doesn't leak into step 2: the snapshot
+    # overlay only applies to the first step (input typed before Run)
+    check("import sys; sys.stdout.write('READY\\n')" not in _s179_t16_step2,
+          f"T16: step-2 argv -c does NOT carry step 1's value "
+          f"(got {_s179_t16_step2!r})")
+    check("pass" in _s179_t16_step2,
+          f"T16: step-2 argv -c is step 2's own preset value 'pass' "
           f"(got {_s179_t16_step2!r})")
 else:
     check(False, "T16: step-2 '-n' check skipped — fewer than 2 argvs")
     check(False, "T16: step-2 'step2val' check skipped")
-    check(False, "T16: step-2 overlay-applied check skipped")
-    check(False, "T16: step-2 no-op-guard check skipped")
+    check(False, "T16: step-2 no-leak check skipped")
+    check(False, "T16: step-2 own-preset check skipped")
 
 
 # ---------------------------------------------------------------
