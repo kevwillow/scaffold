@@ -2285,28 +2285,33 @@ class ToolForm(QWidget):
     # ------------------------------------------------------------------
 
     def _apply_groups(self) -> None:
-        """Wire up mutual-exclusivity signals for all groups."""
+        """Wire up mutual-exclusivity signals for every member of every group."""
+        self._group_guard = False
         for group_key, field_keys in self.groups.items():
             for fk in field_keys:
-                field = self.fields[fk]
-                widget = field["widget"]
-                if isinstance(widget, QCheckBox):
-                    widget.stateChanged.connect(
-                        lambda state, active=fk, gk=group_key: self._on_group_toggled(gk, active, state)
-                    )
+                self._connect_changed(
+                    self.fields[fk]["widget"],
+                    lambda gk=group_key, active=fk: self._on_group_member_changed(gk, active),
+                )
 
-    def _on_group_toggled(self, group_key: tuple, active_key: tuple, state: int) -> None:
-        """Uncheck all other members of a mutual-exclusivity group when one is checked."""
-        if state != Qt.CheckState.Checked.value:
+    def _on_group_member_changed(self, group_key: tuple, active_key: tuple) -> None:
+        """Clear the other members of a group when one becomes active.
+
+        Works for every widget type (schema.md: grouped arguments are
+        radio-exclusive whatever their type). A boolean sibling is
+        unchecked; any other sibling is reset to empty.
+        """
+        if self._group_guard or not self._is_field_active(active_key):
             return
-        for fk in self.groups[group_key]:
-            if fk != active_key:
-                field = self.fields[fk]
-                w = field["widget"]
-                if isinstance(w, QCheckBox):
+        self._group_guard = True
+        try:
+            for fk in self.groups[group_key]:
+                if fk != active_key and self._is_field_active(fk):
                     # Signals stay live so the sibling's depends_on children
-                    # are re-evaluated; the unchecked state returns early above.
-                    w.setChecked(False)
+                    # are re-evaluated.
+                    self._set_field_value(fk, None)
+        finally:
+            self._group_guard = False
         self.command_changed.emit()
 
     # ------------------------------------------------------------------
@@ -2339,45 +2344,30 @@ class ToolForm(QWidget):
 
     def _connect_dependency(self, parent_key: tuple, parent_field: dict, child_field: dict) -> None:
         """Connect the appropriate change signal on the parent widget to update the child's enabled state."""
-        pw = parent_field["widget"]
-        if isinstance(pw, QCheckBox):
-            pw.stateChanged.connect(
-                lambda: self._update_dependent(parent_key, child_field)
-            )
-        elif isinstance(pw, QLineEdit):
-            pw.textChanged.connect(
-                lambda: self._update_dependent(parent_key, child_field)
-            )
-        elif isinstance(pw, QPlainTextEdit):
-            pw.textChanged.connect(
-                lambda: self._update_dependent(parent_key, child_field)
-            )
-        elif isinstance(pw, QComboBox):
-            if pw.isEditable():
-                pw.currentTextChanged.connect(
-                    lambda: self._update_dependent(parent_key, child_field)
-                )
+        self._connect_changed(
+            parent_field["widget"],
+            lambda: self._update_dependent(parent_key, child_field),
+        )
+
+    @staticmethod
+    def _connect_changed(w: QWidget, slot) -> None:
+        """Call slot() whenever the value of a field widget w changes."""
+        if isinstance(w, QCheckBox):
+            w.stateChanged.connect(lambda *_: slot())
+        elif isinstance(w, (QLineEdit, QPlainTextEdit)):
+            w.textChanged.connect(lambda *_: slot())
+        elif isinstance(w, QComboBox):
+            if w.isEditable():
+                w.currentTextChanged.connect(lambda *_: slot())
             else:
-                pw.currentIndexChanged.connect(
-                    lambda: self._update_dependent(parent_key, child_field)
-                )
-        elif isinstance(pw, QSpinBox):
-            pw.valueChanged.connect(
-                lambda: self._update_dependent(parent_key, child_field)
-            )
-        elif isinstance(pw, QDoubleSpinBox):
-            pw.valueChanged.connect(
-                lambda: self._update_dependent(parent_key, child_field)
-            )
-        elif isinstance(pw, QListWidget):
-            pw.itemChanged.connect(
-                lambda: self._update_dependent(parent_key, child_field)
-            )
-        # file/directory containers — connect the inner QLineEdit
-        elif hasattr(pw, '_line_edit'):
-            pw._line_edit.textChanged.connect(
-                lambda: self._update_dependent(parent_key, child_field)
-            )
+                w.currentIndexChanged.connect(lambda *_: slot())
+        elif isinstance(w, (QSpinBox, QDoubleSpinBox)):
+            w.valueChanged.connect(lambda *_: slot())
+        elif isinstance(w, QListWidget):
+            w.itemChanged.connect(lambda *_: slot())
+        # password, file and directory containers: connect the inner QLineEdit
+        elif hasattr(w, '_line_edit'):
+            w._line_edit.textChanged.connect(lambda *_: slot())
 
     def _update_dependent(self, parent_key: tuple, child_field: dict) -> None:
         """Enable or disable a dependent field based on the parent's current value."""

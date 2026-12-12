@@ -32962,6 +32962,35 @@ check(_s236_win.form.get_field_value((_s236_win.form.GLOBAL, "--fmt")) == ["y", 
 _s236_close(_s236_win)
 
 
+# 236i: group exclusivity covers every widget type, not only checkboxes
+_s236_gr = _s236_tool("gr236", [
+    {"name": "Out", "flag": "--out", "type": "string", "group": "dest"},
+    {"name": "Stdout", "flag": "--stdout", "type": "boolean", "group": "dest"},
+    {"name": "Port", "flag": "--port", "type": "integer", "group": "dest"},
+    {"name": "Fmt", "flag": "--fmt", "type": "enum", "choices": ["a", "b"], "group": "dest"},
+])
+_s236_win = scaffold.MainWindow(tool_path=_s236_gr)
+_s236_f = _s236_win.form
+_s236_G = _s236_f.GLOBAL
+_s236_f.fields[(_s236_G, "--out")]["widget"].setText("file.txt")
+_s236_f.fields[(_s236_G, "--port")]["widget"].setValue(80)
+check(_s236_f.get_field_value((_s236_G, "--out")) is None
+      and _s236_f.get_field_value((_s236_G, "--port")) == 80,
+      "236i: setting a grouped integer clears a grouped string")
+_s236_f.fields[(_s236_G, "--stdout")]["widget"].setChecked(True)
+check(_s236_f.get_field_value((_s236_G, "--port")) is None
+      and _s236_f.get_field_value((_s236_G, "--stdout")) == 1,
+      "236i: checking a grouped boolean clears a grouped integer")
+_s236_fw = _s236_f.fields[(_s236_G, "--fmt")]["widget"]
+_s236_fw.setCurrentIndex(_s236_fw.findData("b"))
+check(_s236_f.get_field_value((_s236_G, "--stdout")) is None
+      and _s236_f.get_field_value((_s236_G, "--fmt")) == "b",
+      "236i: choosing a grouped enum unchecks a grouped boolean")
+_s236_cmd, _ = _s236_f.build_command()
+check(_s236_cmd == ["gr236", "--fmt", "b"], f"236i: only one group member reaches the command ({_s236_cmd})")
+_s236_close(_s236_win)
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
