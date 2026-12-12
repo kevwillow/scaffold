@@ -32791,6 +32791,60 @@ check(_s236_win.form._search_bar.text() == "",
 _s236_close(_s236_win)
 
 
+# 236c: password masking is driven by assembly, not by re-parsing tokens
+_s236_pw = _s236_tool("pw236", [
+    {"name": "Note", "flag": "--note", "type": "string"},
+    {"name": "Pass", "flag": "-p", "type": "password"},
+    {"name": "Glued", "flag": "-k", "type": "password", "separator": "none"},
+    {"name": "Kport", "flag": "-kport", "type": "string"},
+    {"name": "Eq", "flag": "--token", "type": "password", "separator": "equals"},
+])
+_s236_win = scaffold.MainWindow(tool_path=_s236_pw)
+_s236_f = _s236_win.form
+_s236_G = _s236_f.GLOBAL
+# A value equal to the password flag no longer shifts the mask onto the flag
+_s236_f._set_field_value((_s236_G, "--note"), "-p")
+_s236_f._set_field_value((_s236_G, "-p"), "secretA")
+# A glued password whose text makes the token look like a longer flag
+_s236_f._set_field_value((_s236_G, "-k"), "portsecretB")
+_s236_f._set_field_value((_s236_G, "--token"), "secretC")
+_s236_cmd, _ = _s236_f.build_command()
+_s236_masked = _s236_f._mask_passwords_for_display(_s236_cmd)
+_s236_joined = " ".join(_s236_masked)
+check("secret" not in _s236_joined,
+      f"236c: no password text survives masking ({_s236_masked!r})")
+check(_s236_masked == ["pw236", "--note", "-p", "-p", "********", "-k********",
+                       "--token=********"],
+      f"236c: masked command keeps every non-secret token ({_s236_masked!r})")
+# An elevation prefix and a resolved binary path still line up
+_s236_pref = ["gsudo", "C:/x/pw236.exe"] + _s236_cmd[1:]
+_s236_pm = _s236_f._mask_passwords_for_display(_s236_pref)
+check(_s236_pm[:2] == ["gsudo", "C:/x/pw236.exe"] and "secret" not in " ".join(_s236_pm),
+      f"236c: masking works under an elevation prefix ({_s236_pm!r})")
+# A command that no longer matches the form still has the secrets removed
+_s236_stale = ["pw236", "-kportsecretB", "x=secretA"]
+_s236_sm = _s236_f._mask_passwords_for_display(_s236_stale)
+check("secret" not in " ".join(_s236_sm),
+      f"236c: fallback masks secrets in a command built earlier ({_s236_sm!r})")
+_s236_close(_s236_win)
+
+# 236c2: a subcommand password flag that shares its name with a global
+# space-separated flag is still masked
+_s236_sc = _s236_tool("sc236", [{"name": "P", "flag": "-p", "type": "string"}],
+                      subcommands=[{"name": "login", "description": "d", "arguments": [
+                          {"name": "P", "flag": "-p", "type": "password", "separator": "none"}]}])
+_s236_win = scaffold.MainWindow(tool_path=_s236_sc)
+_s236_f = _s236_win.form
+_s236_f.sub_combo.setCurrentIndex(_s236_f.sub_combo.findData("login"))
+_s236_f._set_field_value((_s236_f.GLOBAL, "-p"), "public")
+_s236_f._set_field_value(("login", "-p"), "hunter2")
+_s236_cmd, _ = _s236_f.build_command()
+_s236_masked = _s236_f._mask_passwords_for_display(_s236_cmd)
+check("hunter2" not in " ".join(_s236_masked) and "public" in _s236_masked,
+      f"236c: scoped password masked, same-named global flag kept ({_s236_masked!r})")
+_s236_close(_s236_win)
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================

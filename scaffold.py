@@ -2746,21 +2746,26 @@ class ToolForm(QWidget):
             return self.elevation_check.isChecked()
         return False
 
-    def build_command(self) -> tuple[list[str], str]:
-        """Build the CLI command. Returns (cmd_list, display_string)."""
+    def build_command(self, *, mask_passwords: bool = False) -> tuple[list[str], str]:
+        """Build the CLI command. Returns (cmd_list, display_string).
+
+        With mask_passwords, each password value is ******** in the result.
+        """
         cmd = [self.data["binary"]]
         positional = []
 
         sub = self.get_current_subcommand()
 
         # Process global args before inserting subcommand name
-        self._assemble_args(self.data["arguments"], self.GLOBAL, cmd, positional)
+        self._assemble_args(self.data["arguments"], self.GLOBAL, cmd, positional,
+                            mask_passwords=mask_passwords)
 
         # Insert subcommand name and its args
         if sub:
             sub_data = next(s for s in self.data["subcommands"] if s["name"] == sub)
             cmd.extend(sub.split())
-            self._assemble_args(sub_data["arguments"], sub, cmd, positional)
+            self._assemble_args(sub_data["arguments"], sub, cmd, positional,
+                                mask_passwords=mask_passwords)
 
         # Positional args at end
         cmd.extend(positional)
@@ -2774,77 +2779,46 @@ class ToolForm(QWidget):
         return cmd, display
 
     def _mask_passwords_for_display(self, cmd: list[str]) -> list[str]:
-        """Return a copy of cmd with password-type values replaced by ********."""
-        # Collect password flags and their separators for active scopes
-        pw_flags = {}
-        pw_positional = set()
-        sub = self.get_current_subcommand()
-        scopes = {self.GLOBAL}
-        if sub:
-            scopes.add(sub)
-        for key, field in self.fields.items():
-            scope, flag = key
-            if scope not in scopes:
-                continue
-            if field["arg"]["type"] != "password":
-                continue
-            value = self.get_field_value(key)
-            if value is None:
-                continue
-            if field["arg"]["positional"]:
-                # No flag token precedes a positional value, so match the value
-                pw_positional.add(str(value))
-                continue
-            pw_flags[flag] = field["arg"].get("separator", "space")
+        """Return a copy of cmd with password-type values replaced by ********.
 
-        if not pw_flags and not pw_positional:
+        cmd is a command this form built: build_command()'s list, possibly
+        with an elevation prefix and a resolved binary path in front. The
+        masked form is rebuilt with each password value swapped for
+        ******** at assembly time, where every token's source argument is
+        known, and laid over the tail of cmd. That avoids guessing which
+        flat token holds a password (a value equal to a flag, or a flag that
+        prefixes another, used to leak it). If cmd doesn't line up with the
+        current form, every token containing a password value is masked.
+        """
+        secrets = [str(v) for v in self._active_password_values() if str(v)]
+        if not secrets:
             return list(cmd)
-
-        # Build set of ALL flags in the schema (for prefix-collision checks)
-        all_flags = set()
-        for arg in self.data["arguments"]:
-            all_flags.add(arg["flag"])
-        for sub_data in (self.data["subcommands"] or []):
-            for arg in sub_data["arguments"]:
-                all_flags.add(arg["flag"])
-
+        base, _ = self.build_command()
+        masked_base, _ = self.build_command(mask_passwords=True)
+        k = len(cmd) - len(base) + 1
+        if k >= 1 and list(cmd[k:]) == base[1:]:
+            return list(cmd[:k]) + masked_base[1:]
         masked = []
-        i = 0
-        while i < len(cmd):
-            token = cmd[i]
-            matched = False
-            if token in pw_flags and pw_flags[token] == "space":
-                # Space separator: flag is one token, value is the next
-                masked.append(token)
-                if i + 1 < len(cmd):
-                    i += 1
-                    masked.append("********")
-                matched = True
-            if not matched:
-                for flag, sep in pw_flags.items():
-                    if sep == "equals" and token.startswith(f"{flag}="):
-                        masked.append(f"{flag}=********")
-                        matched = True
-                        break
-                    if sep == "none" and token.startswith(flag) and len(token) > len(flag):
-                        # Check if a longer non-password flag also matches
-                        longer_match = any(
-                            other != flag
-                            and token.startswith(other)
-                            and len(other) > len(flag)
-                            for other in all_flags
-                        )
-                        if longer_match:
-                            continue
-                        masked.append(f"{flag}********")
-                        matched = True
-                        break
-            if not matched:
-                masked.append("********" if token in pw_positional else token)
-            i += 1
+        for token in cmd:
+            for secret in sorted(secrets, key=len, reverse=True):
+                token = token.replace(secret, "********")
+            masked.append(token)
         return masked
 
-    def _assemble_args(self, args: list, scope: str, cmd: list, positional: list) -> None:
+    def _active_password_values(self) -> list:
+        """Return the values of filled password fields in the active scopes."""
+        sub = self.get_current_subcommand()
+        values = []
+        for key, field in self.fields.items():
+            if field["arg"]["type"] != "password" or key[0] not in (self.GLOBAL, sub):
+                continue
+            value = self.get_field_value(key)
+            if value is not None:
+                values.append(value)
+        return values
+
+    def _assemble_args(self, args: list, scope: str, cmd: list, positional: list,
+                       *, mask_passwords: bool = False) -> None:
         """Append active flag tokens to cmd and active positional tokens to positional."""
         for arg in args:
             flag = arg["flag"]
@@ -2852,6 +2826,8 @@ class ToolForm(QWidget):
             value = self.get_field_value(key)
             if value is None:
                 continue
+            if mask_passwords and arg["type"] == "password":
+                value = "********"
 
             t = arg["type"]
             sep = arg["separator"]
