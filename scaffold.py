@@ -8486,8 +8486,12 @@ class CascadeSidebar(QDockWidget):
             "variables": list(self._cascade_variables),
         }
 
-    def _import_cascade_data(self, data: dict) -> None:
-        """Load cascade data from a dict, replacing current slots."""
+    def _parse_cascade_data(self, data: dict) -> tuple[list[dict], list[dict]]:
+        """Validate cascade data and build its (slots, variables).
+
+        Raises ValueError (or TypeError for malformed values) without
+        touching the sidebar, so import can check a file before copying it.
+        """
         fmt = data.get("_format")
         if fmt != "scaffold_cascade":
             raise ValueError(
@@ -8585,9 +8589,13 @@ class CascadeSidebar(QDockWidget):
             else:
                 var["apply_to"] = "all"
             variables.append(var)
+        return new_slots, variables
 
-        # Everything above can raise ValueError; only touch the sidebar once
-        # the whole file has validated, so a rejected import leaves it intact.
+    def _import_cascade_data(self, data: dict) -> None:
+        """Load cascade data from a dict, replacing current slots."""
+        # Parsing can raise ValueError; only touch the sidebar once the
+        # whole file has validated, so a rejected import leaves it intact.
+        new_slots, variables = self._parse_cascade_data(data)
         # Tear down existing slot widgets (hide + detach synchronously to
         # prevent ghost widgets on Linux where deleteLater timing differs)
         for info in self._slot_widgets:
@@ -8872,15 +8880,29 @@ class CascadeSidebar(QDockWidget):
             )
             return
 
+        # Same checks as loading it (paths that escape the data folder, bad
+        # captures, malformed variables), so a file that would be refused
+        # on load is never copied in.
+        try:
+            self._parse_cascade_data(data)
+        except (ValueError, TypeError, KeyError, AttributeError) as e:
+            QMessageBox.critical(
+                self, "Import Failed",
+                f"This cascade can't be loaded:\n{_no_markup(str(e), limit=None)}",
+            )
+            return
+
         missing_tools, missing_presets = _check_cascade_dependencies(data)
         if missing_tools or missing_presets:
             if not _prompt_cascade_missing_deps(self, missing_tools, missing_presets):
                 return
 
-        name = data.get("name", src.stem)
-        safe_name = _sanitize_filename_component(name)
-        if not safe_name:
-            safe_name = src.stem
+        name = data.get("name")
+        if not isinstance(name, str) or not name.strip():
+            name = src.stem
+        safe_name = (_sanitize_filename_component(name)
+                     or _sanitize_filename_component(src.stem)
+                     or "imported_cascade")
 
         dest = _cascades_dir() / f"{safe_name}.json"
         if dest.exists():
