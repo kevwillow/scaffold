@@ -6261,7 +6261,7 @@ class CascadeHeadlessRunner:
             exit_code = 2
             # The halt reason only reaches the hidden window's status bar;
             # a script or scheduled task needs it on stderr.
-            reason = mw.statusBar().currentMessage()
+            reason = mw.statusBar().currentMessage() if mw is not None else ""
             if reason:
                 print(f"scaffold: {reason}", file=sys.stderr)
         elif self._has_nonzero_exit:
