@@ -1199,9 +1199,9 @@ def get_elevation_command(cmd_list: list[str]) -> tuple[list[str], str | None]:
     tool = _find_elevation_tool()
     if tool:
         # pkexec(1) documents `--` as the options terminator between itself
-        # and the target command. Binary-name validation does not reject a
-        # leading `-`, so a hostile schema with e.g. "binary": "--user" could
-        # otherwise be parsed as a pkexec option. gsudo (win32) is excluded —
+        # and the target command. validate_tool already rejects a binary
+        # starting with `-`; the `--` is defense in depth against one like
+        # "--user" being parsed as a pkexec option. gsudo (win32) is excluded —
         # older gsudo versions reject `--` and the convention does not apply.
         return ([tool] if sys.platform == "win32" else [tool, "--"]) + cmd_list, None
 
@@ -1213,9 +1213,8 @@ def get_elevation_command(cmd_list: list[str]) -> tuple[list[str], str | None]:
         )
     elif sys.platform == "darwin":
         return cmd_list, (
-            "Elevated execution requires pkexec.\n"
-            "Install it with: brew install polkit\n"
-            "Or run Scaffold itself with sudo."
+            "Elevated execution requires pkexec, which macOS doesn't provide.\n"
+            "Run Scaffold itself with sudo instead."
         )
     else:
         return cmd_list, (
