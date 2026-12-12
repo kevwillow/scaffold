@@ -16,7 +16,7 @@
 
 """ test_functional.py — end-to-end behavioral test suite for Scaffold.
 
-Runs as a single linear script (sections 1 to 220), tracking pass/fail counts.
+Runs as a single linear script (sections 1 to 236), tracking pass/fail counts.
 Each section spins up a MainWindow, exercises a feature area, then cleans up.
 
 Coverage:
@@ -12421,7 +12421,9 @@ _s103_recon_data = {
         {"tool": "tools/nmap.json", "preset": None, "delay": 0},
         {"tool": "tools/nmap.json", "preset": None, "delay": 0}
     ],
-    "variables": [],
+    "variables": [
+        {"name": "Target", "flag": "TARGET", "type_hint": "string", "apply_to": "all"}
+    ],
     "loop_mode": False,
     "stop_on_error": True
 }
@@ -12459,8 +12461,8 @@ _s103_dock._import_cascade_data(_s103_loaded1)
 app.processEvents()
 check(len(_s103_dock._slots) >= 2,
       "103a: recon_basic.json populates at least 2 slots")
-check(_s103_dock._cascade_variables == [],
-      "103a: recon_basic.json has no variables")
+check([v["flag"] for v in _s103_dock._cascade_variables] == ["TARGET"],
+      "103a: recon_basic.json asks for nmap's TARGET")
 
 # --- 103b: ping_then_nmap.json loads and populates slots + variables ---
 with open(_s103_cascade_dir / "ping_then_nmap.json", "r", encoding="utf-8") as _s103_f:
@@ -22502,12 +22504,18 @@ scaffold._create_settings().remove("session/last_tool")
 
 scaffold._reset_regex_pool()
 scaffold._regex_pool = None
-_s179_orig_pool = scaffold.multiprocessing.Pool
+_s179_orig_get_context = scaffold.multiprocessing.get_context
 
 def _s179_t1_bad_pool(*a, **kw):
     raise OSError("EMFILE synthetic (T1)")
 
-scaffold.multiprocessing.Pool = _s179_t1_bad_pool
+
+class _S179T1BadContext:
+    # The regex pool is created from the spawn context.
+    Pool = staticmethod(_s179_t1_bad_pool)
+
+
+scaffold.multiprocessing.get_context = lambda *a, **kw: _S179T1BadContext()
 
 _s179_t1_p1 = _s179_write_preset("t1_p1.json", "import sys; sys.stdout.write('HOST=example.com\\n')")
 _s179_t1_p2 = _s179_write_preset("t1_p2.json", "pass")
@@ -22545,7 +22553,7 @@ try:
     check(_s179_t1_win._on_finished is _s179_t1_orig_on_finished,
           "T1: MainWindow._on_finished restored after halt")
 finally:
-    scaffold.multiprocessing.Pool = _s179_orig_pool
+    scaffold.multiprocessing.get_context = _s179_orig_get_context
     scaffold._reset_regex_pool()
     scaffold._regex_pool = None
     _s179_t1_win.close()
@@ -23012,9 +23020,9 @@ print("\n--- T11: no-brace extra_flags text passes through substitute_captures -
 _s179_t11_sub_orig = scaffold.substitute_captures
 _s179_t11_sub_calls = []
 
-def _s179_t11_wrap_sub(text, values):
+def _s179_t11_wrap_sub(text, values, names=None):
     _s179_t11_sub_calls.append(text)
-    return _s179_t11_sub_orig(text, values)
+    return _s179_t11_sub_orig(text, values, names)
 
 scaffold.substitute_captures = _s179_t11_wrap_sub
 try:
@@ -23045,8 +23053,11 @@ else:
 # ---------------------------------------------------------------
 print("\n--- T12: unset {token} in extra_flags → empty sub when not stop-on-error ---")
 
+# "field" is a capture step 1 declares but that didn't match (only declared
+# names are captures; an undeclared {word} is left as typed).
 _s179_t12_argvs, _s179_t12_finish, _s179_t12_status, _s179_t12_state = _s179_run_cascade_capture_argv(
-    step1_captures=[{"name": "other", "source": "stdout", "pattern": r"(READY)", "group": 1}],
+    step1_captures=[{"name": "other", "source": "stdout", "pattern": r"(READY)", "group": 1},
+                    {"name": "field", "source": "stdout", "pattern": r"(NOPE)", "group": 1}],
     fake_extract_result={"other": "hello"},  # "field" intentionally absent
     step2_extra_flags="--filter name={field}",
     stop_on_error=False,
@@ -23142,23 +23153,18 @@ check(_s179_t15_state == scaffold.CHAIN_IDLE,
 
 
 # ---------------------------------------------------------------
-# T16 — snapshot overlay preserves step-2 preset fields absent from step-1 snapshot
+# T16 — consecutive same-tool steps each run their own preset
 # ---------------------------------------------------------------
-print("\n--- T16: step-2 preset field preserved when step-1 snapshot omits it ---")
+print("\n--- T16: step 2 runs its own preset, not step 1's form state ---")
 
 # Two-step cascade, same tool both steps. Step 1's preset sets only -c.
-# Step 2's preset sets -c (different value) AND -n. At step 2's entry,
-# the serialize_values snapshot captures step 1's -c but not -n (step 1
-# never set it, so serialize_values skips it as None). The per-key overlay
-# fix must satisfy BOTH halves of the merge semantic:
-#  (a) Fields present in snapshot override preset — step 2's argv has -c
-#      set to STEP 1's value (not step 2's preset value "pass"). This
-#      distinguishes a real fix from a silent no-op (e.g. one that passed
-#      string keys to _set_field_value, which expects a tuple and would
-#      silently return).
-#  (b) Fields absent from snapshot retain preset value — step 2's argv
-#      has -n="step2val" from step 2's preset. Pre-fix behavior would
-#      have zeroed -n because step 1's snapshot didn't mention it.
+# Step 2's preset sets -c (different value) AND -n. Step 2 must run
+# exactly its own preset:
+#  (a) step 2's -c is its preset value "pass", not step 1's code (the
+#      user-input snapshot overlay applies to the first step only; an
+#      earlier version overlaid step 1's form onto every same-tool step,
+#      which broke the bundled pandoc and yt-dlp cascades).
+#  (b) step 2's -n="step2val" from its preset is present.
 
 _s179_t16_p1 = _s179_write_preset(
     "t16_p1.json", "import sys; sys.stdout.write('READY\\n')"
@@ -23223,20 +23229,19 @@ if len(_s179_t16_argvs) >= 2:
     check("step2val" in _s179_t16_step2,
           f"T16: step-2 argv contains 'step2val' from step-2 preset "
           f"(got {_s179_t16_step2!r})")
-    # (a) snapshot-present field overrides preset — distinguishes real
-    # fix from a silent no-op (a no-op would leave step 2's -c == "pass")
-    check("import sys; sys.stdout.write('READY\\n')" in _s179_t16_step2,
-          f"T16: step-2 argv -c contains step 1's value (snapshot "
-          f"overlay applied) (got {_s179_t16_step2!r})")
-    check("pass" not in _s179_t16_step2,
-          f"T16: step-2 argv does NOT contain 'pass' (step 2's preset "
-          f"-c was overlaid by step 1's snapshot value) "
+    # (a) step 1's form state doesn't leak into step 2: the snapshot
+    # overlay only applies to the first step (input typed before Run)
+    check("import sys; sys.stdout.write('READY\\n')" not in _s179_t16_step2,
+          f"T16: step-2 argv -c does NOT carry step 1's value "
+          f"(got {_s179_t16_step2!r})")
+    check("pass" in _s179_t16_step2,
+          f"T16: step-2 argv -c is step 2's own preset value 'pass' "
           f"(got {_s179_t16_step2!r})")
 else:
     check(False, "T16: step-2 '-n' check skipped — fewer than 2 argvs")
     check(False, "T16: step-2 'step2val' check skipped")
-    check(False, "T16: step-2 overlay-applied check skipped")
-    check(False, "T16: step-2 no-op-guard check skipped")
+    check(False, "T16: step-2 no-leak check skipped")
+    check(False, "T16: step-2 own-preset check skipped")
 
 
 # ---------------------------------------------------------------
@@ -29361,15 +29366,16 @@ _s209_rc, _, _, _ = _s209_run({
 check(not _s209_no_summary.exists(),
       "209E.4: no summary written when --summary not supplied")
 
-# 209E.5: Disk write failure → exit code unchanged, error logged
+# 209E.5: Disk write failure → a run that succeeded exits 1, error logged
+# (the caller asked for the summary; success without it would hide that)
 _s209_bad_summary = _s209_tmpdir / "definitely" / "missing" / "dir" / "out.json"
 _s209_rc, _, _s209_err, _ = _s209_run({
     "cascade_path": str(_s209_c_pass),
     "variables": {}, "loop_count": 1,
     "summary_path": str(_s209_bad_summary),
 })
-check(_s209_rc == 0,
-      f"209E.5: cascade exit code unchanged on summary write failure (got {_s209_rc})")
+check(_s209_rc == 1,
+      f"209E.5: summary write failure turns success into exit 1 (got {_s209_rc})")
 check("summary" in _s209_err.lower(),
       f"209E.5: stderr mentions summary failure (got {_s209_err!r})")
 
@@ -30618,9 +30624,9 @@ except Exception as _s214_exc:
     _s214_rc = f"raised {_s214_exc!r}"
 _s214_guard.stop()
 _s214_elapsed = time.monotonic() - _s214_t0
-# Exit 3: the step is recorded as failed and the run completes (130 would
-# mean the 8s guard had to interrupt a hung run).
-check(_s214_rc == 3 and _s214_elapsed < 7.5,
+# Exit 2: a step that can't start halts the cascade, so the run stopped
+# early (130 would mean the 8s guard had to interrupt a hung run).
+check(_s214_rc == 2 and _s214_elapsed < 7.5,
       f"214c: headless run of failed-to-start cascade finishes without hanging "
       f"(rc={_s214_rc!r}, {_s214_elapsed:.1f}s)")
 app.processEvents()
@@ -33162,6 +33168,609 @@ finally:
     QMessageBox.about = _s236_saved_about
 check(_s236_about and "AGPL" in _s236_about[0] and "PolyForm" not in _s236_about[0],
       f"236p: About names the AGPL license ({_s236_about!r})")
+
+
+# =====================================================================
+# Section 237 — Review fixes: cascades
+# =====================================================================
+print("\n=== SECTION 237: review fixes — cascades ===")
+
+import subprocess as _s237_subprocess
+
+scaffold.MainWindow._suppress_welcome_dialog = True
+scaffold._create_settings().remove("cascade")
+_s237_dir = Path(tempfile.mkdtemp(prefix="s236_"))
+
+
+def _s237_arg(name, flag, type_="string", **kw):
+    a = {
+        "name": name, "flag": flag, "type": type_,
+        "description": "", "required": False, "default": None,
+        "choices": None, "group": None, "depends_on": None,
+        "repeatable": False, "separator": "space", "positional": False,
+        "short_flag": None, "validation": None, "examples": None,
+        "display_group": None, "min": None, "max": None,
+        "deprecated": None, "dangerous": False,
+    }
+    a.update(kw)
+    return a
+
+
+_s237_tool_data = {
+    "_format": "scaffold_schema", "tool": "s236_py", "binary": sys.executable,
+    "description": "section 236 runner", "elevated": None, "subcommands": None,
+    "arguments": [_s237_arg("Code", "-c"), _s237_arg("Name", "-n")],
+}
+_s237_hash = scaffold.schema_hash(_s237_tool_data)
+_s237_tool = _s237_dir / "s236_py.json"
+_s237_tool.write_text(json.dumps(_s237_tool_data), encoding="utf-8")
+
+
+def _s237_preset(filename, **values):
+    data = {"_format": "scaffold_preset", "_tool": "s236_py",
+            "_subcommand": None, "_schema_hash": _s237_hash}
+    data.update(values)
+    p = _s237_dir / filename
+    p.write_text(json.dumps(data), encoding="utf-8")
+    return p
+
+
+def _s237_wait_idle(dock, max_iters=400, sleep_s=0.02):
+    for _ in range(max_iters):
+        app.processEvents()
+        time.sleep(sleep_s)
+        if dock._chain_state == scaffold.CHAIN_IDLE:
+            return True
+    return False
+
+
+def _s237_run_chain(slots, *, max_runs, stop_on_error=False, loop=False,
+                    fake_extract=None, before_run=None):
+    """Run a GUI cascade; return (argv list per step that reached Run, dock status).
+
+    Each step's argv is read from build_command at the moment it would run;
+    the process really runs so the chain advances, and the chain is cleaned
+    up when max_runs argvs have been collected.
+    """
+    scaffold._create_settings().remove("session/last_tool")
+    win = scaffold.MainWindow()
+    win.show()
+    app.processEvents()
+    dock = win.cascade_dock
+    dock._cascade_variables = []
+    dock._stop_on_error = stop_on_error
+    dock._loop_enabled = loop
+    dock._slots = [dict(dock._new_slot(), **s) for s in slots]
+    while len(dock._slot_widgets) < len(dock._slots):
+        dock._add_slot_widget(len(dock._slot_widgets))
+    argvs = []
+    orig_stop = win._on_run_stop
+
+    def _intercept():
+        cmd, _ = win.form.build_command()
+        argvs.append(list(cmd))
+        if len(argvs) >= max_runs:
+            dock._cascade_finish_status = "completed"
+            dock._chain_cleanup("test: done")
+        else:
+            orig_stop()
+
+    win._on_run_stop = _intercept
+    saved_extract = scaffold.extract_captures
+    if fake_extract is not None:
+        scaffold.extract_captures = fake_extract
+    try:
+        if before_run is not None:
+            before_run(win)
+        dock._on_run_chain()
+        _s237_wait_idle(dock)
+        status = dock._cascade_finish_status
+    finally:
+        scaffold.extract_captures = saved_extract
+        win._on_run_stop = orig_stop
+        win.close()
+        win.deleteLater()
+        app.processEvents()
+        scaffold._create_settings().remove("cascade")
+    return argvs, status
+
+
+# --- 237a: consecutive same-tool steps each run their own preset ---------
+_s237_pa = _s237_preset("a.json", **{"-c": "print('A')"})
+_s237_pb = _s237_preset("b.json", **{"-c": "print('B')", "-n": "bee"})
+_s237_argvs, _ = _s237_run_chain(
+    [{"tool_path": str(_s237_tool), "preset_path": str(_s237_pa)},
+     {"tool_path": str(_s237_tool), "preset_path": str(_s237_pb)}],
+    max_runs=2)
+check(len(_s237_argvs) == 2 and "print('B')" in _s237_argvs[1]
+      and "print('A')" not in _s237_argvs[1] and "bee" in _s237_argvs[1],
+      f"237a: step 2 runs its own preset, not step 1's values (got {_s237_argvs!r})")
+
+# 237a2: what the user typed before Run still fills fields step 1's preset leaves out
+
+
+def _s237_type_name(win):
+    win._load_tool_path(str(_s237_tool))
+    win.form._set_field_value((scaffold.ToolForm.GLOBAL, "-n"), "typed")
+
+
+_s237_argvs, _ = _s237_run_chain(
+    [{"tool_path": str(_s237_tool), "preset_path": str(_s237_pa)}],
+    max_runs=1, before_run=_s237_type_name)
+check(len(_s237_argvs) == 1 and "typed" in _s237_argvs[0],
+      f"237a2: a value typed before Run still reaches step 1 (got {_s237_argvs!r})")
+
+# --- 237b: captures ------------------------------------------------------
+_s237_cap = [{"name": "port", "source": "stdout", "pattern": r"PORT=(\d+)", "group": 1}]
+_s237_p_use = _s237_preset("use.json", **{"-c": "print('x')", "-n": "{port}"})
+
+# 237b1: a declared capture that never matched is unset even with no variables
+_s237_argvs, _ = _s237_run_chain(
+    [{"tool_path": str(_s237_tool), "preset_path": str(_s237_pa), "captures": _s237_cap},
+     {"tool_path": str(_s237_tool), "preset_path": str(_s237_p_use)}],
+    max_runs=2, fake_extract=lambda *a, **kw: ({}, []))
+check(len(_s237_argvs) == 2 and not any("{port}" in t for t in _s237_argvs[1]),
+      f"237b1: unmatched capture isn't passed through as a literal {{port}} (got {_s237_argvs!r})")
+
+# 237b2: with stop-on-error, that unset capture halts before step 2 runs
+_s237_argvs, _s237_status = _s237_run_chain(
+    [{"tool_path": str(_s237_tool), "preset_path": str(_s237_pa), "captures": _s237_cap},
+     {"tool_path": str(_s237_tool), "preset_path": str(_s237_p_use)}],
+    max_runs=2, stop_on_error=True, fake_extract=lambda *a, **kw: ({}, []))
+check(len(_s237_argvs) == 1 and _s237_status == "error_halted",
+      f"237b2: unset capture halts under stop-on-error (got {_s237_argvs!r}, {_s237_status!r})")
+
+# 237b3: a {word} that no step declares as a capture is left alone
+_s237_p_tmpl = _s237_preset("tmpl.json", **{"-c": "print('x')", "-n": "/api/{id}"})
+_s237_argvs, _s237_status = _s237_run_chain(
+    [{"tool_path": str(_s237_tool), "preset_path": str(_s237_pa), "captures": _s237_cap},
+     {"tool_path": str(_s237_tool), "preset_path": str(_s237_p_tmpl)}],
+    max_runs=2, stop_on_error=True, fake_extract=lambda *a, **kw: ({"port": "80"}, []))
+check(len(_s237_argvs) == 2 and "/api/{id}" in _s237_argvs[1],
+      f"237b3: undeclared {{id}} survives substitution (got {_s237_argvs!r}, {_s237_status!r})")
+
+# 237b4: a flag-like capture with leading whitespace still trips the guard
+_s237_argvs, _s237_status = _s237_run_chain(
+    [{"tool_path": str(_s237_tool), "preset_path": str(_s237_pa), "captures": _s237_cap},
+     {"tool_path": str(_s237_tool), "preset_path": str(_s237_p_use)}],
+    max_runs=2, stop_on_error=True,
+    fake_extract=lambda *a, **kw: ({"port": "  --evil"}, []))
+check(len(_s237_argvs) == 1 and _s237_status == "error_halted",
+      f"237b4: ' --evil' capture halts under stop-on-error (got {_s237_argvs!r}, {_s237_status!r})")
+
+# 237b5: a flag-like capture that is a whole token inside Additional Flags trips the guard
+_s237_p_xf = _s237_preset("xf.json", **{"-c": "print('x')", "_extra_flags": "--target {port}"})
+_s237_argvs, _s237_status = _s237_run_chain(
+    [{"tool_path": str(_s237_tool), "preset_path": str(_s237_pa), "captures": _s237_cap},
+     {"tool_path": str(_s237_tool), "preset_path": str(_s237_p_xf)}],
+    max_runs=2, stop_on_error=True,
+    fake_extract=lambda *a, **kw: ({"port": "--delete"}, []))
+check(len(_s237_argvs) == 1 and _s237_status == "error_halted",
+      f"237b5: '--target {{port}}' with port='--delete' halts (got {_s237_argvs!r}, {_s237_status!r})")
+
+# 237b6: an optional regex group that didn't take part is no match, not "None"
+check(scaffold._regex_worker_entry(r"(foo)|(bar)", "bar", 1) == (True, "", "no_match"),
+      f"237b6: non-participating group is no_match "
+      f"(got {scaffold._regex_worker_entry(r'(foo)|(bar)', 'bar', 1)!r})")
+
+# 237b7: a capture can't take a cascade variable's flag (the key values are stored under)
+try:
+    scaffold._validate_capture_entry(
+        {"name": "HOST", "source": "exit_code"},
+        [{"name": "Target Host", "flag": "HOST"}])
+    _s237_raised = False
+except ValueError:
+    _s237_raised = True
+check(_s237_raised, "237b7: capture named like a variable's flag is rejected")
+
+# 237b8: loop mode doesn't carry a capture from pass 1 into pass 2
+_s237_calls = []
+
+
+def _s237_once(*a, **kw):
+    _s237_calls.append(1)
+    return ({"port": "1111"}, []) if len(_s237_calls) == 1 else ({}, [])
+
+
+_s237_argvs, _ = _s237_run_chain(
+    [{"tool_path": str(_s237_tool), "preset_path": str(_s237_pa), "captures": _s237_cap},
+     {"tool_path": str(_s237_tool), "preset_path": str(_s237_p_use)}],
+    max_runs=4, loop=True, fake_extract=_s237_once)
+check(len(_s237_argvs) == 4 and "1111" in _s237_argvs[1] and "1111" not in _s237_argvs[3],
+      f"237b8: pass 2 doesn't reuse pass 1's capture (got {_s237_argvs!r})")
+
+# --- 237c: headless exit codes and output ------------------------------
+
+
+def _s237_cascade(name, steps, **kw):
+    data = {"_format": "scaffold_cascade", "name": name, "description": "t",
+            "loop_mode": False, "stop_on_error": False, "steps": steps, "variables": []}
+    data.update(kw)
+    p = _s237_dir / f"{name}.json"
+    p.write_text(json.dumps(data), encoding="utf-8")
+    return p
+
+
+def _s237_headless(path, **kw):
+    runner = scaffold.CascadeHeadlessRunner(str(path), kw.pop("variables", {}), 1,
+                                            kw.pop("summary", None))
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = runner.run()
+    return rc, out.getvalue(), err.getvalue()
+
+
+_s237_req_tool = _s237_dir / "s236_req.json"
+_s237_req_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s236_req", "binary": sys.executable,
+    "description": "d", "arguments": [_s237_arg("Code", "-c", required=True)],
+}), encoding="utf-8")
+
+# 237c1: a cascade that halts early without stop-on-error doesn't exit 0
+_s237_rc, _, _s237_err = _s237_headless(_s237_cascade("halt", [{"tool": str(_s237_req_tool)}]))
+check(_s237_rc == 2, f"237c1: halted cascade exits 2 (got {_s237_rc}, stderr {_s237_err[-200:]!r})")
+
+# 237c2: a cascade with no runnable step doesn't report success
+_s237_rc, _, _s237_err = _s237_headless(_s237_cascade("empty", [{"tool": None}]))
+check(_s237_rc == 1, f"237c2: cascade with nothing to run exits 1 (got {_s237_rc})")
+
+# 237c3: a summary that can't be written turns success into exit 1
+_s237_ok = _s237_cascade("ok", [{"tool": str(_s237_tool), "preset": str(_s237_pa)}])
+_s237_rc, _, _s237_err = _s237_headless(
+    _s237_ok, summary=str(_s237_dir / "no_such_dir" / "sum.json"))
+check(_s237_rc == 1 and "summary" in _s237_err,
+      f"237c3: failed --summary write exits 1 (got {_s237_rc}, {_s237_err[-200:]!r})")
+_s237_rc, _, _ = _s237_headless(_s237_ok, summary=str(_s237_dir / "sum.json"))
+check(_s237_rc == 0 and json.loads((_s237_dir / "sum.json").read_text("utf-8"))["status"] == "completed",
+      f"237c3: a writable --summary still exits 0 with a summary (got {_s237_rc})")
+
+# 237c4: one long line with no newline doesn't grow the stream buffer forever
+
+
+class _S236Dock:
+    _chain_current = 0
+    _chain_queue = [0]
+    _slots = [{"tool_path": "x.json"}]
+
+
+class _S236Win:
+    cascade_dock = _S236Dock()
+
+
+_s237_r = scaffold.CascadeHeadlessRunner("x.json", {}, 1, None)
+_s237_r._main_window = _S236Win()
+_s237_out = io.StringIO()
+with contextlib.redirect_stdout(_s237_out):
+    for _ in range(40):
+        _s237_r._stream("stdout", "a" * 10000)
+check(len(_s237_r._stdout_buf) <= 65536 and _s237_out.getvalue().count("a") + len(_s237_r._stdout_buf) == 400000,
+      f"237c4: partial-line buffer is bounded and nothing is lost "
+      f"(buffer {len(_s237_r._stdout_buf)})")
+
+# 237c5: the SIGINT handler only sets a flag; the stop runs from the event loop
+_s237_r = scaffold.CascadeHeadlessRunner("x.json", {}, 1, None)
+_s237_stops = []
+
+
+class _S236StopDock:
+    def _on_stop_chain(self):
+        _s237_stops.append(1)
+
+
+class _S236StopWin:
+    cascade_dock = _S236StopDock()
+
+
+_s237_r._main_window = _S236StopWin()
+_s237_r._on_sigint(2, None)
+check(_s237_r._sigint and not _s237_stops,
+      f"237c5: SIGINT handler does no Qt work (stops called {len(_s237_stops)})")
+
+# 237c6: a BOM-prefixed loop_mode cascade still needs --loop N
+_s237_bom = _s237_dir / "bom_loop.json"
+_s237_bom.write_bytes(b"\xef\xbb\xbf" + json.dumps({
+    "_format": "scaffold_cascade", "name": "bom", "loop_mode": True,
+    "steps": [{"tool": str(_s237_tool), "preset": str(_s237_pa)}], "variables": [],
+}).encode("utf-8"))
+_s237_proc = _s237_subprocess.run(
+    [sys.executable, str(Path(scaffold.__file__)), "--run-cascade", str(_s237_bom)],
+    capture_output=True, text=True, timeout=120)
+check(_s237_proc.returncode == 1 and "--loop" in _s237_proc.stderr,
+      f"237c6: BOM loop cascade asks for --loop (rc {_s237_proc.returncode}, "
+      f"stderr {_s237_proc.stderr[-300:]!r})")
+
+# 237c7: a headless run doesn't revert settings the GUI changes while it runs
+_s237_real_ini = os.environ["SCAFFOLD_SETTINGS_FILE"]
+_s237_saved_run_chain = scaffold.CascadeSidebar._on_run_chain
+
+
+def _s237_gui_writes(self):
+    s = QSettings(_s237_real_ini, QSettings.Format.IniFormat)
+    s.setValue("cascade/current_name", "set-by-gui")
+    s.sync()
+    return _s237_saved_run_chain(self)
+
+
+scaffold._create_settings().setValue("cascade/current_name", "before")
+scaffold._create_settings().sync()
+scaffold.CascadeSidebar._on_run_chain = _s237_gui_writes
+try:
+    _s237_headless(_s237_ok)
+finally:
+    scaffold.CascadeSidebar._on_run_chain = _s237_saved_run_chain
+_s237_now = QSettings(_s237_real_ini, QSettings.Format.IniFormat).value("cascade/current_name")
+check(_s237_now == "set-by-gui",
+      f"237c7: GUI change during a headless run survives (got {_s237_now!r})")
+check(os.environ.get("SCAFFOLD_SETTINGS_FILE") == _s237_real_ini,
+      "237c7: the settings location is put back after the run")
+scaffold._create_settings().remove("cascade")
+
+# 237c8: a GUI cascade marked running isn't flipped to crashed by a headless run
+_s237_s = scaffold._create_settings()
+_s237_s.setValue("cascade_history/_version", scaffold.CASCADE_HISTORY_VERSION)
+_s237_s.setValue("cascade_history/entries", json.dumps([{"id": "gui-run", "status": "running"}]))
+_s237_s.sync()
+_s237_headless(_s237_ok)
+_s237_entries = json.loads(scaffold._create_settings().value("cascade_history/entries"))
+check(_s237_entries[0]["status"] == "running",
+      f"237c8: GUI's running entry left alone (got {_s237_entries[0]['status']!r})")
+scaffold._create_settings().remove("cascade_history")
+
+# --- 237d: cascade history -----------------------------------------------
+scaffold._create_settings().remove("session/last_tool")
+_s237_win = scaffold.MainWindow()
+_s237_win._clear_cascade_history()
+_s237_win._append_cascade_run({"id": "r1", "status": "running", "steps": []})
+_s237_win._append_cascade_run({"id": "r2", "status": "completed", "steps": []})
+_s237_saved_exec = scaffold.CascadeHistoryDialog.exec
+
+
+def _s237_exec(dlg):
+    # The cascade keeps running while the dialog is open...
+    _s237_win._update_cascade_run("r1", {"status": "completed", "steps": [{"index": 0}]})
+    # ...and the user deletes r2 in the dialog.
+    dlg.history = [e for e in dlg.history if e.get("id") != "r2"]
+    return QDialog.DialogCode.Rejected
+
+
+scaffold.CascadeHistoryDialog.exec = _s237_exec
+try:
+    _s237_win._on_show_cascade_history()
+finally:
+    scaffold.CascadeHistoryDialog.exec = _s237_saved_exec
+_s237_hist = {e["id"]: e for e in _s237_win._load_cascade_history()}
+check("r2" not in _s237_hist and _s237_hist.get("r1", {}).get("status") == "completed",
+      f"237d1: closing Cascade History keeps the running cascade's progress "
+      f"and the user's delete (got {_s237_hist!r})")
+
+# 237d2: step updates are size-capped like appends
+_s237_win._clear_cascade_history()
+_s237_win._append_cascade_run({"id": "big", "status": "running", "steps": [], "config": {}})
+_s237_big = [{"index": i, "captures": {"tail": "x" * 60000}} for i in range(20)]
+_s237_win._update_cascade_run("big", {"steps": _s237_big})
+_s237_raw = scaffold._create_settings().value("cascade_history/entries")
+check(len(_s237_raw.encode("utf-8")) <= scaffold.HISTORY_ENTRY_MAX_BYTES + 4096,
+      f"237d2: an updated cascade entry stays within the entry cap (size {len(_s237_raw)})")
+
+# 237d4: Restore Step validates the preset like any other preset load
+_s237_bad = _s237_dir / "bad_preset.json"
+_s237_bad.write_text(json.dumps({"_format": "scaffold_schema", "-c": "print('bad')"}),
+                     encoding="utf-8")
+_s237_saved_exec = scaffold.CascadeHistoryDialog.exec
+
+
+def _s237_restore_exec(dlg):
+    dlg.restore_result = {"action": "step",
+                          "step": {"tool_path": str(_s237_tool), "preset_path": str(_s237_bad)}}
+    return QDialog.DialogCode.Accepted
+
+
+_s237_win._append_cascade_run({"id": "r3", "status": "completed", "steps": []})
+scaffold.CascadeHistoryDialog.exec = _s237_restore_exec
+try:
+    with _patch_qmb("critical") as _s237_msgs:
+        _s237_win._on_show_cascade_history()
+finally:
+    scaffold.CascadeHistoryDialog.exec = _s237_saved_exec
+_s237_c = _s237_win.form._raw_field_value((scaffold.ToolForm.GLOBAL, "-c"))
+check(_s237_c != "print('bad')" and _s237_msgs,
+      f"237d4: Restore Step rejects a schema file posing as a preset (field {_s237_c!r}, msgs {_s237_msgs!r})")
+_s237_win._clear_cascade_history()
+
+# --- 237e: sidebar slot editing -------------------------------------------
+_s237_dock = _s237_win.cascade_dock
+_s237_dock._slots = [_s237_dock._new_slot() for _ in range(3)]
+while len(_s237_dock._slot_widgets) < 3:
+    _s237_dock._add_slot_widget(len(_s237_dock._slot_widgets))
+_s237_dock._cascade_variables = [
+    {"name": "A", "flag": "-a", "apply_to": [0, 2]},
+    {"name": "B", "flag": "-b", "apply_to": [1]},
+]
+_s237_dock._on_remove_slot(1)
+check(_s237_dock._cascade_variables[0]["apply_to"] == [0, 1]
+      and _s237_dock._cascade_variables[1]["apply_to"] == "none",
+      f"237e1: removing a step re-points variable apply_to "
+      f"(got {[v['apply_to'] for v in _s237_dock._cascade_variables]!r})")
+
+_s237_dock._slots[0]["tool_path"] = str(_s237_tool)
+_s237_saved_q = QMessageBox.question
+QMessageBox.question = staticmethod(lambda *a, **kw: QMessageBox.StandardButton.Yes)
+try:
+    _s237_dock._on_clear_all_slots()
+finally:
+    QMessageBox.question = _s237_saved_q
+check(all(s == _s237_dock._new_slot() for s in _s237_dock._slots)
+      and _s237_dock._cascade_variables == [],
+      f"237e2: Clear resets slots to the canonical shape and drops variables "
+      f"(slots {_s237_dock._slots!r}, vars {_s237_dock._cascade_variables!r})")
+check("output" not in _s237_dock.clear_all_btn.toolTip().lower(),
+      f"237e3: Clear button tooltip describes clearing steps ({_s237_dock.clear_all_btn.toolTip()!r})")
+
+# 237e4: cascade shortcuts can't change the cascade while it runs
+_s237_dock._chain_state = scaffold.CHAIN_RUNNING
+_s237_n, _s237_loop, _s237_err = (len(_s237_dock._slots), _s237_dock._loop_enabled,
+                                  _s237_dock._stop_on_error)
+_s237_win._shortcut_cascade_add.activated.emit()
+_s237_win._shortcut_cascade_loop.activated.emit()
+_s237_win._shortcut_cascade_err.activated.emit()
+check((len(_s237_dock._slots), _s237_dock._loop_enabled, _s237_dock._stop_on_error)
+      == (_s237_n, _s237_loop, _s237_err),
+      "237e4: Ctrl+Shift+A/L/E do nothing while a cascade runs")
+_s237_dock._chain_state = scaffold.CHAIN_IDLE
+_s237_win._shortcut_cascade_add.activated.emit()
+check(len(_s237_dock._slots) == _s237_n + 1, "237e4: Ctrl+Shift+A still adds a step when idle")
+
+# 237e5: the Cascade Guide mentions captures
+_s237_guides = []
+_s237_saved_dexec = scaffold.QDialog.exec
+scaffold.QDialog.exec = lambda self: _s237_guides.append(self.findChild(QLabel).text()) or 0
+try:
+    _s237_win._on_show_cascade_guide()
+finally:
+    scaffold.QDialog.exec = _s237_saved_dexec
+check(len(_s237_guides) == 1 and "Captures" in _s237_guides[0]
+      and "<b>not</b> automatically fed" not in _s237_guides[0],
+      "237e5: Cascade Guide explains captures instead of saying output can't be reused")
+_s237_win.close()
+_s237_win.deleteLater()
+app.processEvents()
+
+# --- 237f: importing cascades ------------------------------------------
+_s237_win = scaffold.MainWindow()
+_s237_dock = _s237_win.cascade_dock
+_s237_saved_open = scaffold.QFileDialog.getOpenFileName
+
+
+def _s237_import(data, filename):
+    src = _s237_dir / filename
+    src.write_text(json.dumps(data), encoding="utf-8")
+    scaffold.QFileDialog.getOpenFileName = staticmethod(lambda *a, **kw: (str(src), ""))
+    before = set(p.name for p in scaffold._cascades_dir().glob("*.json"))
+    with _patch_qmb("critical") as msgs:
+        _s237_dock._on_import_cascade()
+    after = set(p.name for p in scaffold._cascades_dir().glob("*.json"))
+    for name in after - before:
+        (scaffold._cascades_dir() / name).unlink()
+    return after - before, msgs
+
+
+_s237_saved_prompt = scaffold._prompt_cascade_missing_deps
+scaffold._prompt_cascade_missing_deps = lambda *a, **kw: True  # user clicks Continue
+try:
+    # 237f1: a cascade that would fail to load is refused, not copied in
+    _s237_new, _s237_msgs = _s237_import({
+        "_format": "scaffold_cascade", "name": "evil236",
+        "steps": [{"tool": "../../outside.json"}], "variables": []}, "evil236.json")
+    check(not _s237_new and _s237_msgs,
+          f"237f1: import refuses a cascade with a '..' path (copied {_s237_new}, msgs {_s237_msgs})")
+    # 237f2: a non-string name falls back to the (sanitized) file name
+    _s237_new, _s237_msgs = _s237_import({
+        "_format": "scaffold_cascade", "name": None,
+        "steps": [{"tool": str(_s237_tool)}], "variables": []}, "x$236$y.json")
+    check(_s237_new == {"x_236_y.json"} and not _s237_msgs,
+          f"237f2: null name imports under the sanitized file name (got {_s237_new}, {_s237_msgs})")
+finally:
+    scaffold._prompt_cascade_missing_deps = _s237_saved_prompt
+    scaffold.QFileDialog.getOpenFileName = _s237_saved_open
+_s237_win.close()
+_s237_win.deleteLater()
+app.processEvents()
+
+# --- 237g: presets and bundled cascades -------------------------------
+_s237_saved_udr = scaffold._user_data_root
+_s237_udr = _s237_dir / "userdata"
+_s237_udr.mkdir()
+scaffold._user_data_root = lambda: _s237_udr
+try:
+    # 237g1: a bundled cascade's preset resolves on a fresh data folder
+    _s237_res = scaffold._resolve_app_relative("presets/ncat/port_check.json")
+    check(_s237_res is not None and _s237_res.exists(),
+          f"237g1: presets/ncat/port_check.json resolves before the user opens ncat (got {_s237_res})")
+    check(not (_s237_udr / "presets").exists(),
+          "237g1: resolving doesn't create or seed preset folders")
+    # 237g2: a deleted bundled preset stays deleted
+    _s237_pd = scaffold._presets_dir("ncat")
+    (_s237_pd / "port_check.json").unlink()
+    scaffold._presets_dir("ncat")
+    check(not (_s237_pd / "port_check.json").exists(),
+          "237g2: deleting a bundled preset sticks")
+    check((_s237_pd / "chat_server.json").exists(),
+          "237g2: the other bundled presets are still there")
+    # 237g3: the cascade picker doesn't seed presets for every tool it lists
+    shutil.rmtree(_s237_udr / "presets")
+    _s237_win = scaffold.MainWindow()
+    _s237_pick = scaffold.CascadePickerDialog(0, _s237_win, parent=_s237_win)
+    _s237_seeded = sorted(p.name for p in (_s237_udr / "presets").glob("*")) \
+        if (_s237_udr / "presets").exists() else []
+    check(_s237_seeded == [], f"237g3: picker creates no preset folders (got {_s237_seeded})")
+    check(_s237_pick.tree.topLevelItemCount() > 0
+          and any(_s237_pick.tree.topLevelItem(i).childCount() > 0
+                  for i in range(_s237_pick.tree.topLevelItemCount())),
+          "237g3: picker still lists bundled presets")
+    _s237_pick.deleteLater()
+    _s237_win.close()
+    _s237_win.deleteLater()
+    app.processEvents()
+finally:
+    scaffold._user_data_root = _s237_saved_udr
+
+# 237g4: the bundled nmap→ncat cascade feeds nmap's TARGET too
+_s237_nc = json.loads((Path(scaffold.__file__).parent / "cascades" / "cascade_nmap_ncat.json")
+                      .read_text("utf-8"))
+_s237_flags = {v["flag"]: v["apply_to"] for v in _s237_nc["variables"]}
+check(_s237_flags.get("TARGET") == [0] and _s237_flags.get("HOST") == [1],
+      f"237g4: nmap step gets TARGET, ncat step gets HOST (got {_s237_flags})")
+
+# 237h: CascadeHeadlessAbort was never raised; it's gone
+check(not hasattr(scaffold, "CascadeHeadlessAbort"), "237h: dead CascadeHeadlessAbort removed")
+
+# 237i: a variable value a number field can't take halts instead of being dropped
+_s237_num_tool = _s237_dir / "s236_num.json"
+_s237_num_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s236_num", "binary": sys.executable,
+    "description": "d", "arguments": [
+        _s237_arg("Code", "-c", default="import sys; sys.exit(0)"),
+        _s237_arg("Count", "--count", "integer"),
+    ],
+}), encoding="utf-8")
+_s237_num = _s237_cascade("num", [{"tool": str(_s237_num_tool)}],
+                          variables=[{"name": "Count", "flag": "--count", "apply_to": "all"}])
+_s237_rc, _, _ = _s237_headless(_s237_num, variables={"--count": "abc"})
+check(_s237_rc == 2, f"237i: --var --count=abc stops the cascade (got {_s237_rc})")
+_s237_rc, _, _ = _s237_headless(_s237_num, variables={"--count": "5"})
+check(_s237_rc == 0, f"237i: --var --count=5 still runs (got {_s237_rc})")
+
+# 237j: the capture regex worker is spawned, never forked from the Qt process
+_s237_ctx_methods = []
+_s237_saved_ctx = scaffold.multiprocessing.get_context
+scaffold._reset_regex_pool()
+scaffold.multiprocessing.get_context = lambda m=None: _s237_ctx_methods.append(m) or _s237_saved_ctx(m)
+try:
+    _s237_pool = scaffold._get_regex_pool()
+finally:
+    scaffold.multiprocessing.get_context = _s237_saved_ctx
+    scaffold._reset_regex_pool()
+check(_s237_ctx_methods == ["spawn"] and _s237_pool is not None,
+      f"237j: regex pool uses the spawn start method (got {_s237_ctx_methods})")
+
+# 237k: Help > Keyboard Shortcuts lists the cascade shortcuts
+_s237_win = scaffold.MainWindow()
+_s237_texts = []
+_s237_saved_info = QMessageBox.information
+QMessageBox.information = staticmethod(lambda *a, **kw: _s237_texts.append(a[2]))
+try:
+    _s237_win._on_keyboard_shortcuts()
+finally:
+    QMessageBox.information = _s237_saved_info
+check(_s237_texts and all(k in _s237_texts[0] for k in
+                          ("Ctrl+Shift+A", "Ctrl+P", "Ctrl+.", "Ctrl+Shift+L", "Ctrl+Shift+E")),
+      "237k: Keyboard Shortcuts lists the cascade shortcuts")
+_s237_win.close()
+_s237_win.deleteLater()
+app.processEvents()
+
+shutil.rmtree(_s237_dir, ignore_errors=True)
+scaffold._create_settings().remove("cascade")
 
 
 # =====================================================================
