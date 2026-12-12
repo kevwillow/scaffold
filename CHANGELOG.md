@@ -3,6 +3,63 @@
 All notable changes to Scaffold are documented here.
 
 
+## [Unreleased]
+
+Fixes from six blind code reviews. Every finding was reproduced before it was fixed; the ones that didn't reproduce were left alone. Regression checks are in `test_functional.py` §236 (form, window, quoting, masking), §237 (cascades) and §238 (schema validation), plus `test_security.py` §15.
+
+### Fixed
+
+**Form and running commands**
+- **Escape now stops a running process.** The field-search row is always visible, so Escape only ever cleared the search. Search takes Escape only while it holds text.
+- **A field that fails its validation pattern blocks the run**, in the GUI and in cascades, as the README says. It used to only turn red.
+- **Password masking can't leak.** Masking used to re-parse the finished argument list and could miss a password when another value equalled the flag, when a `separator: "none"` flag prefixed another flag, or when a subcommand and a global flag shared a name. It now masks while the command is built. The README says plainly that only the echoed command line is masked, not the program's own output.
+- A bad validation regex no longer turns a password field into a plain-text box.
+- **"Copy as CMD"** doubles backslashes before a quote, so `a\"b` no longer swallows the next argument.
+- Number fields: a default above 999,999 is no longer clamped (hashcat ran with `--segment-size 999999`); a float field with a `min` can't take values just below it; a `max` below -1 no longer locks the field; decimals follow the schema.
+- A preset value a field can't hold falls back to the default instead of keeping the previous value; a value below `min` clamps to `min`.
+- Mutual-exclusivity groups work for every widget type, not only checkboxes. `depends_on` chains propagate: clearing a parent disables its grandchildren too.
+- A `multi_enum` default is checked when the form is first built.
+- Autosave notices subcommand, extra-flag and elevation changes.
+- Trailing partial UTF-8 output is flushed when a process exits; Run stays locked until the process has really exited after a read or write error.
+- A corrupt integer in the settings file no longer crashes startup or tool loading.
+- More file-supplied text is shown literally: preset errors, delete prompts, file paths and history-note tooltips.
+
+**Cascades**
+- **Consecutive steps that use the same tool run their own presets.** The form state from step N-1 used to overwrite step N's preset, so the bundled pandoc and playlist cascades ran their first step twice.
+- **Bundled cascades work on a fresh install.** Their preset paths now resolve to the shipped default presets, and the nmap examples fill nmap's required `TARGET`.
+- **Headless exit codes:** any early halt exits 2 and prints the reason on stderr; a cascade with nothing to run exits 1; a `--summary` that can't be written turns success into 1 (and the summary is written atomically).
+- Captures: an unmatched capture is caught even when the cascade has no variables; only declared capture names are substituted, so `{id}` in a URL or a jq filter is left alone; the flag-injection guard checks the stripped value of every substituted token; a capture group that didn't match no longer becomes the word `None`; a capture can't overwrite a variable; loop passes start with fresh captures.
+- A headless run works on a private copy of the settings, so it can't revert changes made in a GUI open at the same time or mark that GUI's running cascade as crashed.
+- Ctrl+C in a headless run only sets a flag; the stop runs on the event loop.
+- Opening Cascade History during a run no longer wipes that run's progress.
+- History size caps also apply as a running cascade adds steps.
+- Restoring a step from Cascade History goes through the normal preset checks.
+- Import Cascade validates the file before copying it, and copes with a missing or non-string name.
+- Removing a step re-indexes the variables' `apply_to`; Clear resets variables too; the Clear button's tooltip says what it does; Ctrl+Shift+A/L/E respect the run lock.
+- A non-numeric `--var` for a number field halts the cascade and names the variable.
+- Deleted shipped presets stay deleted. Opening the cascade picker no longer seeds preset folders for every tool.
+- The regex-capture worker is started with `spawn`, never `fork`, so it doesn't inherit Qt's threads on Linux.
+- The Cascade Guide describes captures.
+
+**Schemas and files**
+- `validate_tool` rejects fields that used to crash the form or render the wrong widget: non-string names, descriptions and short flags; non-string choices; defaults that don't match the type or choices; non-boolean `required`/`repeatable`/`positional`; booleans or NaN/Infinity in `min`/`max`; validation patterns that don't compile; tool names with a trailing dot or a Windows device name; a `1:\` "drive". It also rejects `depends_on` cycles, and accepts a subcommand argument that depends on a global flag, which the form already supported.
+- The ReDoS check also catches repeated alternations such as `(a|a){2,}` and `((a|a))+`.
+- Crash-recovery files are read only if they are regular files owned by you, under 2 MB, and not symlinks. Atomic writes no longer change the process-wide umask and clean up their temp file on any error.
+- Launching the GUI with Qt's own options (`-platform offscreen`) works, and an unknown `--option` is an error.
+- The bundled docker-compose schema's `--pull` default was not one of its choices; `ping.json` says it describes Windows `ping`; gobuster's two mutually exclusive status-code flags no longer both have defaults.
+
+**Docs and text**
+- The About box names the real license (AGPL v3.0, not PolyForm).
+- The User Guide no longer promises a command-history export or a Windows-only shell dropdown on every platform; delete prompts no longer suggest `git checkout`; the macOS elevation hint no longer says `brew install polkit`.
+- The cascade shortcuts are listed in the README and the Keyboard Shortcuts dialog.
+- `schema.md`, `SCHEMA_PROMPT.txt` and `PRESET_PROMPT.txt` no longer contradict themselves or the validator.
+
+### Tests
+- `test_examples.py` now exits non-zero when a check fails; it never did.
+- `test_security.py` tests the real functions instead of local copies, and several checks that could not fail now can.
+- The fuzz suite's dead branches are fixed, and `check_data.py` keeps off your real settings on Windows and macOS.
+
+
 ## [v2.14.2] — 2026-12-11
 
 Tooling only; no change to how Scaffold behaves for users, apart from one "Copy as PowerShell" fix.

@@ -32856,18 +32856,23 @@ _s236_close(_s236_win)
 
 # 236d: an invalid validation regex drops only the check; a password field
 # keeps its masked widget instead of falling back to a clear-text line edit
-_s236_rx = _s236_tool("rx236", [
-    {"name": "Secret", "flag": "--secret", "type": "password", "validation": "[unclosed"},
-])
+# validate_tool now rejects the bad pattern, so such a file never reaches the
+# form; build the form directly to keep exercising the per-widget fallback.
+_s236_rx = {"tool": "rx236", "binary": "rx236", "description": "d", "subcommands": None,
+            "arguments": [{"name": "Secret", "flag": "--secret", "type": "password",
+                           "validation": "[unclosed"}]}
+check(any("validation" in e for e in scaffold.validate_tool(_s236_rx)),
+      "236d: validate_tool rejects the invalid validation regex")
 with _patch_stderr() as _s236_err:
-    _s236_win = scaffold.MainWindow(tool_path=_s236_rx)
-_s236_w = _s236_win.form.fields[(_s236_win.form.GLOBAL, "--secret")]["widget"]
+    _s236_rxf = scaffold.ToolForm(scaffold.normalize_tool(_s236_rx))
+_s236_w = _s236_rxf.fields[(_s236_rxf.GLOBAL, "--secret")]["widget"]
 _s236_le = getattr(_s236_w, "_line_edit", _s236_w)
 check(_s236_le.echoMode() == QLineEdit.EchoMode.Password,
       "236d: password widget stays masked when its validation regex is invalid")
 check("invalid validation regex" in _s236_err.getvalue(),
       "236d: the invalid regex is reported on stderr")
-_s236_close(_s236_win)
+_s236_rxf.deleteLater()
+app.processEvents()
 with _patch_stderr():
     _s236_fb = scaffold.ToolForm.__new__(scaffold.ToolForm)
     _s236_fbw = scaffold.ToolForm._build_widget(_s236_fb, {"name": "x", "type": "password"}, ("", "x"))
@@ -33410,6 +33415,8 @@ _s237_req_tool.write_text(json.dumps({
 # 237c1: a cascade that halts early without stop-on-error doesn't exit 0
 _s237_rc, _, _s237_err = _s237_headless(_s237_cascade("halt", [{"tool": str(_s237_req_tool)}]))
 check(_s237_rc == 2, f"237c1: halted cascade exits 2 (got {_s237_rc}, stderr {_s237_err[-200:]!r})")
+check("required fields missing" in _s237_err,
+      f"237c1: the halt reason is printed to stderr ({_s237_err[-200:]!r})")
 
 # 237c1b: a step whose field fails its validation pattern halts and names the field
 _s237_val_data = {

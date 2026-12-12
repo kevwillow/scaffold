@@ -6196,6 +6196,11 @@ class CascadeHeadlessRunner:
             # at all (missing preset or required field, bad capture...).
             final_status = "stopped"
             exit_code = 2
+            # The halt reason only reaches the hidden window's status bar;
+            # a script or scheduled task needs it on stderr.
+            reason = mw.statusBar().currentMessage()
+            if reason:
+                print(f"scaffold: {reason}", file=sys.stderr)
         elif self._has_nonzero_exit:
             final_status = "completed"
             exit_code = 3
