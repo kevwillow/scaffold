@@ -3033,7 +3033,9 @@ def _format_cmd(cmd: list[str]) -> str:
         if _SAFE_TOKEN_RE.match(token):
             parts.append(token)
         else:
-            escaped = token.replace('"', '""')
+            # MSVCRT reads backslashes before a quote as escapes, so a run of
+            # them before a literal " is doubled; the " itself becomes "".
+            escaped = re.sub(r'(\\*)"', lambda m: m.group(1) * 2 + '""', token)
             # cmd.exe expands %VAR% before it looks at quotes, and ^ does not
             # escape inside them. Closing the quotes around each % makes the
             # would-be variable name contain quote characters, so it can't

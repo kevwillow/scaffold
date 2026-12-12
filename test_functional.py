@@ -32713,10 +32713,58 @@ app.processEvents()
 shutil.rmtree(_s235_dir, ignore_errors=True)
 
 
+
+# =====================================================================
+print("\n=== SECTION 236: Review fixes: form, window, quoting, masking ===")
+# =====================================================================
+_s236_dir = Path(tempfile.mkdtemp(prefix="scaffold_test236_"))
+
+
+def _s236_tool(name, arguments, subcommands=None, binary=None):
+    """Write a minimal schema and return its path."""
+    path = _s236_dir / f"{name}.json"
+    path.write_text(json.dumps({
+        "tool": name, "binary": binary or name, "description": "d",
+        "arguments": arguments, "subcommands": subcommands,
+    }), encoding="utf-8")
+    return str(path)
+
+
+def _s236_close(w):
+    if w.process and w.process.state() != QProcess.ProcessState.NotRunning:
+        w.process.kill()
+        w.process.waitForFinished(3000)
+    w.close()
+    w.deleteLater()
+    app.processEvents()
+
+
+# 236a: Copy as CMD doubles the backslashes before a literal quote, so a
+# token like a\"b survives MSVCRT argv parsing (it used to swallow the next
+# argument into the quoted one).
+check(scaffold._format_cmd(["p", 'a\\"b', "next"]) == 'p "a\\\\""b" next',
+      f"236a: CMD doubles backslashes before a quote "
+      f"({scaffold._format_cmd(['p', 'a' + chr(92) + chr(34) + 'b', 'next'])!r})")
+if sys.platform == "win32":
+    import subprocess
+    _s236_echo = _s236_dir / "echo_argv.py"
+    _s236_echo.write_text("import sys, json\nsys.stdout.write(json.dumps(sys.argv[1:]))\n",
+                          encoding="utf-8")
+    _s236_bad = []
+    for _s236_args in (['a\\"b', "next"], ['\\"', "x"], ['foo\\"', "bar"],
+                       ['a\\\\"b c', "z"], ['\\"%', "q"], ['"%"\\', "e"]):
+        _s236_line = scaffold._format_cmd([sys.executable, str(_s236_echo), *_s236_args])
+        _s236_r = subprocess.run(f'cmd /d /s /c "{_s236_line}"', capture_output=True, text=True)
+        if _s236_r.stdout != json.dumps(_s236_args):
+            _s236_bad.append((_s236_args, _s236_r.stdout))
+    check(not _s236_bad, f"236a: Copy as CMD round-trips backslash-quote through cmd.exe ({_s236_bad!r})")
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
+shutil.rmtree(_s236_dir, ignore_errors=True)
 
 window.close()
 window.deleteLater()
