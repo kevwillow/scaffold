@@ -58,6 +58,7 @@ import time
 import uuid
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 VALID_TYPES = {"boolean", "string", "text", "integer", "float", "enum", "multi_enum", "file", "directory", "password"}
 VALID_SEPARATORS = {"space", "equals", "none"}
@@ -2200,8 +2201,9 @@ class ToolForm(QWidget):
         if not integer_type:
             w.setDecimals(_spinbox_decimals(arg))
         default = arg["default"]
-        lo = cast(arg["min"]) if arg.get("min") is not None else None
-        hi = cast(arg["max"]) if arg.get("max") is not None else None
+        # Any: int for QSpinBox, float for QDoubleSpinBox (cast decides)
+        lo: Any = cast(arg["min"]) if arg.get("min") is not None else None
+        hi: Any = cast(arg["max"]) if arg.get("max") is not None else None
         if default is not None:
             value = cast(default)
             if lo is None:
@@ -2328,7 +2330,7 @@ class ToolForm(QWidget):
 
     def _apply_dependencies(self) -> None:
         """Wire up enable/disable signals for all fields that have a depends_on parent."""
-        self._dependents = {}
+        self._dependents: dict[tuple, list[tuple]] = {}
         for key, field in self.fields.items():
             dep_flag = field["arg"]["depends_on"]
             if not dep_flag:
@@ -2705,10 +2707,10 @@ class ToolForm(QWidget):
                 try:
                     numeric = int(value)
                 except (ValueError, TypeError):
-                    numeric = None
                     print(f"[preset] invalid value for {arg['flag']}: "
                           f"preset={value!r}, using the default", file=sys.stderr)
-            if value is not None and numeric is not None:
+                    value = None
+            if value is not None:
                 schema_min = arg.get("min")
                 schema_max = arg.get("max")
                 out_of_range = (
@@ -2741,12 +2743,13 @@ class ToolForm(QWidget):
         elif t == "float":
             if value is not None:
                 try:
-                    numeric = float(value)
+                    fnumeric = float(value)
                 except (ValueError, TypeError):
-                    numeric = None
                     print(f"[preset] invalid value for {arg['flag']}: "
                           f"preset={value!r}, using the default", file=sys.stderr)
-            if value is not None and numeric is not None:
+                    value = None
+            if value is not None:
+                numeric = fnumeric
                 if math.isnan(numeric) or math.isinf(numeric):
                     w.setValue(numeric)
                     clamped = w.value()
@@ -2762,12 +2765,12 @@ class ToolForm(QWidget):
                         (schema_min is not None and numeric < schema_min)
                         or (schema_max is not None and numeric > schema_max)
                     )
-                    target = numeric
+                    ftarget = float(numeric)
                     if schema_min is not None:
-                        target = max(target, float(schema_min))
+                        ftarget = max(ftarget, float(schema_min))
                     if schema_max is not None:
-                        target = min(target, float(schema_max))
-                    w.setValue(target)
+                        ftarget = min(ftarget, float(schema_max))
+                    w.setValue(ftarget)
                     if out_of_range:
                         clamped = w.value()
                         lo = schema_min if schema_min is not None else "*"
