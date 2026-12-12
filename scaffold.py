@@ -2904,6 +2904,18 @@ class ToolForm(QWidget):
         err_color = _c("error")
         self._search_no_match_label.setStyleSheet(f"color: {err_color}; font-style: italic; margin-left: 4px;")
 
+    def invalid_fields(self) -> list[tuple]:
+        """Return keys of active fields whose value fails their validation regex."""
+        sub = self.get_current_subcommand()
+        invalid = []
+        for key, regex in self.validators.items():
+            if key[0] not in (self.GLOBAL, sub):
+                continue
+            value = self.get_field_value(key)
+            if value is not None and not regex.search(str(value)):
+                invalid.append(key)
+        return invalid
+
     def validate_required(self) -> list[tuple]:
         """Check required fields. Returns list of field keys that are missing values."""
         missing = []
@@ -12067,6 +12079,12 @@ class MainWindow(QMainWindow):
             self.run_btn.setEnabled(process_running)
         elif not self.form.extra_flags_valid():
             self.run_btn.setEnabled(process_running)
+        elif invalid := self.form.invalid_fields():
+            names = [self.form.fields[key]["arg"]["name"] for key in invalid]
+            self.status.setText(f"Invalid: {', '.join(names)}")
+            self.status.setStyleSheet(f"color: {_c('error')}; padding: 0 8px 4px 8px;")
+            self._status_timer.stop()
+            self.run_btn.setEnabled(process_running)
         else:
             self.status.setText("")
             self.status.setStyleSheet("padding: 0 8px 4px 8px;")
@@ -12303,6 +12321,13 @@ class MainWindow(QMainWindow):
                 "Fix extra flags before running \u2014 unmatched quotes detected",
                 _c("error"),
             )
+            return
+
+        # Block execution when a field fails its schema validation pattern
+        invalid = self.form.invalid_fields()
+        if invalid:
+            names = ", ".join(self.form.fields[key]["arg"]["name"] for key in invalid)
+            self._show_status(f"Fix invalid input before running: {names}", _c("error"))
             return
 
         cmd, _ = self.form.build_command()

@@ -32866,6 +32866,26 @@ check(_s236_fbw.echoMode() == QLineEdit.EchoMode.Password,
       "236d: the fallback widget for a password field is masked")
 
 
+# 236e: input failing a validation pattern blocks the run, as the README says
+_s236_v = _s236_tool("val236", [
+    {"name": "Port", "flag": "--port", "type": "string", "validation": "^[0-9]+$"},
+], binary=sys.executable)
+_s236_win = scaffold.MainWindow(tool_path=_s236_v)
+_s236_f = _s236_win.form
+_s236_f._set_field_value((_s236_f.GLOBAL, "--port"), "abc")
+_s236_win._update_preview()
+check(not _s236_win.run_btn.isEnabled() and "Port" in _s236_win.status.text(),
+      f"236e: Run disabled and field named while input is invalid ({_s236_win.status.text()!r})")
+_s236_win._on_run_stop()
+check(_s236_win.process is None or _s236_win.process.state() == QProcess.ProcessState.NotRunning,
+      "236e: _on_run_stop refuses to run invalid input")
+_s236_f._set_field_value((_s236_f.GLOBAL, "--port"), "8080")
+_s236_win._update_preview()
+check(_s236_win.run_btn.isEnabled() and _s236_f.invalid_fields() == [],
+      "236e: valid input re-enables Run")
+_s236_close(_s236_win)
+
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
