@@ -1738,8 +1738,12 @@ import subprocess  # noqa: E402  (tests only; scaffold.py itself never uses it)
 for _s15_pat in (r"^(a|a){2,}$", r"^((a|a))+$"):
     check(scaffold._pattern_is_redos_prone(_s15_pat)[0],
           f"15a: {_s15_pat!r} is flagged as ReDoS-prone")
-check(not scaffold._pattern_is_redos_prone(r"^(a|aa){1,50}$")[0],
-      "15a: a bounded {1,50} alternation is still accepted")
+# A bounded repeat of 20+ is flagged too: (a|aa){1,50} grows ~7x per 4
+# chars (0.18 s at 32 chars) and allows 50 repetitions. A short bound is fine.
+check(scaffold._pattern_is_redos_prone(r"^(a|aa){1,50}$")[0],
+      "15a: a {1,50} alternation is flagged (exponential up to 50 repeats)")
+check(not scaffold._pattern_is_redos_prone(r"^(a|aa){1,9}$")[0],
+      "15a: a short {1,9} alternation is still accepted")
 
 
 def _s15_tool(**top):
