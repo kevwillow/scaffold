@@ -9476,6 +9476,10 @@ while len(_s80_dock._slots) < 3:
 for _s80_i in range(3):
     _s80_dock._slots[_s80_i]["tool_path"] = _s80_tool_path
 
+# A killed step can outlive waitForFinished(1000) on a slow runner; agree to
+# the "Command Still Running" prompt (section 241) so the next load goes ahead.
+_s80_win._confirm_stop_running = lambda: True
+
 # Simulate calling _chain_execute_current 3 times (as if advancing through steps).
 # Each call monkey-patches _on_finished; the bug was that each call overwrote
 # _stored_original_on_finished with the PREVIOUS wrapper instead of keeping the real one.
