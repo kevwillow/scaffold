@@ -3,6 +3,13 @@
 All notable changes to Scaffold are documented here.
 
 
+## [Unreleased]
+
+### Changed
+
+- The six test suites and `_test_settings.py` moved from the repo root into `tests/`; run them as `python tests/test_smoke.py` and so on. The README screenshots moved to `docs/assets/` with no spaces in their names. A new `MANIFEST.in` keeps the tests out of the sdist, as before. `scaffold.py` stays one file.
+
+
 ## [v2.15.0] — 2026-12-13
 
 Fixes from six blind code reviews and three later security reviews. Every finding was reproduced before it was fixed; the ones that didn't reproduce were left alone. Regression checks are in `test_functional.py` §236–§250 and `test_security.py` §15. Security-relevant fixes include the cascade flag guard, password masking, private recovery files and settings, bounded validation regexes, and asking before a preset turns on elevation or a shared cascade reads files outside Scaffold.
