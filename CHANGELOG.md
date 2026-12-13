@@ -37,6 +37,7 @@ Fixes from six blind code reviews. Every finding was reproduced before it was fi
 - Ctrl+C in a headless run only sets a flag; the stop runs on the event loop.
 - Opening Cascade History during a run no longer wipes that run's progress.
 - History size caps also apply as a running cascade adds steps.
+- Editing a command-history note applies the same size caps as recording a run, so a long note can't push the history past the settings limits. Section 244.
 - Restoring a step from Cascade History goes through the normal preset checks.
 - Import Cascade validates the file before copying it, and copes with a missing or non-string name.
 - **A cascade you import or drop onto the window asks before loading files outside the Scaffold folders.** Absolute paths are still allowed (Export writes them for schemas kept elsewhere), but in someone else's cascade one picks which schema, and so which binary, runs. The prompt lists those paths and defaults to Cancel. `SECURITY.md` now says which cascades ask and which are treated as your own. Regression test `test_functional.py` §239.
