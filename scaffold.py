@@ -9496,7 +9496,9 @@ class CascadeSidebar(QDockWidget):
                         f"Preset not loaded: {preset_name} \u2014 {first_err}"
                     )
                     return
+                was_elevated = self._main_window.form.is_elevation_checked()
                 had_pw = self._main_window.form.apply_values(preset_data, clear_passwords=True)
+                self._main_window._confirm_preset_elevation(preset_data, was_elevated)
                 # Schema-hash warning (interactive, non-blocking). Mirrors
                 # _on_load_preset UI semantics — slot click is human-initiated,
                 # so warn via status bar rather than halt like _chain_advance
@@ -12425,6 +12427,26 @@ class MainWindow(QMainWindow):
 
         self._apply_preset_from_path(picker.selected_path)
 
+    def _confirm_preset_elevation(self, preset: dict, was_elevated: bool) -> None:
+        """Ask before keeping elevation that a loaded preset turned on.
+
+        A preset can carry "_elevated": true. Applying it silently ticked the
+        elevation box, so a shared preset could make the next Run elevated
+        without the user choosing it. Ask, defaulting to No.
+        """
+        check = self.form.elevation_check
+        if (check is None or was_elevated or not check.isChecked()
+                or preset.get("_elevated") is not True):
+            return
+        answer = QMessageBox.question(
+            self, "Preset Turns On Elevation",
+            f"This preset turns on “{_elevation_label()}”. Keep it on?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            check.setChecked(False)
+
     def _apply_preset_from_path(self, path: str) -> None:
         """Validate and apply the preset file at `path` to the open tool form.
 
@@ -12506,7 +12528,9 @@ class MainWindow(QMainWindow):
             if btn != QMessageBox.StandardButton.Yes:
                 return
 
+        was_elevated = self.form.is_elevation_checked()
         had_pw = self.form.apply_values(preset, clear_passwords=True)
+        self._confirm_preset_elevation(preset, was_elevated)
         self._default_form_snapshot = self.form.serialize_values()
 
         # Check schema hash for version mismatch
