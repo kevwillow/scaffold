@@ -13,6 +13,7 @@ Fixes from six blind code reviews. Every finding was reproduced before it was fi
 - **Escape now stops a running process.** The field-search row is always visible, so Escape only ever cleared the search. Search takes Escape only while it holds text.
 - **A field that fails its validation pattern blocks the run**, in the GUI and in cascades, as the README says. It used to only turn red.
 - **Password masking can't leak.** Masking used to re-parse the finished argument list and could miss a password when another value equalled the flag, when a `separator: "none"` flag prefixed another flag, or when a subcommand and a global flag shared a name. It now masks while the command is built. The README says plainly that only the echoed command line is masked, not the program's own output.
+- **Loading a preset, restoring history or clicking a cascade step clears typed passwords.** The status said they had to be re-entered, but the old value stayed and went to the new target. A running cascade still keeps them between steps. Section 240.
 - A bad validation regex no longer turns a password field into a plain-text box.
 - **"Copy as CMD"** doubles backslashes before a quote, so `a\"b` no longer swallows the next argument.
 - Number fields: a default above 999,999 is no longer clamped (hashcat ran with `--segment-size 999999`); a float field with a `min` can't take values just below it; a `max` below -1 no longer locks the field; decimals follow the schema.
