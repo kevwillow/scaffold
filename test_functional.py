@@ -34102,6 +34102,9 @@ _s240_win.close()
 _s240_win.deleteLater()
 app.processEvents()
 shutil.rmtree(_s240_dir, ignore_errors=True)
+
+
+# =====================================================================
 # Section 243
 # =====================================================================
 print("\n=== SECTION 243: Copy as PowerShell keeps line breaks; CMD says it can't ===")
