@@ -34334,6 +34334,262 @@ shutil.rmtree(_s244_dir, ignore_errors=True)
 
 
 # =====================================================================
+# Section 245
+# =====================================================================
+print("\n=== SECTION 245: Cascade flag guard ===")
+
+import subprocess as _s245_subprocess  # noqa: F401  (kept for parity with 237)
+
+scaffold.MainWindow._suppress_welcome_dialog = True
+scaffold._create_settings().remove("cascade")
+_s245_dir = Path(tempfile.mkdtemp(prefix="s245_"))
+
+
+def _s245_arg(name, flag, **kw):
+    a = {"name": name, "flag": flag, "type": "string", "description": "",
+         "required": False, "default": None, "choices": None, "group": None,
+         "depends_on": None, "repeatable": False, "separator": "space",
+         "positional": False, "short_flag": None, "validation": None,
+         "examples": None, "display_group": None, "min": None, "max": None,
+         "deprecated": None, "dangerous": False}
+    a.update(kw)
+    return a
+
+
+_s245_tool_data = {
+    "_format": "scaffold_schema", "tool": "s245_py", "binary": sys.executable,
+    "description": "section 245 runner", "elevated": None, "subcommands": None,
+    "arguments": [_s245_arg("Code", "-c"), _s245_arg("Name", "-n"),
+                  _s245_arg("Target", "TARGET", positional=True)],
+}
+_s245_hash = scaffold.schema_hash(_s245_tool_data)
+_s245_tool = _s245_dir / "s245_py.json"
+_s245_tool.write_text(json.dumps(_s245_tool_data), encoding="utf-8")
+
+
+def _s245_preset(filename, **values):
+    data = {"_format": "scaffold_preset", "_tool": "s245_py",
+            "_subcommand": None, "_schema_hash": _s245_hash}
+    data.update(values)
+    p = _s245_dir / filename
+    p.write_text(json.dumps(data), encoding="utf-8")
+    return p
+
+
+def _s245_run_chain(slots, *, max_runs, stop_on_error=False, fake_extract=None, resume=False):
+    """Run a GUI cascade until it is idle or paused.
+
+    Returns (argv per step that reached Run, finish status, state when it
+    stopped). With resume, a paused chain is resumed once and run on.
+    """
+    scaffold._create_settings().remove("session/last_tool")
+    win = scaffold.MainWindow()
+    win.show()
+    app.processEvents()
+    dock = win.cascade_dock
+    dock._cascade_variables = []
+    dock._stop_on_error = stop_on_error
+    dock._loop_enabled = False
+    dock._slots = [dict(dock._new_slot(), **s) for s in slots]
+    while len(dock._slot_widgets) < len(dock._slots):
+        dock._add_slot_widget(len(dock._slot_widgets))
+    argvs = []
+    orig_stop = win._on_run_stop
+
+    def _intercept():
+        cmd, _ = win.form.build_command()
+        argvs.append(list(cmd))
+        if len(argvs) >= max_runs:
+            dock._cascade_finish_status = "completed"
+            dock._chain_cleanup("test: done")
+        else:
+            orig_stop()
+
+    def _wait():
+        for _ in range(400):
+            app.processEvents()
+            time.sleep(0.02)
+            if dock._chain_state in (scaffold.CHAIN_IDLE, scaffold.CHAIN_PAUSED):
+                return
+
+    win._on_run_stop = _intercept
+    saved_extract = scaffold.extract_captures
+    if fake_extract is not None:
+        scaffold.extract_captures = fake_extract
+    try:
+        dock._on_run_chain()
+        _wait()
+        state = dock._chain_state
+        if resume and state == scaffold.CHAIN_PAUSED:
+            dock._on_pause_chain()
+            _wait()
+        status = dock._cascade_finish_status
+        if dock._chain_state != scaffold.CHAIN_IDLE:
+            dock._on_stop_chain()
+    finally:
+        scaffold.extract_captures = saved_extract
+        win._on_run_stop = orig_stop
+        win.close()
+        win.deleteLater()
+        app.processEvents()
+        scaffold._create_settings().remove("cascade")
+    return argvs, status, state
+
+
+def _s245_caps(*names):
+    return [{"name": n, "source": "stdout", "pattern": rf"{n}=(\S*)", "group": 1} for n in names]
+
+
+def _s245_fake(values):
+    return lambda *a, **kw: (dict(values), [])
+
+
+_s245_pa = _s245_preset("a.json", **{"-c": "print('x')"})
+
+
+def _s245_two_steps(captures, step2_values):
+    p2 = _s245_preset(f"b{len(os.listdir(_s245_dir))}.json", **dict({"-c": "print('y')"}, **step2_values))
+    return [{"tool_path": str(_s245_tool), "preset_path": str(_s245_pa), "captures": captures},
+            {"tool_path": str(_s245_tool), "preset_path": str(p2)}]
+
+
+# 245a: Additional Flags: a capture that shlex unquotes into a flag is caught.
+# '"--evil"' and "''--evil" are one token that reaches argv as --evil.
+for _s245_val in ('"--evil"', "''--evil"):
+    _s245_argvs, _s245_status, _ = _s245_run_chain(
+        _s245_two_steps(_s245_caps("v"), {"_extra_flags": "--target {v}"}),
+        max_runs=2, stop_on_error=True, fake_extract=_s245_fake({"v": _s245_val}))
+    check(len(_s245_argvs) == 1 and _s245_status == "error_halted",
+          f"245a: extra-flags capture {_s245_val!r} that unquotes to --evil halts "
+          f"(got {_s245_argvs!r}, {_s245_status!r})")
+
+# 245a2: a backslash escape: POSIX shlex turns \--evil into --evil (halt); on
+# Windows a backslash is kept literally, so the argument stays \--evil
+_s245_argvs, _s245_status, _ = _s245_run_chain(
+    _s245_two_steps(_s245_caps("v"), {"_extra_flags": "--target {v}"}),
+    max_runs=2, stop_on_error=True, fake_extract=_s245_fake({"v": "\\--evil"}))
+if sys.platform == "win32":
+    check(len(_s245_argvs) == 2 and "\\--evil" in _s245_argvs[1] and "--evil" not in _s245_argvs[1],
+          f"245a2: on Windows \\--evil stays literal (got {_s245_argvs!r}, {_s245_status!r})")
+else:
+    check(len(_s245_argvs) == 1 and _s245_status == "error_halted",
+          f"245a2: \\--evil unescapes to --evil and halts (got {_s245_argvs!r}, {_s245_status!r})")
+
+# 245b: a field whose leading text comes from an empty capture: {prefix}{val}
+_s245_argvs, _s245_status, _ = _s245_run_chain(
+    _s245_two_steps(_s245_caps("prefix", "val"), {"-n": "{prefix}{val}"}),
+    max_runs=2, stop_on_error=True, fake_extract=_s245_fake({"prefix": "", "val": "--evil"}))
+check(len(_s245_argvs) == 1 and _s245_status == "error_halted",
+      f"245b: {{prefix}}{{val}} with an empty prefix halts (got {_s245_argvs!r}, {_s245_status!r})")
+# ...but literal text the user typed in front keeps it a value
+_s245_argvs, _s245_status, _ = _s245_run_chain(
+    _s245_two_steps(_s245_caps("val"), {"-n": "id-{val}"}),
+    max_runs=2, stop_on_error=True, fake_extract=_s245_fake({"val": "--evil"}))
+check(len(_s245_argvs) == 2 and "id---evil" in _s245_argvs[1],
+      f"245b: a typed prefix keeps the capture a plain value (got {_s245_argvs!r}, {_s245_status!r})")
+
+# 245c: a digit flag (-4) is caught where it stands as its own argument
+# (positional or Additional Flags token), but a negative number is still a
+# fine value for a named flag
+_s245_argvs, _s245_status, _ = _s245_run_chain(
+    _s245_two_steps(_s245_caps("v"), {"TARGET": "{v}"}),
+    max_runs=2, stop_on_error=True, fake_extract=_s245_fake({"v": "-4"}))
+check(len(_s245_argvs) == 1 and _s245_status == "error_halted",
+      f"245c: positional capture -4 halts (got {_s245_argvs!r}, {_s245_status!r})")
+_s245_argvs, _s245_status, _ = _s245_run_chain(
+    _s245_two_steps(_s245_caps("v"), {"_extra_flags": "{v}"}),
+    max_runs=2, stop_on_error=True, fake_extract=_s245_fake({"v": "-6"}))
+check(len(_s245_argvs) == 1 and _s245_status == "error_halted",
+      f"245c: extra-flags token -6 halts (got {_s245_argvs!r}, {_s245_status!r})")
+_s245_argvs, _s245_status, _ = _s245_run_chain(
+    _s245_two_steps(_s245_caps("v"), {"-n": "{v}"}),
+    max_runs=2, stop_on_error=True, fake_extract=_s245_fake({"v": "-5"}))
+check(len(_s245_argvs) == 2 and "-5" in _s245_argvs[1],
+      f"245c: -5 as the value of -n is allowed (got {_s245_argvs!r}, {_s245_status!r})")
+
+# 245c2: the argument-position rule on its own
+check(scaffold._looks_like_argv_flag("-0.5", as_argument=True)
+      and not scaffold._looks_like_argv_flag("-0.5")
+      and scaffold._looks_like_argv_flag("--x")
+      and not scaffold._looks_like_argv_flag("-", as_argument=True)
+      and not scaffold._looks_like_argv_flag("--", as_argument=True),
+      "245c2: digit flags count only as a standalone argument; - and -- never")
+check(scaffold._looks_like_argv_flag("/s", as_argument=True) == (sys.platform == "win32")
+      and not scaffold._looks_like_argv_flag("/usr/bin/x", as_argument=True)
+      and not scaffold._looks_like_argv_flag("/s"),
+      "245c2: a /switch counts only on Windows, and never a /path")
+
+# 245d: without stop-on-error the GUI really pauses before the step runs,
+# and Resume runs that same step
+_s245_argvs, _s245_status, _s245_state = _s245_run_chain(
+    _s245_two_steps(_s245_caps("v"), {"-n": "{v}"}),
+    max_runs=2, stop_on_error=False, fake_extract=_s245_fake({"v": "--evil"}))
+check(_s245_state == scaffold.CHAIN_PAUSED and len(_s245_argvs) == 1,
+      f"245d: a flag-like capture pauses before step 2 runs (state {_s245_state!r}, {_s245_argvs!r})")
+_s245_argvs, _s245_status, _s245_state = _s245_run_chain(
+    _s245_two_steps(_s245_caps("v"), {"-n": "{v}"}),
+    max_runs=2, stop_on_error=False, fake_extract=_s245_fake({"v": "--evil"}), resume=True)
+check(len(_s245_argvs) == 2 and "--evil" in _s245_argvs[1],
+      f"245d: Resume runs the paused step itself (got {_s245_argvs!r})")
+
+# 245e: headless has no one to resume, so the same capture halts with exit 2
+_s245_cascade = _s245_dir / "c245.json"
+_s245_p_emit = _s245_preset("emit.json", **{"-c": "print('v=--evil')"})
+_s245_p_use = _s245_preset("use.json", **{"-c": "print('y')", "-n": "{v}"})
+_s245_cascade.write_text(json.dumps({
+    "_format": "scaffold_cascade", "name": "c245", "description": "t",
+    "loop_mode": False, "stop_on_error": False, "variables": [],
+    "steps": [{"tool": str(_s245_tool), "preset": str(_s245_p_emit), "captures": _s245_caps("v")},
+              {"tool": str(_s245_tool), "preset": str(_s245_p_use)}],
+}), encoding="utf-8")
+_s245_runner = scaffold.CascadeHeadlessRunner(str(_s245_cascade), {}, 1, None)
+_s245_out, _s245_err = io.StringIO(), io.StringIO()
+with contextlib.redirect_stdout(_s245_out), contextlib.redirect_stderr(_s245_err):
+    _s245_rc = _s245_runner.run()
+check(_s245_rc == 2 and "--evil" in _s245_err.getvalue(),
+      f"245e: headless halts on a flag-like capture (rc {_s245_rc}, stderr {_s245_err.getvalue()[-300:]!r})")
+
+# 245f: cascade dialogs show file-supplied names literally. QMessageBox
+# renders rich text when a tag appears before the first line break, so an
+# error list that starts with a name from a cascade file must be defused.
+_s245_shown = []
+_s245_orig_warning = QMessageBox.warning
+_s245_orig_critical = QMessageBox.critical
+QMessageBox.warning = staticmethod(lambda p, t, text, *a, **k: _s245_shown.append(text))
+QMessageBox.critical = staticmethod(lambda p, t, text, *a, **k: _s245_shown.append(text))
+try:
+    _s245_vd = scaffold.CascadeVariableDefinitionDialog(
+        [{"name": "V", "flag": "<b>x</b>", "type_hint": "string", "apply_to": "all"}])
+    _s245_vd._on_accept()
+    _s245_cd = scaffold.CascadeCaptureDefinitionDialog(
+        [{"name": "<b>c</b>", "source": "stdout", "pattern": "(x)", "group": 1}])
+    _s245_cd._on_accept()
+    _s245_bad = _s245_dir / "<b>bad</b>.json" if sys.platform != "win32" else None
+    if _s245_bad is not None:
+        _s245_bad.write_bytes(b"\x00" * (scaffold.MAX_PRESET_SIZE + 10))
+    _s245_dock_win = scaffold.MainWindow()
+    _s245_orig_open = scaffold.QFileDialog.getOpenFileName
+    scaffold.QFileDialog.getOpenFileName = staticmethod(
+        lambda *a, **k: (str(_s245_bad) if _s245_bad else "C:/nope/<b>bad</b>.json", ""))
+    try:
+        _s245_dock_win.cascade_dock._on_import_cascade()
+    finally:
+        scaffold.QFileDialog.getOpenFileName = _s245_orig_open
+        _s245_dock_win.close()
+        _s245_dock_win.deleteLater()
+        app.processEvents()
+finally:
+    QMessageBox.warning = _s245_orig_warning
+    QMessageBox.critical = _s245_orig_critical
+from PySide6.QtGui import Qt as _s245_GQt
+check(len(_s245_shown) == 3 and not any(_s245_GQt.mightBeRichText(t) for t in _s245_shown),
+      f"245f: variable, capture and import errors don't render file text as HTML ({_s245_shown!r})")
+
+shutil.rmtree(_s245_dir, ignore_errors=True)
+scaffold._create_settings().remove("cascade")
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)

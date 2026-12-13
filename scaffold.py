@@ -6438,7 +6438,10 @@ class CascadeHeadlessRunner:
         mw._update_cascade_run = patched_update
         # Keep step runs out of the GUI's per-tool history (history/<tool>).
         mw._record_history_entry = lambda *args, **kwargs: None
-        mw.cascade_dock._save_cascade = lambda: None
+        dock = mw.cascade_dock
+        dock._save_cascade = lambda: None
+        # No one can resume a paused run: a flag-like capture halts instead.
+        dock._headless = True
         # Leave the GUI's crash-recovery files alone: autosave would overwrite
         # them with headless values, and step loads and closeEvent delete them.
         mw._autosave_timer.stop()
@@ -7748,7 +7751,8 @@ class CascadeVariableDefinitionDialog(QDialog):
                 error_lines.append(f'Duplicate flag "{flag}" on rows {row_nums}')
 
         if error_lines:
-            QMessageBox.warning(self, "Invalid Variables", "\n".join(error_lines))
+            # Names and flags can come from a cascade file; show them literally.
+            QMessageBox.warning(self, "Invalid Variables", _no_markup("\n".join(error_lines), limit=None))
             return
         self._result_variables = variables
         self.accept()
@@ -7980,7 +7984,8 @@ class CascadeCaptureDefinitionDialog(QDialog):
             entries.append(entry)
 
         if error_lines:
-            QMessageBox.warning(self, "Invalid Capture", "\n".join(error_lines))
+            # Capture names can come from a cascade file; show them literally.
+            QMessageBox.warning(self, "Invalid Capture", _no_markup("\n".join(error_lines), limit=None))
             return
         self._result_captures = entries
         self.accept()
@@ -8317,13 +8322,33 @@ _CASCADE_VAR_FLAG_RE = re.compile(
 )
 
 
-def _looks_like_argv_flag(value: str) -> bool:
-    """True if value looks like an argv flag (-x, --flag) but not bare -, --, or numbers."""
-    return bool(_ARGV_FLAG_RE.match(value))
+_ARGV_DIGIT_FLAG_RE = re.compile(r"^-\d")
+_WINDOWS_SWITCH_RE = re.compile(r"^/[A-Za-z?][A-Za-z0-9?:=._-]*$")
+
+
+def _looks_like_argv_flag(value: str, *, as_argument: bool = False) -> bool:
+    """True if value looks like an argv flag (-x, --flag) but not bare - or --.
+
+    as_argument: the value stands as its own argument (a positional field or
+    an Additional Flags token), where a program parses options. There a digit
+    flag (-4, -0) and, on Windows, a /switch count too. As the value of a
+    named flag (--offset -5) a negative number is ordinary data, and on POSIX
+    /x is a path.
+    """
+    if _ARGV_FLAG_RE.match(value):
+        return True
+    if not as_argument:
+        return False
+    if _ARGV_DIGIT_FLAG_RE.match(value):
+        return True
+    return sys.platform == "win32" and bool(_WINDOWS_SWITCH_RE.match(value))
 
 
 class CascadeSidebar(QDockWidget):
     """Collapsible right-side dock with dynamic cascade step slots."""
+
+    # Set by CascadeHeadlessRunner: no one can resume a paused run there.
+    _headless = False
 
     def __init__(self, main_window, parent=None):
         super().__init__("Cascade", parent or main_window)
@@ -8472,6 +8497,10 @@ class CascadeSidebar(QDockWidget):
         # then treat every {name} as a capture).
         self._chain_capture_names: set[str] | None = None
         self._argv_warned_captures: set[str] = set()
+        # A flag-like capture without stop-on-error pauses before the step
+        # runs; Resume then runs that step instead of advancing past it.
+        self._flag_pause_pending: str | None = None
+        self._chain_resume_executes = False
         self._unset_warned_captures: set[str] = set()
         self._chain_paused = False
         # Bumped on every run start and cleanup so step timers scheduled by
@@ -9256,7 +9285,7 @@ class CascadeSidebar(QDockWidget):
         try:
             data = _read_user_json(src)
         except RuntimeError as e:
-            QMessageBox.critical(self, "Import Failed", f"{e}")
+            QMessageBox.critical(self, "Import Failed", _no_markup(e, limit=None))
             return
         except (json.JSONDecodeError, OSError) as e:
             QMessageBox.critical(self, "Import Failed", f"Invalid JSON file:\n{e}")
@@ -9645,27 +9674,33 @@ class CascadeSidebar(QDockWidget):
         # Start first step
         self._chain_advance()
 
-    def _flag_capture_halts(self, name: str, value) -> bool:
-        """Warn when a capture used as a whole argument looks like a flag.
+    def _flag_capture_halts(self, name: str, value, *, as_argument: bool = False) -> bool:
+        """Warn when an argument that starts with a capture looks like a flag.
 
-        Leading/trailing whitespace is ignored, since field reads and the
-        extra-flags split both strip it. Under stop-on-error the chain
-        halts; returns True if it did.
+        value is what reaches argv (the field value or the split token), and
+        leading/trailing whitespace is ignored, as field reads strip it.
+        Under stop-on-error, or in a headless run (no one to resume), the
+        chain halts and this returns True. Otherwise the chain pauses before
+        the step runs (see _chain_advance) so the user can check it.
         """
         if (
             not isinstance(value, str)
-            or not _looks_like_argv_flag(value.strip())
+            or not _looks_like_argv_flag(value.strip(), as_argument=as_argument)
             or name in self._argv_warned_captures
         ):
             return False
         self._argv_warned_captures.add(name)
+        halt = self._stop_on_error or self._headless
         if hasattr(self._main_window, "output"):
             self._main_window._append_output(
                 f"[cascade] capture '{name}' resolved to argv-flag-like value "
-                f"'{value}'; review before next step runs\n",
+                f"'{value}'; "
+                + ("stopping\n" if halt else "paused before this step runs: check it, then Resume\n"),
                 COLOR_WARN,
             )
-        if self._stop_on_error:
+        if not halt:
+            self._flag_pause_pending = self._flag_pause_pending or name
+        if halt:
             self._cascade_finish_status = "error_halted"
             self._chain_cleanup(
                 f"Cascade stopped: capture '{name}' resolved to "
@@ -9674,24 +9709,51 @@ class CascadeSidebar(QDockWidget):
             return True
         return False
 
-    def _substitute_captures(self, text: str, values: dict) -> str:
+    def _leading_capture(self, text: str, values: dict, marker: str | None = None) -> str | None:
+        """Name of the capture that supplies the start of text, or None.
+
+        Captures that resolve to empty (or whitespace) are skipped, so in
+        {prefix}{val} with an empty prefix the start comes from val. Text
+        the user typed before any capture means the start is theirs.
+        With marker, text holds markers (\x01name\x02) instead of {name}.
+        """
+        names = self._chain_capture_names
+        pat = (re.compile(r"\x01([^\x02]*)\x02") if marker
+               else re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}"))
+        pos = 0
+        while True:
+            while pos < len(text) and text[pos].isspace():
+                pos += 1
+            m = pat.match(text, pos)
+            if not m:
+                return None
+            name = m.group(1)
+            declared = names is not None and name in names
+            if name not in values and not declared:
+                return None  # left as typed, not a capture
+            if names is not None and not declared:
+                return None  # a variable, typed by the user
+            if str(values.get(name, "")).strip():
+                return name
+            pos = m.end()
+
+    def _substitute_captures(self, text: str, values: dict, *,
+                             as_argument: bool = False, guard: bool = True) -> str:
         """Replace {name} tokens in text using values dict.
 
         Emits a warning line to the output panel for each unset capture name.
-        Emits argv-flag-injection warnings for whole-value flag-like captures.
-        If _stop_on_error is True and any captures are unset or flag-like,
-        halts the chain.  Returns the substituted text string.
+        With guard, checks the substituted value for argv-flag injection when
+        a capture supplies its start. If _stop_on_error is True and any
+        captures are unset or flag-like, halts the chain. Returns the
+        substituted text string.
         """
         names = self._chain_capture_names
-        # Argv-flag injection guard: a field whose whole value is "{name}"
-        # becomes one argument, so a flag-like capture there is suspicious.
-        for name, value in values.items():
-            if names is not None and name not in names:
-                continue
-            if text.strip() == f"{{{name}}}" and self._flag_capture_halts(name, value):
-                return text  # halt — return original, cleanup already ran
-
         result, unset_names = substitute_captures(text, values, names)
+        # Argv-flag injection guard: check what the field will hold, not the
+        # template, so {prefix}{val} with an empty prefix is caught too.
+        lead = self._leading_capture(text, values) if guard else None
+        if lead is not None and self._flag_capture_halts(lead, result, as_argument=as_argument):
+            return text  # halt — return original, cleanup already ran
         for name in unset_names:
             if name in self._unset_warned_captures:
                 continue
@@ -9725,10 +9787,12 @@ class CascadeSidebar(QDockWidget):
         pending: list[tuple[tuple, object]] = []
         for key in list(form.fields.keys()):
             current = form._raw_field_value(key)
+            positional = bool(form.fields[key]["arg"].get("positional"))
             if isinstance(current, str):
                 if "{" not in current:
                     continue
-                new_value = self._substitute_captures(current, self._chain_variable_values)
+                new_value = self._substitute_captures(
+                    current, self._chain_variable_values, as_argument=positional)
                 if self._chain_state == CHAIN_IDLE:
                     return  # guard or unset halt fired — discard all pending writes
                 if new_value != current:
@@ -9803,24 +9867,12 @@ class CascadeSidebar(QDockWidget):
                 )
                 return
 
-        # A capture that is a whole argument on its own ("--target {v}")
-        # gets the same flag-injection guard as a whole field value.
-        try:
-            whole_tokens = _split_extra_flags(original)
-        except ValueError:
-            whole_tokens = []
-        for tok in whole_tokens:
-            whole = pattern.fullmatch(tok)
-            if not whole or (names is not None and whole.group(1) not in names):
-                continue
-            if self._flag_capture_halts(whole.group(1), self._chain_variable_values.get(whole.group(1))):
-                return
-
         # All {captures} in the buffer resolve to single tokens
         # (or are unset). Delegate to _substitute_captures for the
-        # actual rewrite — it handles the unset-capture warnings.
+        # actual rewrite — it handles the unset-capture warnings. The
+        # flag guard runs below, on the split tokens that reach argv.
         new_text = self._substitute_captures(
-            original, self._chain_variable_values
+            original, self._chain_variable_values, guard=False
         )
         if self._chain_state == CHAIN_IDLE:
             return  # halt fired inside _substitute_captures
@@ -9850,6 +9902,26 @@ class CascadeSidebar(QDockWidget):
                     f"{'unparseable text' if actual is None else actual})"
                 )
                 return
+            # Flag guard on the arguments the program will see: split the
+            # real text and a copy with a marker per capture; the token
+            # counts match (checked above), so a token whose start comes
+            # from a capture is checked after shlex has unquoted it
+            # ('"--evil"' and \--evil both arrive as --evil).
+            marked_text, _ = substitute_captures(
+                original,
+                {name: f"\x01{name}\x02" for name in self._chain_variable_values},
+                names,
+            )
+            try:
+                marked = _split_extra_flags(marked_text)
+                real = _split_extra_flags(new_text)
+            except ValueError:
+                marked = real = []
+            if len(marked) == len(real):
+                for mark_tok, real_tok in zip(marked, real):
+                    lead = self._leading_capture(mark_tok, self._chain_variable_values, marker="x")
+                    if lead is not None and self._flag_capture_halts(lead, real_tok, as_argument=True):
+                        return
         if new_text != original:
             form.extra_flags_edit.setPlainText(new_text)
 
@@ -9921,6 +9993,7 @@ class CascadeSidebar(QDockWidget):
         slot_index = self._chain_queue[self._chain_current]
         self._argv_warned_captures.clear()
         self._unset_warned_captures.clear()
+        self._flag_pause_pending = None
         slot = self._slots[slot_index]
         tool_path = slot["tool_path"]
         preset_path = slot.get("preset_path")
@@ -10191,6 +10264,21 @@ class CascadeSidebar(QDockWidget):
             if self._chain_state == CHAIN_IDLE:
                 return  # multi-token halt fired
 
+        # A flag-like capture without stop-on-error: pause before this step
+        # runs so the user can check it; Resume runs this same step.
+        if self._flag_pause_pending is not None:
+            name = self._flag_pause_pending
+            self._flag_pause_pending = None
+            self._chain_state = CHAIN_PAUSED
+            self._chain_resume_executes = True
+            self.pause_chain_btn.setEnabled(True)
+            self.pause_chain_btn.setText("Resume")
+            self._main_window.statusBar().showMessage(
+                f"Cascade paused before step {self._chain_current + 1}: capture "
+                f"'{name}' looks like a flag. Check the command, then click Resume."
+            )
+            return
+
         # Small delay to let the form render before executing
         self._chain_schedule(150, self._chain_execute_current)
 
@@ -10410,7 +10498,12 @@ class CascadeSidebar(QDockWidget):
             self._chain_state = CHAIN_LOADING
             self.pause_chain_btn.setText("Pause")
             self._main_window.statusBar().showMessage("Cascade resumed")
-            self._chain_schedule(100, self._chain_advance)
+            if self._chain_resume_executes:
+                # Paused by the flag guard with this step already loaded.
+                self._chain_resume_executes = False
+                self._chain_schedule(100, self._chain_execute_current)
+            else:
+                self._chain_schedule(100, self._chain_advance)
 
     def _build_chain_step_record(
         self,
@@ -10480,6 +10573,8 @@ class CascadeSidebar(QDockWidget):
         self._cascade_run_id = None
         self._cascade_steps = []
         self._cascade_step_start = None
+        self._flag_pause_pending = None
+        self._chain_resume_executes = False
         # _cascade_finish_status is intentionally NOT reset here. It persists
         # until the next _on_run_chain() so callers (and Section 179 tests)
         # can read the final status of the last run. The field is reset to
