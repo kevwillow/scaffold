@@ -108,7 +108,8 @@ _REDOS_NESTED_QUANT_RE = re.compile(r"\((?:[^()]|\([^()]*\))*[+*?}]\)+(?:[+*]|\{
 # An alternation repeated open-endedly, or 20+ times, also through extra
 # parentheses: (a|a)+, ((a|a))+, (a|a){2,}, (a|a){1,30}, (a|a){20}. Each
 # doubles its run time per repetition when the branches overlap; below 20
-# repetitions that stays under a few milliseconds.
+# repetitions that stays under a few milliseconds. A match is only flagged
+# if its branches can start the same way (_alternation_overlaps).
 _REDOS_ALT_QUANT_RE = re.compile(
     r"\([^|)]+\|[^)]+\)+(?:[+*]|\{\d*,(?:[2-9]\d|\d{3,})?\}|\{(?:[2-9]\d|\d{3,})\})")
 _SHELL_METACHAR = frozenset("|;&$`(){}<>!~\x00#\\'\"")
@@ -8073,9 +8074,48 @@ def _pattern_is_redos_prone(pattern: str) -> tuple[bool, str]:
         return (False, "")
     if _REDOS_NESTED_QUANT_RE.search(pattern):
         return (True, "nested quantifier (catastrophic backtracking risk)")
-    if _REDOS_ALT_QUANT_RE.search(pattern):
-        return (True, "alternation under quantifier (catastrophic backtracking risk)")
+    for m in _REDOS_ALT_QUANT_RE.finditer(pattern):
+        if _alternation_overlaps(m.group(0)):
+            return (True, "alternation under quantifier (catastrophic backtracking risk)")
     return (False, "")
+
+
+_REGEX_SPECIAL_START = frozenset(".^$*+?{}[]\\|()")
+_PROBE_STRINGS = tuple(
+    [chr(c) for c in range(32, 127)]
+    + [chr(a) + chr(b) for a in range(32, 127) for b in range(32, 127)]
+)
+
+
+def _alternation_overlaps(group: str) -> bool:
+    """True if two branches of a repeated alternation can start the same way.
+
+    Only then can the repeated group split one input several ways, which is
+    what makes it exponential: (a|a), (a|aa), ([a-z]|a). Branches with
+    disjoint first characters, like the hostname label ([a-z]|-){1,63},
+    match one way and stay linear. Each branch is probed with every
+    printable string of one or two characters; a branch that won't compile
+    on its own counts as overlapping. A shape this misses is still bounded
+    at run time (MAX_REGEX_SECONDS).
+    """
+    inner = group.split(")", 1)[0].lstrip("(")
+    if inner.startswith("?:"):
+        inner = inner[2:]
+    firsts = []
+    for branch in inner.split("|"):
+        try:
+            rx = re.compile(branch)
+        except re.error:
+            return True
+        if branch and branch[0] not in _REGEX_SPECIAL_START and branch[1:2] not in ("?", "*", "{"):
+            starts = {branch[0]}  # a plain literal starts the branch and can't be skipped
+        else:
+            starts = {s[0] for s in _PROBE_STRINGS if rx.fullmatch(s)}
+        if not starts:
+            return True  # needs 3+ characters; can't rule out overlap cheaply
+        firsts.append(starts)
+    return any(firsts[i] & firsts[j]
+               for i in range(len(firsts)) for j in range(i + 1, len(firsts)))
 
 
 def _regex_worker_entry(pattern: str, stream: str, group: int) -> tuple[bool, str, str]:
