@@ -354,15 +354,19 @@ def formatters_never_raise(args):
     for fmt in (scaffold._format_bash, scaffold._format_powershell,
                 scaffold._format_cmd, scaffold._format_display):
         assert isinstance(fmt(["bin", *args]), str)
-    # PowerShell and CMD quoting cannot span lines, so those two (and the
-    # plain display form) must flatten a value's newlines; a raw newline left
-    # in would start a new command when pasted. bash single-quotes preserve a
-    # literal newline as one safe argument, so bash is intentionally exempt.
-    # _format_display is the on-screen preview / "generic" copy, not tied to a
-    # shell, so it is not required to flatten newlines.
-    for fmt in (scaffold._format_powershell, scaffold._format_cmd):
-        out = fmt(["bin", *args])
-        assert "\n" not in out and "\r" not in out, f"{fmt.__name__} kept a newline: {out!r}"
+    # A raw line break outside quotes would start a new command when pasted.
+    # CMD quoting can't span lines, so _format_cmd must flatten them. bash and
+    # PowerShell single-quotes keep a line break as part of one argument, so
+    # there a token with a line break must come out single-quoted (the
+    # round-trips check it reaches the program intact). _format_display is
+    # the on-screen preview, not tied to a shell, so it is exempt.
+    out = scaffold._format_cmd(["bin", *args])
+    assert "\n" not in out and "\r" not in out, f"_format_cmd kept a newline: {out!r}"
+    for a in args:
+        if "\n" in a or "\r" in a:
+            tok = scaffold._format_powershell(["bin", a])[len("bin "):]
+            assert tok.startswith("'") and tok.endswith("'"), \
+                f"_format_powershell left a line break unquoted: {tok!r}"
 
 
 # --- 3: migration / cascade path safety ------------------------------------
