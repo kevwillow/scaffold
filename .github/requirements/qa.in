@@ -5,4 +5,4 @@
 hypothesis==6.170.28
 coverage==7.18.0
 mypy==2.4.1
-ast-serialize==0.13.1  # mypy dependency; 0.13.x was under 7 days old when pinned
+ast-serialize==0.13.1  # mypy dependency
