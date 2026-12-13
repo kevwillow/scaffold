@@ -3,9 +3,9 @@
 All notable changes to Scaffold are documented here.
 
 
-## [Unreleased]
+## [v2.15.0] — 2026-12-13
 
-Fixes from six blind code reviews. Every finding was reproduced before it was fixed; the ones that didn't reproduce were left alone. Regression checks are in `test_functional.py` §236 (form, window, quoting, masking), §237 (cascades) and §238 (schema validation), plus `test_security.py` §15.
+Fixes from six blind code reviews and three later security reviews. Every finding was reproduced before it was fixed; the ones that didn't reproduce were left alone. Regression checks are in `test_functional.py` §236–§250 and `test_security.py` §15. Security-relevant fixes include the cascade flag guard, password masking, private recovery files and settings, bounded validation regexes, and asking before a preset turns on elevation or a shared cascade reads files outside Scaffold.
 
 ### Fixed
 
