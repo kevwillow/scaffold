@@ -11317,12 +11317,11 @@ _s97e = scaffold._format_powershell(["tool", "a{Write-Host pwned}"])
 check("'" in _s97e,
       f"97e: PS quotes braces: {_s97e!r}")
 
-# 97f: newline replaced with space and quoted
+# 97f: a newline stays inside the single-quoted argument, so it can't start
+# a second command (PowerShell single-quoted strings span lines)
 _s97f = scaffold._format_powershell(["tool", "hello\nwhoami"])
-check("\n" not in _s97f,
-      f"97f: PS output has no literal newline: {_s97f!r}")
-check("hello whoami" in _s97f.replace("''", ""),
-      f"97f: PS newline replaced with space: {_s97f!r}")
+check(_s97f == "tool 'hello\nwhoami'",
+      f"97f: PS keeps the newline inside the quotes: {_s97f!r}")
 
 # 97g: redirection
 _s97g = scaffold._format_powershell(["tool", ">C:\\pwned.txt"])
@@ -11346,10 +11345,10 @@ check("192.168.1.1" in _s97j and "'" not in _s97j.split("192.168.1.1")[0][-1:],
 check(_s97j == "tool 192.168.1.1",
       f"97j: PS safe token exact: {_s97j!r}")
 
-# 97k: CRLF replaced
+# 97k: CRLF stays inside the quotes too
 _s97k = scaffold._format_powershell(["tool", "hello\r\nwhoami"])
-check("\n" not in _s97k and "\r" not in _s97k,
-      f"97k: PS CRLF replaced: {_s97k!r}")
+check(_s97k == "tool 'hello\r\nwhoami'",
+      f"97k: PS keeps CRLF inside the quotes: {_s97k!r}")
 
 # 97l: parentheses quoted
 _s97l = scaffold._format_powershell(["tool", "foo(bar)"])
@@ -34103,6 +34102,59 @@ _s240_win.close()
 _s240_win.deleteLater()
 app.processEvents()
 shutil.rmtree(_s240_dir, ignore_errors=True)
+# Section 243
+# =====================================================================
+print("\n=== SECTION 243: Copy as PowerShell keeps line breaks; CMD says it can't ===")
+
+_s243_dir = Path(tempfile.mkdtemp(prefix="scaffold_test243_"))
+_s243_tool = _s243_dir / "s243.json"
+_s243_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s243", "binary": "s243bin",
+    "description": "d", "elevated": None, "subcommands": None,
+    "arguments": [{"name": "Body", "flag": "--body", "type": "text"}],
+}), encoding="utf-8")
+_s243_win = scaffold.MainWindow(tool_path=str(_s243_tool))
+_s243_win.form._set_field_value((_s243_win.form.GLOBAL, "--body"), "line1\nline2")
+
+# 243a: PowerShell keeps the line break inside the quoted argument
+_s243_win._copy_as_powershell()
+_s243_clip = QApplication.clipboard().text()
+check(_s243_clip == "s243bin --body 'line1\nline2'"
+      and "line breaks" not in _s243_win.status.text(),
+      f"243a: PowerShell copy keeps the line break ({_s243_clip!r}, {_s243_win.status.text()!r})")
+
+# 243b: CMD can't, so the copy flattens it and the status says so
+_s243_win._copy_as_cmd()
+_s243_clip = QApplication.clipboard().text()
+check("\n" not in _s243_clip and "line breaks" in _s243_win.status.text(),
+      f"243b: CMD copy flattens and warns ({_s243_clip!r}, {_s243_win.status.text()!r})")
+
+# 243c: no note when there's nothing to flatten
+_s243_win.form._set_field_value((_s243_win.form.GLOBAL, "--body"), "one line")
+_s243_win._copy_as_cmd()
+check("line breaks" not in _s243_win.status.text(),
+      f"243c: no CMD note without line breaks ({_s243_win.status.text()!r})")
+
+# 243d: a real PowerShell receives the line break unchanged
+import subprocess as _s243_subprocess
+_s243_ps = shutil.which("pwsh") or shutil.which("powershell")
+if _s243_ps:
+    _s243_script = _s243_dir / "t.ps1"
+    # Bytes as formatted: text mode on Windows would turn "\n" into "\r\n"
+    _s243_script.write_bytes((scaffold._format_powershell([
+        sys.executable, "-c", "import sys, json; print(json.dumps(sys.argv[1:]))",
+        "a\nb", "c\r\nd"]) + "\n").encode("utf-8"))
+    _s243_r = _s243_subprocess.run([_s243_ps, "-NoProfile", "-NonInteractive", "-File", str(_s243_script)],
+                             capture_output=True, text=True, timeout=60)
+    check(_s243_r.stdout.strip() == json.dumps(["a\nb", "c\r\nd"]),
+          f"243d: PowerShell passes the line breaks through ({_s243_r.stdout!r} {_s243_r.stderr[:200]!r})")
+else:
+    check(True, "243d: skipped (no PowerShell)")
+
+_s243_win.close()
+_s243_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s243_dir, ignore_errors=True)
 
 
 # =====================================================================

@@ -101,13 +101,10 @@ def _rt_clean(t: str) -> str:
 
 
 rt_tokens = st.lists(token.map(_rt_clean), min_size=1, max_size=6)
-# PowerShell and cmd quoting can't span lines, so those formatters replace
-# \r and \n with spaces by design; a round-trip through them can't preserve
-# a newline (the single-line property already pins that behavior). bash
-# single-quotes keep newlines, so bash uses rt_tokens unchanged.
-rt_tokens_1line = st.lists(
-    token.map(lambda t: _rt_clean(t).replace('\r', '').replace('\n', '')),
-    min_size=1, max_size=6)
+# cmd can't put a line break inside an argument, so _format_cmd replaces
+# \r and \n with spaces (and the GUI says so when copying); its round-trip
+# strips them. bash and PowerShell single-quotes keep line breaks, so both
+# use rt_tokens unchanged.
 # The cmd round-trip runs the formatted command from a .bat file, where '%'
 # is batch percent-expansion and a lone '%' is eaten (round-trips as empty).
 # "Copy as CMD" targets an *interactive* cmd.exe paste, where '%' outside a
@@ -304,11 +301,11 @@ def powershell_roundtrip():
     # rest of the line (the real hazard); the dropped-arg quirk is out of
     # scope, so exclude a literal '--%' from this round-trip.
     @FEW
-    @given(rt_tokens_1line.filter(lambda a: "--%" not in a))
+    @given(rt_tokens.filter(lambda a: "--%" not in a))
     def prop(args):
         cmd = [sys.executable, "-c", _PYARGS, *args]
         text = scaffold._format_powershell(cmd)
-        with tempfile.NamedTemporaryFile("w", suffix=".ps1", delete=False, encoding="utf-8") as f:
+        with tempfile.NamedTemporaryFile("w", suffix=".ps1", delete=False, encoding="utf-8", newline="") as f:
             f.write(text + "\n")
             path = f.name
         r = None  # set before try: a TimeoutExpired leaves it unassigned
