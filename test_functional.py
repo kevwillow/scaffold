@@ -30992,8 +30992,12 @@ try:
         _s215_tmp_modes = []
         _s215_real_replace = os.replace
 
+        _s215_rdir = scaffold._recovery_dir()
+
         def _s215_spy_replace(src, dst, *a, **kw):
-            if "scaffold_recovery_" in str(src) and str(src).endswith(".tmp"):
+            # Recovery files live in the private recovery folder (section 247)
+            if str(src).endswith(".tmp") and _s215_rdir is not None \
+                    and Path(src).parent.resolve() == _s215_rdir.resolve():
                 _s215_tmp_modes.append(os.stat(src).st_mode & 0o777)
             return _s215_real_replace(src, dst, *a, **kw)
 
@@ -34878,9 +34882,12 @@ else:
 # --- 247e: the settings file is private on POSIX (history and cascade
 # captures live there)
 _s247_ini = _s247_dir / "settings" / "scaffold.ini"
-_s247_ini.parent.mkdir()
-if _s247_posix:
-    os.chmod(_s247_ini.parent, 0o755)
+# Created under umask 022 (0755), like a typical config folder
+_s247_old_umask = os.umask(0o022)
+try:
+    _s247_ini.parent.mkdir()
+finally:
+    os.umask(_s247_old_umask)
 _s247_env = os.environ.get("SCAFFOLD_SETTINGS_FILE")
 os.environ["SCAFFOLD_SETTINGS_FILE"] = str(_s247_ini)
 try:
@@ -34894,8 +34901,11 @@ if _s247_posix:
           f"247e: settings file is 0600 ({oct(os.stat(_s247_ini).st_mode)})")
     # The default (native) location is Scaffold's own folder, which is made 0700
     _s247_app = _s247_dir / "config" / "Scaffold"
-    _s247_app.mkdir(parents=True)
-    os.chmod(_s247_app, 0o755)
+    _s247_old_umask = os.umask(0o022)  # 0755, as Qt would leave it
+    try:
+        _s247_app.mkdir(parents=True)
+    finally:
+        os.umask(_s247_old_umask)
     _s247_priv = getattr(scaffold, "_make_settings_private", None)
     if _s247_priv is not None:
         _s247_priv(str(_s247_app / "Scaffold.conf"), own_dir=True)
