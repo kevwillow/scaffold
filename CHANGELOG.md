@@ -67,6 +67,7 @@ Fixes from six blind code reviews. Every finding was reproduced before it was fi
 
 ### Tests
 - `test_examples.py` now exits non-zero when a check fails; it never did.
+- A test run can no longer delete a real session's recovery files: each run gets its own temp folder, and with `SCAFFOLD_SETTINGS_FILE` set, recovery files live next to that file. Section 249.
 - `test_security.py` tests the real functions instead of local copies, and several checks that could not fail now can.
 - The fuzz suite's dead branches are fixed, and `check_data.py` keeps off your real settings on Windows and macOS.
 
