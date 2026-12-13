@@ -100,14 +100,18 @@ def _capture_tail(kept: str, text: str) -> str:
 
 
 MAX_REGEX_SECONDS = 2.0  # per-regex wall-clock budget
-# A group that ends in a quantifier (+ * ? or {..}) and is itself repeated
-# open-endedly (+ * or {n,}), e.g. (a+)+, (\w+\s?)*, ((a+))+, (a+){2,}.
-# A group ending in a literal, like (\w+\.)+, can't overlap and is allowed.
-_REDOS_NESTED_QUANT_RE = re.compile(r"\([^)]*[+*?}]\)+(?:[+*]|\{\d*,)")
-# An alternation repeated open-endedly, also through extra parentheses or a
-# {n,} bound: (a|a)+, ((a|a))+, (a|a){2,}. Each doubles its run time per
-# input character when the branches overlap.
-_REDOS_ALT_QUANT_RE = re.compile(r"\([^|)]+\|[^)]+\)+(?:[+*]|\{\d*,\})")
+# A group that ends in a quantifier (+ * ? or {..}), also through one inner
+# group, and is itself repeated open-endedly (+ * or {n,}), e.g. (a+)+,
+# (\w+\s?)*, ((a+))+, (a+){2,}, ((a)+)+. A group ending in a literal, like
+# (\w+\.)+, can't overlap and is allowed.
+_REDOS_NESTED_QUANT_RE = re.compile(r"\((?:[^()]|\([^()]*\))*[+*?}]\)+(?:[+*]|\{\d*,)")
+# An alternation repeated open-endedly, or 20+ times, also through extra
+# parentheses: (a|a)+, ((a|a))+, (a|a){2,}, (a|a){1,30}, (a|a){20}. Each
+# doubles its run time per repetition when the branches overlap; below 20
+# repetitions that stays under a few milliseconds. A match is only flagged
+# if its branches can start the same way (_alternation_overlaps).
+_REDOS_ALT_QUANT_RE = re.compile(
+    r"\([^|)]+\|[^)]+\)+(?:[+*]|\{\d*,(?:[2-9]\d|\d{3,})?\}|\{(?:[2-9]\d|\d{3,})\})")
 _SHELL_METACHAR = frozenset("|;&$`(){}<>!~\x00#\\'\"")
 _WINDOWS_RESERVED_NAMES = frozenset(
     {"CON", "PRN", "AUX", "NUL"}
@@ -536,7 +540,10 @@ def validate_tool(data: dict) -> list[str]:
             # C:\\Windows\\System32\\ping.exe) use it as a separator. The subcommand-
             # name check below does NOT carve it out — subcommand names are tokens,
             # not paths.
-            bad_chars = sorted(set(binary) & (_SHELL_METACHAR - {"\x00", "\\"}))
+            # '%' and '^' are added for the binary only: cmd.exe expands %VAR%
+            # and eats ^ in a batch file's path, so another file would run
+            # than the one the schema names.
+            bad_chars = sorted(set(binary) & ((_SHELL_METACHAR | {"%", "^"}) - {"\x00", "\\"}))
             if bad_chars:
                 errors.append(
                     f"\"binary\" contains shell metacharacters: {' '.join(bad_chars)}"
@@ -1798,6 +1805,9 @@ class ToolForm(QWidget):
         self.groups = {}
         # (scope, flag) -> compiled regex
         self.validators = {}
+        # (pattern, text) -> passed; patterns that timed out (see _validation_ok)
+        self._validation_cache: dict[tuple[str, str], bool] = {}
+        self._slow_validators: set[str] = set()
         # scope -> {display_group_name: QGroupBox}
         self.display_groups = {}
 
@@ -2473,9 +2483,42 @@ class ToolForm(QWidget):
     # Validation
     # ------------------------------------------------------------------
 
+    def _validation_ok(self, regex, text: str) -> bool:
+        """Return True if text passes the schema's validation regex.
+
+        Schema patterns are untrusted, and the ReDoS check is a heuristic:
+        a slow pattern it misses (polynomial ones like a*a*a*...$ have no
+        group to spot) would freeze the window on every keystroke. So the
+        match runs in the bounded regex worker (MAX_REGEX_SECONDS). A
+        pattern that times out is dropped for this form, as an invalid one
+        is (_compile_validation). Results are cached per (pattern, text), so
+        the border check and invalid_fields() share one worker call.
+        """
+        pattern = regex.pattern
+        if pattern in self._slow_validators:
+            return True
+        key = (pattern, text)
+        if key in self._validation_cache:
+            return self._validation_cache[key]
+        ok, _, err_type = _bounded_regex_search(pattern, text, 0)
+        if err_type == "timeout":
+            self._slow_validators.add(pattern)
+            print(f"Warning: dropping validation regex {pattern!r}: it took longer "
+                  f"than {MAX_REGEX_SECONDS:.0f}s", file=sys.stderr)
+            return True
+        if err_type in ("pool_error", "worker_error"):
+            # No worker to bound it: match inline, as before.
+            result = regex.search(text) is not None
+        else:
+            result = ok and err_type != "no_match"
+        if len(self._validation_cache) > 256:
+            self._validation_cache.clear()
+        self._validation_cache[key] = result
+        return result
+
     def _validate_input(self, widget: QLineEdit, regex, text: str) -> None:
         """Apply a red border to widget if text is non-empty and fails regex."""
-        if text and not regex.search(text):
+        if text and not self._validation_ok(regex, text):
             widget.setStyleSheet(_invalid_style())
         else:
             widget.setStyleSheet("")
@@ -3167,7 +3210,7 @@ class ToolForm(QWidget):
             if key[0] not in (self.GLOBAL, sub):
                 continue
             value = self.get_field_value(key)
-            if value is not None and not regex.search(str(value)):
+            if value is not None and not self._validation_ok(regex, str(value)):
                 invalid.append(key)
         return invalid
 
@@ -4293,7 +4336,9 @@ def _batch_file_arg_error(cmd: list[str], windows: bool = sys.platform == "win32
         return None
     program = cmd[0]
     path = program if os.path.isabs(program) else shutil.which(program, path=_extended_path())
-    if not path or Path(path).suffix.lower() not in (".bat", ".cmd"):
+    # Windows drops trailing dots and spaces from a file name, so cmd.exe
+    # runs "tool.bat." and "tool.bat " as tool.bat.
+    if not path or Path(path.rstrip(". ")).suffix.lower() not in (".bat", ".cmd"):
         return None
     for arg in cmd[1:]:
         bad = sorted(set(arg) & _BATCH_UNSAFE_CHARS)
@@ -8029,9 +8074,48 @@ def _pattern_is_redos_prone(pattern: str) -> tuple[bool, str]:
         return (False, "")
     if _REDOS_NESTED_QUANT_RE.search(pattern):
         return (True, "nested quantifier (catastrophic backtracking risk)")
-    if _REDOS_ALT_QUANT_RE.search(pattern):
-        return (True, "alternation under quantifier (catastrophic backtracking risk)")
+    for m in _REDOS_ALT_QUANT_RE.finditer(pattern):
+        if _alternation_overlaps(m.group(0)):
+            return (True, "alternation under quantifier (catastrophic backtracking risk)")
     return (False, "")
+
+
+_REGEX_SPECIAL_START = frozenset(".^$*+?{}[]\\|()")
+_PROBE_STRINGS = tuple(
+    [chr(c) for c in range(32, 127)]
+    + [chr(a) + chr(b) for a in range(32, 127) for b in range(32, 127)]
+)
+
+
+def _alternation_overlaps(group: str) -> bool:
+    """True if two branches of a repeated alternation can start the same way.
+
+    Only then can the repeated group split one input several ways, which is
+    what makes it exponential: (a|a), (a|aa), ([a-z]|a). Branches with
+    disjoint first characters, like the hostname label ([a-z]|-){1,63},
+    match one way and stay linear. Each branch is probed with every
+    printable string of one or two characters; a branch that won't compile
+    on its own counts as overlapping. A shape this misses is still bounded
+    at run time (MAX_REGEX_SECONDS).
+    """
+    inner = group.split(")", 1)[0].lstrip("(")
+    if inner.startswith("?:"):
+        inner = inner[2:]
+    firsts = []
+    for branch in inner.split("|"):
+        try:
+            rx = re.compile(branch)
+        except re.error:
+            return True
+        if branch and branch[0] not in _REGEX_SPECIAL_START and branch[1:2] not in ("?", "*", "{"):
+            starts = {branch[0]}  # a plain literal starts the branch and can't be skipped
+        else:
+            starts = {s[0] for s in _PROBE_STRINGS if rx.fullmatch(s)}
+        if not starts:
+            return True  # needs 3+ characters; can't rule out overlap cheaply
+        firsts.append(starts)
+    return any(firsts[i] & firsts[j]
+               for i in range(len(firsts)) for j in range(i + 1, len(firsts)))
 
 
 def _regex_worker_entry(pattern: str, stream: str, group: int) -> tuple[bool, str, str]:
