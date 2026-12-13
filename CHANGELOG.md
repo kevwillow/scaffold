@@ -15,6 +15,7 @@ Fixes from six blind code reviews. Every finding was reproduced before it was fi
 - **A field that fails its validation pattern blocks the run**, in the GUI and in cascades, as the README says. It used to only turn red.
 - **Password masking can't leak.** Masking used to re-parse the finished argument list and could miss a password when another value equalled the flag, when a `separator: "none"` flag prefixed another flag, or when a subcommand and a global flag shared a name. It now masks while the command is built. The README says plainly that only the echoed command line is masked, not the program's own output.
 - **Loading a preset, restoring history or clicking a cascade step clears typed passwords.** The status said they had to be re-entered, but the old value stayed and went to the new target. A running cascade still keeps them between steps. Section 240.
+- **A preset can't silently turn on elevation.** Loading one that sets `"_elevated": true` while the box is off asks "Keep it on?" (default No). Section 248.
 - A bad validation regex no longer turns a password field into a plain-text box.
 - **"Copy as CMD"** doubles backslashes before a quote, so `a\"b` no longer swallows the next argument.
 - **"Copy as PowerShell" keeps line breaks** inside the quoted argument; PowerShell passes them through, so the copy runs what Scaffold runs. CMD can't hold a line break in an argument, so "Copy as CMD" still turns them into spaces and now says so. Section 243.
