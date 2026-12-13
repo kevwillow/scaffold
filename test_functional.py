@@ -4044,7 +4044,8 @@ _s36_f = _s36_w.form
 _s36_k = (_s36_f.GLOBAL, "--count")
 _s36_widget = _s36_f.fields[_s36_k]["widget"]
 check(_s36_widget.maximum() == scaffold.SPINBOX_RANGE, f"36a: null max uses SPINBOX_RANGE: {_s36_widget.maximum()}")
-check(_s36_widget.minimum() == -1, f"36a: null min with no default uses sentinel -1: {_s36_widget.minimum()}")
+check(_s36_widget.minimum() == -scaffold.SPINBOX_RANGE - 1,
+      f"36a: null min with no default puts the sentinel below -SPINBOX_RANGE, so negatives are allowed: {_s36_widget.minimum()}")
 _s36_w.close()
 _s36_w.deleteLater()
 app.processEvents()
@@ -25342,12 +25343,12 @@ _s193_iw = _s193_form._build_numeric_spinbox(_s193_int_arg, integer_type=True)
 from PySide6.QtWidgets import QSpinBox as _S193_QSpinBox, QDoubleSpinBox as _S193_QDoubleSpinBox
 check(isinstance(_s193_iw, _S193_QSpinBox),
       f"193c: integer_type=True returns QSpinBox (got {type(_s193_iw).__name__})")
-check(_s193_iw.minimum() == -1,
-      f"193c: null-default integer uses sentinel -1 (got {_s193_iw.minimum()})")
+check(_s193_iw.minimum() == -scaffold.SPINBOX_RANGE - 1,
+      f"193c: null-default integer with no min puts the sentinel below -SPINBOX_RANGE (got {_s193_iw.minimum()})")
 check(_s193_iw.maximum() == scaffold.SPINBOX_RANGE,
       f"193c: integer max is SPINBOX_RANGE (got {_s193_iw.maximum()})")
-check(_s193_iw.value() == -1,
-      f"193c: integer sentinel value is -1 (got {_s193_iw.value()})")
+check(_s193_iw.value() == _s193_iw.minimum(),
+      f"193c: integer starts at the sentinel (got {_s193_iw.value()})")
 check(_s193_iw.specialValueText() == " ",
       f"193c: integer sentinel has blank specialValueText (got {_s193_iw.specialValueText()!r})")
 
@@ -25375,8 +25376,8 @@ _s193_fw = _s193_form._build_numeric_spinbox(_s193_flt_arg, integer_type=False)
 check(isinstance(_s193_fw, _S193_QDoubleSpinBox),
       f"193f: integer_type=False returns QDoubleSpinBox (got {type(_s193_fw).__name__})")
 check(_s193_fw.decimals() == 2, f"193f: float uses decimals=2 (got {_s193_fw.decimals()})")
-check(abs(_s193_fw.minimum() - (-1.0)) < 0.001,
-      f"193f: null-default float uses sentinel -1.0 (got {_s193_fw.minimum()})")
+check(abs(_s193_fw.minimum() - (-scaffold.SPINBOX_RANGE - 1.0)) < 0.001,
+      f"193f: null-default float with no min puts the sentinel below -SPINBOX_RANGE (got {_s193_fw.minimum()})")
 check(_s193_fw.specialValueText() == " ",
       f"193f: float sentinel has blank specialValueText (got {_s193_fw.specialValueText()!r})")
 
@@ -34236,6 +34237,54 @@ finally:
     _s241_win.deleteLater()
     app.processEvents()
 shutil.rmtree(_s241_dir, ignore_errors=True)
+
+
+# =====================================================================
+# Section 242
+# =====================================================================
+print("\n=== SECTION 242: Number fields with no min take negative values ===")
+
+_s242_tool = scaffold.normalize_tool({
+    "tool": "s242", "binary": "s242bin", "description": "d", "subcommands": None,
+    "arguments": [
+        {"name": "Offset", "flag": "--offset", "type": "integer"},
+        {"name": "Shift", "flag": "--shift", "type": "float"},
+        {"name": "Count", "flag": "--count", "type": "integer", "min": 1},
+    ],
+})
+_s242_f = scaffold.ToolForm(_s242_tool)
+_s242_off = (_s242_f.GLOBAL, "--offset")
+_s242_ow = _s242_f.fields[_s242_off]["widget"]
+
+# 242a: a negative value can be set and reaches the command
+_s242_f._set_field_value(_s242_off, -5)
+_s242_cmd, _ = _s242_f.build_command()
+check(_s242_f.get_field_value(_s242_off) == -5 and "-5" in _s242_cmd,
+      f"242a: integer with no min takes -5 ({_s242_cmd!r})")
+_s242_sk = (_s242_f.GLOBAL, "--shift")
+_s242_f._set_field_value(_s242_sk, -0.5)
+check(_s242_f.get_field_value(_s242_sk) == -0.5, "242a: float with no min takes -0.5")
+
+# 242b: a blank field still starts unset, and stepping from blank lands on 0
+_s242_f._set_field_value(_s242_off, None)
+check(_s242_f.get_field_value(_s242_off) is None, "242b: blank field is unset")
+_s242_ow.stepBy(1)
+check(_s242_ow.value() == 0, f"242b: up from blank goes to 0 (got {_s242_ow.value()})")
+_s242_f._set_field_value(_s242_off, None)
+_s242_ow.stepBy(-1)
+check(_s242_ow.value() == 0, f"242b: down from blank also goes to 0 (got {_s242_ow.value()})")
+_s242_ow.stepBy(-1)
+check(_s242_ow.value() == -1, f"242b: then down steps into negatives (got {_s242_ow.value()})")
+
+# 242c: a schema min still bounds the field, and blank steps to the min
+_s242_ck = (_s242_f.GLOBAL, "--count")
+_s242_cw = _s242_f.fields[_s242_ck]["widget"]
+check(_s242_cw.minimum() == 0 and _s242_f.get_field_value(_s242_ck) is None,
+      f"242c: min 1 keeps its sentinel at 0 (got {_s242_cw.minimum()})")
+_s242_cw.stepBy(1)
+check(_s242_cw.value() == 1, f"242c: up from blank goes to the min (got {_s242_cw.value()})")
+_s242_f.deleteLater()
+app.processEvents()
 
 
 # =====================================================================
