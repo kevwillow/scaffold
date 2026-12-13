@@ -101,13 +101,10 @@ def _rt_clean(t: str) -> str:
 
 
 rt_tokens = st.lists(token.map(_rt_clean), min_size=1, max_size=6)
-# PowerShell and cmd quoting can't span lines, so those formatters replace
-# \r and \n with spaces by design; a round-trip through them can't preserve
-# a newline (the single-line property already pins that behavior). bash
-# single-quotes keep newlines, so bash uses rt_tokens unchanged.
-rt_tokens_1line = st.lists(
-    token.map(lambda t: _rt_clean(t).replace('\r', '').replace('\n', '')),
-    min_size=1, max_size=6)
+# cmd can't put a line break inside an argument, so _format_cmd replaces
+# \r and \n with spaces (and the GUI says so when copying); its round-trip
+# strips them. bash and PowerShell single-quotes keep line breaks, so both
+# use rt_tokens unchanged.
 # The cmd round-trip runs the formatted command from a .bat file, where '%'
 # is batch percent-expansion and a lone '%' is eaten (round-trips as empty).
 # "Copy as CMD" targets an *interactive* cmd.exe paste, where '%' outside a
@@ -304,11 +301,11 @@ def powershell_roundtrip():
     # rest of the line (the real hazard); the dropped-arg quirk is out of
     # scope, so exclude a literal '--%' from this round-trip.
     @FEW
-    @given(rt_tokens_1line.filter(lambda a: "--%" not in a))
+    @given(rt_tokens.filter(lambda a: "--%" not in a))
     def prop(args):
         cmd = [sys.executable, "-c", _PYARGS, *args]
         text = scaffold._format_powershell(cmd)
-        with tempfile.NamedTemporaryFile("w", suffix=".ps1", delete=False, encoding="utf-8") as f:
+        with tempfile.NamedTemporaryFile("w", suffix=".ps1", delete=False, encoding="utf-8", newline="") as f:
             f.write(text + "\n")
             path = f.name
         r = None  # set before try: a TimeoutExpired leaves it unassigned
@@ -357,15 +354,19 @@ def formatters_never_raise(args):
     for fmt in (scaffold._format_bash, scaffold._format_powershell,
                 scaffold._format_cmd, scaffold._format_display):
         assert isinstance(fmt(["bin", *args]), str)
-    # PowerShell and CMD quoting cannot span lines, so those two (and the
-    # plain display form) must flatten a value's newlines; a raw newline left
-    # in would start a new command when pasted. bash single-quotes preserve a
-    # literal newline as one safe argument, so bash is intentionally exempt.
-    # _format_display is the on-screen preview / "generic" copy, not tied to a
-    # shell, so it is not required to flatten newlines.
-    for fmt in (scaffold._format_powershell, scaffold._format_cmd):
-        out = fmt(["bin", *args])
-        assert "\n" not in out and "\r" not in out, f"{fmt.__name__} kept a newline: {out!r}"
+    # A raw line break outside quotes would start a new command when pasted.
+    # CMD quoting can't span lines, so _format_cmd must flatten them. bash and
+    # PowerShell single-quotes keep a line break as part of one argument, so
+    # there a token with a line break must come out single-quoted (the
+    # round-trips check it reaches the program intact). _format_display is
+    # the on-screen preview, not tied to a shell, so it is exempt.
+    out = scaffold._format_cmd(["bin", *args])
+    assert "\n" not in out and "\r" not in out, f"_format_cmd kept a newline: {out!r}"
+    for a in args:
+        if "\n" in a or "\r" in a:
+            tok = scaffold._format_powershell(["bin", a])[len("bin "):]
+            assert tok.startswith("'") and tok.endswith("'"), \
+                f"_format_powershell left a line break unquoted: {tok!r}"
 
 
 # --- 3: migration / cascade path safety ------------------------------------

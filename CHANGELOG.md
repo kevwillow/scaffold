@@ -16,6 +16,7 @@ Fixes from six blind code reviews. Every finding was reproduced before it was fi
 - **Loading a preset, restoring history or clicking a cascade step clears typed passwords.** The status said they had to be re-entered, but the old value stayed and went to the new target. A running cascade still keeps them between steps. Section 240.
 - A bad validation regex no longer turns a password field into a plain-text box.
 - **"Copy as CMD"** doubles backslashes before a quote, so `a\"b` no longer swallows the next argument.
+- **"Copy as PowerShell" keeps line breaks** inside the quoted argument; PowerShell passes them through, so the copy runs what Scaffold runs. CMD can't hold a line break in an argument, so "Copy as CMD" still turns them into spaces and now says so. Section 243.
 - Number fields: a default above 999,999 is no longer clamped (hashcat ran with `--segment-size 999999`); a float field with a `min` can't take values just below it; a `max` below -1 no longer locks the field; decimals follow the schema.
 - A preset value a field can't hold falls back to the default instead of keeping the previous value; a value below `min` clamps to `min`.
 - Mutual-exclusivity groups work for every widget type, not only checkboxes. `depends_on` chains propagate: clearing a parent disables its grandchildren too.
