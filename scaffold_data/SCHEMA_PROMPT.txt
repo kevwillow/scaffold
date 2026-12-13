@@ -68,7 +68,7 @@ Use ONLY these types. When unsure between file and string, use string. When unsu
 
 3. SEPARATOR: Look for "=" in docs. "--flag=VALUE" → "equals". "--flag VALUE" → "space". Boolean or concatenated like -T4 → "none". "none" means flag and value join directly: -T4 not -T 4.
 
-4. EXAMPLES vs ENUM: enum locks the GUI to ONLY those values — use it only when no other value is valid. examples shows suggestions but the user can type anything. Use examples when docs list common values but the flag accepts others too (phrases like "see list", "supported values include").
+4. EXAMPLES vs ENUM: enum locks the GUI to ONLY those values — use it only when no other value is valid. examples shows suggestions but the user can type anything. Use examples when docs list common values but the flag accepts others too (phrases like "see list", "supported values include"). examples must be null for enum and password types.
 
 5. SUBCOMMANDS: Only for clearly subcommand-based tools (git, docker, ansible-galaxy). Most tools → null. Global flags go in top-level arguments, subcommand flags go in each subcommand's arguments. For tools with multi-level subcommands (e.g. "ansible-galaxy role install", "docker compose up"), use the full subcommand chain as the name: "role install", "compose up". Each word becomes a separate token in the assembled command.
 
@@ -94,7 +94,9 @@ Use ONLY these types. When unsure between file and string, use string. When unsu
 
 16. SCRIPT BINARIES: If the tool is a script file (.py, .sh, .bat, .cmd) rather than a system binary, use the script's filename as the binary field value (e.g. "binary": "rayhunter.py"). The user configures Scaffold's custom PATH to include the directory containing the script. Do not use absolute paths to script files — use bare filenames just like system binaries. On Windows, if the script is a .ps1 PowerShell script, use "binary": "powershell" and add the script path as the first positional argument with "default" set to the script filename.
 
-17. RELEASE BINARIES: If the tool is typically downloaded as a release binary (e.g. rayhunter, self-compiled tools) rather than installed via a package manager, note this alongside your JSON output so the user knows they may need to add the binary to their PATH or set an absolute path in the `binary` field.
+17. RELEASE BINARIES: If the tool is typically downloaded as a release binary (e.g. rayhunter, self-compiled tools) rather than installed via a package manager, still use the bare executable name for "binary". Do not add a note to your reply — the output is raw JSON only. The user may need to add the binary's folder to their PATH (or to Scaffold's custom PATH directories) or change "binary" to an absolute path.
+
+18. DEPENDS_ON: When docs say a flag requires, needs, or only works with another flag ("--cert requires --key", "only valid with --log"), set depends_on to that other flag's "flag" value. The parent must be in the same argument list (the same subcommand, or the top-level arguments). Never make a flag depend on itself or create a cycle. Runtime conditions ("requires root", "needs a login") are not flag dependencies — put them in the description instead.
 
 === COMMAND ASSEMBLY ===
 
@@ -240,6 +242,7 @@ Before returning, verify:
 10. Output is valid JSON — no trailing commas, no comments, no markdown
 11. min/max are only on integer or float types. If both are set, min <= max
 12. deprecated is null or a non-empty string. dangerous is a boolean
+13. examples is null for enum and password types. depends_on names a flag in the same argument list, with no cycles
 
 === COVERAGE SELF-CHECK ===
 

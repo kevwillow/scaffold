@@ -42,6 +42,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication(sys.argv[:1])
 
+# Keep every QSettings read and write in a throwaway INI file on every OS.
+# (Pointing HOME at a temp dir only redirected them on Linux; Windows uses
+# the registry and macOS its preferences.)
+import _test_settings  # noqa: E402,F401
 import scaffold  # noqa: E402
 
 scaffold.MainWindow._suppress_welcome_dialog = True
@@ -151,10 +155,7 @@ def _bundled(step_path: str) -> Path | None:
     return candidate if candidate.is_file() else None
 
 
-with tempfile.TemporaryDirectory() as tmp:
-    # Keep the sidebar's QSettings writes out of the developer's real profile.
-    os.environ["HOME"] = tmp
-    os.environ["XDG_CONFIG_HOME"] = tmp
+with tempfile.TemporaryDirectory():
     win = scaffold.MainWindow()
     dock = win.cascade_dock
     for path in sorted((ROOT / "cascades").glob("*.json")):

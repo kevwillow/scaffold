@@ -4,7 +4,7 @@ Scaffold turns CLI tools into GUI forms using JSON schemas. A PRESET is a saved
 form configuration — a JSON file that maps argument flags to values, so a user
 can load a complete setup with one click instead of filling in every field.
 
-Return ONLY raw JSON. No markdown fences, no explanation, no preamble.
+Return ONLY raw JSON. No markdown fences, no explanation, no preamble. For several presets, use the header lines described under MULTIPLE PRESETS below — nothing else.
 
 === PRESET FORMAT ===
 
@@ -109,15 +109,23 @@ Example for two presets:
 === PRESET: quick_scan.json ===
 {
   "_format": "scaffold_preset",
+  "_tool": "nmap",
+  "_schema_hash": "00000000",
+  "_subcommand": null,
   "_description": "Quick scan of local subnet",
-  ...
+  "-F": true,
+  "TARGET": "192.168.1.0/24"
 }
 
 === PRESET: deep_scan.json ===
 {
   "_format": "scaffold_preset",
+  "_tool": "nmap",
+  "_schema_hash": "00000000",
+  "_subcommand": null,
   "_description": "Deep service-version scan",
-  ...
+  "-sV": true,
+  "TARGET": "192.168.1.0/24"
 }
 
 Each preset must independently satisfy all rules and checklist items above. Suggested filenames should be lowercase with underscores, no spaces.
