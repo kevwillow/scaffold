@@ -3238,16 +3238,14 @@ def _ps_bare_ok(token: str) -> bool:
 def _format_powershell(cmd: list[str]) -> str:
     """Format a command list as a PowerShell command string.
 
-    Uses a whitelist to decide safe tokens. Literal newlines and carriage
-    returns are replaced with spaces before quoting, because PowerShell
-    single-quoted strings cannot contain literal newlines.
+    Uses a whitelist to decide safe tokens. A token with a line break is
+    single-quoted like any other: a PowerShell single-quoted string can span
+    lines, and the program receives the break unchanged.
     """
     if not cmd:
         return ""
     parts = []
     for i, token in enumerate(cmd):
-        # Replace newlines — PS single-quoted strings cannot span lines
-        token = token.replace('\r\n', ' ').replace('\r', ' ').replace('\n', ' ')
         if _ps_bare_ok(token):
             parts.append(token)
         elif i == 0:
@@ -12637,6 +12635,13 @@ class MainWindow(QMainWindow):
             return cmd, "real"
         return self.form._mask_passwords_for_display(cmd), "masked"
 
+    @staticmethod
+    def _copy_note(formatter, cmd: list[str]) -> str:
+        """Status-bar note for a copy that can't match what Scaffold runs."""
+        if formatter is _format_cmd and any("\n" in t or "\r" in t for t in cmd):
+            return " CMD can't keep line breaks inside an argument; they became spaces."
+        return ""
+
     def _copy_command(self) -> None:
         """Copy the current command using the selected shell format to the clipboard."""
         cmd, _ = self.form.build_command()
@@ -12649,7 +12654,8 @@ class MainWindow(QMainWindow):
         text = formatter(cmd)
         QApplication.clipboard().setText(text)
         color = _c("success")
-        self._show_status("Copied to clipboard." + _pw_copy_suffix(pw_state), color)
+        self._show_status("Copied to clipboard." + _pw_copy_suffix(pw_state)
+                          + self._copy_note(formatter, cmd), color)
 
     def _set_copy_format(self, fmt: str) -> None:
         """Set the copy format, update the button label, persist, and immediately copy."""
@@ -12689,7 +12695,8 @@ class MainWindow(QMainWindow):
         text = formatter(cmd)
         QApplication.clipboard().setText(text)
         color = _c("success")
-        self._show_status(f"Copied as {label}." + _pw_copy_suffix(pw_state), color)
+        self._show_status(f"Copied as {label}." + _pw_copy_suffix(pw_state)
+                          + self._copy_note(formatter, cmd), color)
 
     def _copy_as_bash(self) -> None:
         self._copy_as_shell(_format_bash, "Bash")
