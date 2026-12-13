@@ -14,6 +14,11 @@
 #
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
+#
+# Why one file: on purpose. You download one file and run it, and PySide6 is
+# the only dependency, with no package layout, build step or import graph to
+# trust, so one person can audit it in a single pass. The cost is that you
+# navigate by search; search for the "# ---" section banners. See README.md.
 
 """Scaffold — CLI-to-GUI Translation Layer.
 
