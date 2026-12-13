@@ -9441,12 +9441,16 @@ check(_s80_dock._stored_original_on_finished is None,
 
 # Set up minimal chain state so _chain_execute_current can be called
 _s80_tmpdir = tempfile.mkdtemp(prefix="scaffold_test80_")
+# Each step's process must still be running when the test kills it: a step
+# that exits on its own (echo is near-instant) runs the chain's real finish
+# handler, which races with the checks below on a slow runner.
 _s80_tool = {
     "tool": "test80_tool",
-    "binary": "echo",
+    "binary": sys.executable,
     "description": "Test tool for 80",
     "arguments": [
-        {"name": "Msg", "flag": "--msg", "type": "string"},
+        {"name": "Code", "flag": "-c", "type": "string",
+         "default": "import time; time.sleep(30)"},
     ],
 }
 _s80_tool_path = os.path.join(_s80_tmpdir, "test80_tool.json")
@@ -9496,7 +9500,7 @@ for _s80_i in range(3):
     # Kill any process that started so we can proceed to next step
     if _s80_win.process is not None:
         _s80_win.process.kill()
-        _s80_win.process.waitForFinished(1000)
+        _s80_win.process.waitForFinished(5000)
         app.processEvents()
 
 # 80b: After 3 steps, _stored_original_on_finished should be the sentinel (not a wrapper)
