@@ -13225,9 +13225,13 @@ class MainWindow(QMainWindow):
         if self.data is None:
             return False
         history = self._load_history()
-        for entry in history:
+        for i, entry in enumerate(history):
             if entry.get("timestamp") == timestamp:
                 entry["notes"] = notes
+                # Same caps as _record_history_entry: a long note can't push
+                # the entry or the list past the settings size limits.
+                history[i] = _enforce_history_entry_size(entry)
+                history = _enforce_history_total_size(history)
                 self.settings.setValue(
                     f"history/{self.data['tool']}", json.dumps(history)
                 )

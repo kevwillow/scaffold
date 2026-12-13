@@ -34288,6 +34288,52 @@ app.processEvents()
 
 
 # =====================================================================
+# Section 244
+# =====================================================================
+print("\n=== SECTION 244: Editing a history note respects the size caps ===")
+
+_s244_dir = Path(tempfile.mkdtemp(prefix="scaffold_test244_"))
+_s244_tool = _s244_dir / "s244.json"
+_s244_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s244", "binary": "s244bin",
+    "description": "d", "elevated": None, "subcommands": None,
+    "arguments": [{"name": "V", "flag": "-v", "type": "boolean"}],
+}), encoding="utf-8")
+_s244_win = scaffold.MainWindow(tool_path=str(_s244_tool))
+_s244_key = "history/s244"
+_s244_entries = [{"display": f"s244bin -v #{i}", "timestamp": 1000.0 + i, "exit_code": 0,
+                  "preset_data": {"-v": True}} for i in range(30, 0, -1)]
+_s244_win.settings.setValue(_s244_key, json.dumps(_s244_entries))
+
+# 244a: a note bigger than the per-entry cap drops the entry's restore data
+# (as _record_history_entry does) but keeps the note and the run
+_s244_big = "n" * (scaffold.HISTORY_ENTRY_MAX_BYTES + 100)
+check(_s244_win._update_history_notes(1030.0, _s244_big), "244a: the note was saved")
+_s244_saved = json.loads(_s244_win.settings.value(_s244_key))
+_s244_e = next(e for e in _s244_saved if e["timestamp"] == 1030.0)
+check(_s244_e["notes"] == _s244_big and _s244_e.get("preset_data") is None and _s244_e.get("_oversized"),
+      "244a: an oversized entry keeps its note but drops its restore data")
+
+# 244b: notes that push the list past the total cap trim the oldest entries,
+# never the newest
+for _s244_ts in (1029.0, 1028.0, 1027.0, 1026.0, 1025.0, 1024.0, 1023.0, 1022.0,
+                 1021.0, 1020.0, 1019.0, 1018.0, 1017.0, 1016.0, 1015.0, 1014.0):
+    _s244_win._update_history_notes(_s244_ts, _s244_big)
+_s244_raw = _s244_win.settings.value(_s244_key)
+_s244_saved = json.loads(_s244_raw)
+check(len(_s244_raw.encode("utf-8")) <= scaffold.HISTORY_TOTAL_MAX_BYTES
+      and _s244_saved[0]["timestamp"] == 1030.0 and len(_s244_saved) < 30,
+      f"244b: history stays under the total cap, oldest trimmed first "
+      f"({len(_s244_raw)} bytes, {len(_s244_saved)} entries)")
+
+_s244_win.settings.remove(_s244_key)
+_s244_win.close()
+_s244_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s244_dir, ignore_errors=True)
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
