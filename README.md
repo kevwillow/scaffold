@@ -113,6 +113,8 @@ Set the `SCAFFOLD_SETTINGS_FILE` environment variable to the path of an INI
 file and Scaffold keeps its settings there instead. It takes precedence over
 portable mode, and works for pip installs too. It's handy for a throwaway
 profile, and it's how the test suites stay away from your real settings.
+Crash-recovery files then go in a `recovery/` folder next to that INI file,
+so a throwaway profile never touches your real ones.
 
 ---
 
