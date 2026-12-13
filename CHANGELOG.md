@@ -19,6 +19,7 @@ Fixes from six blind code reviews. Every finding was reproduced before it was fi
 - **"Copy as CMD"** doubles backslashes before a quote, so `a\"b` no longer swallows the next argument.
 - **"Copy as PowerShell" keeps line breaks** inside the quoted argument; PowerShell passes them through, so the copy runs what Scaffold runs. CMD can't hold a line break in an argument, so "Copy as CMD" still turns them into spaces and now says so. Section 243.
 - Number fields: a default above 999,999 is no longer clamped (hashcat ran with `--segment-size 999999`); a float field with a `min` can't take values just below it; a `max` below -1 no longer locks the field; decimals follow the schema.
+- **Integer and float fields with no `min` take negative numbers.** Without a default they started at 0. Stepping from blank still lands on 0. Section 242.
 - A preset value a field can't hold falls back to the default instead of keeping the previous value; a value below `min` clamps to `min`.
 - Mutual-exclusivity groups work for every widget type, not only checkboxes. `depends_on` chains propagate: clearing a parent disables its grandchildren too.
 - A `multi_enum` default is checked when the form is first built.

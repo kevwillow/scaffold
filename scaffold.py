@@ -1754,6 +1754,33 @@ class DragHandle(QWidget):
             event.accept()
 
 
+class _UnsetSpinBox(QSpinBox):
+    """Spin box whose minimum is an "unset" sentinel (shown as blank).
+
+    Stepping from blank goes to _start, a real value inside the range,
+    instead of to the sentinel's neighbour. That lets the sentinel sit below
+    the whole range, so a field with no schema min can still take negatives.
+    """
+    _start = 0
+
+    def stepBy(self, steps: int) -> None:
+        if self.specialValueText() and self.value() == self.minimum():
+            self.setValue(self._start)
+            return
+        super().stepBy(steps)
+
+
+class _UnsetDoubleSpinBox(QDoubleSpinBox):
+    """Float version of _UnsetSpinBox."""
+    _start = 0.0
+
+    def stepBy(self, steps: int) -> None:
+        if self.specialValueText() and self.value() == self.minimum():
+            self.setValue(self._start)
+            return
+        super().stepBy(steps)
+
+
 class ToolForm(QWidget):
     """Dynamically renders a GUI form from a validated, normalized tool dict."""
 
@@ -2353,11 +2380,13 @@ class ToolForm(QWidget):
         value typed between the sentinel and the minimum snaps to the
         minimum, so it can't escape the schema range.
         """
-        cls = QSpinBox if integer_type else QDoubleSpinBox
         cast = int if integer_type else float
         limit = 2**31 - 1 if integer_type else float("inf")  # QSpinBox is 32-bit
-        w = cls()
-        if not integer_type:
+        w: Any
+        if integer_type:
+            w = _UnsetSpinBox()
+        else:
+            w = _UnsetDoubleSpinBox()
             w.setDecimals(_spinbox_decimals(arg))
         default = arg["default"]
         # Any: int for QSpinBox, float for QDoubleSpinBox (cast decides)
@@ -2376,8 +2405,10 @@ class ToolForm(QWidget):
             if hi is None:
                 hi = cast(SPINBOX_RANGE)
             if lo is None:
-                lo = cast(0) if hi >= 0 else cast(-SPINBOX_RANGE)
+                # No schema min: allow negatives; stepping from blank starts at 0.
+                lo = cast(-SPINBOX_RANGE)
             lo, hi = max(lo, -limit + 1), min(hi, limit)
+            w._start = min(max(cast(0), lo), max(lo, hi))
             sentinel = lo - cast(1)
             w.setRange(sentinel, max(lo, hi))
             w.setValue(sentinel)
