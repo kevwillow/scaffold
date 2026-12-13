@@ -391,16 +391,23 @@ with tempfile.TemporaryDirectory() as tmpdir:
     m_key3 = (form2.GLOBAL, "-m")
     m_w = form2.fields[m_key3]["widget"]
 
-    # The sentinel is at minimum() = -1 for no-default integer
-    check(m_w.minimum() == -1, f"A6: minimum (sentinel) is -1: {m_w.minimum()}")
+    # With no schema min, the sentinel sits below -SPINBOX_RANGE so the
+    # field can take negative numbers
+    check(m_w.minimum() == -scaffold.SPINBOX_RANGE - 1,
+          f"A6: minimum (sentinel) is below -SPINBOX_RANGE: {m_w.minimum()}")
 
-    # Setting to -1 should be treated as "unset"
+    # The sentinel is treated as "unset"
+    m_w.setValue(m_w.minimum())
+    val_unset = form2.get_field_value(m_key3)
+    check(val_unset is None, f"A6: the sentinel returns None: {val_unset}")
+
+    cmd_unset, _ = form2.build_command()
+    check("-m" not in cmd_unset, f"A6: the sentinel omits -m: {cmd_unset}")
+
+    # -1 is a real value now
     m_w.setValue(-1)
     val_neg1 = form2.get_field_value(m_key3)
-    check(val_neg1 is None, f"A6: value -1 (sentinel) returns None: {val_neg1}")
-
-    cmd_neg1, _ = form2.build_command()
-    check("-m" not in cmd_neg1, f"A6: sentinel -1 omits -m: {cmd_neg1}")
+    check(val_neg1 == -1, f"A6: value -1 returns -1: {val_neg1}")
 
     # Setting to 0 is a real value
     m_w.setValue(0)
@@ -435,7 +442,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
     check(d_field["widget"].isEnabled(), "A6: --depth enabled when -m=0")
 
     # -m at sentinel should disable --depth
-    m_w.setValue(-1)
+    m_w.setValue(m_w.minimum())
     form2.command_changed.emit()
     app.processEvents()
     active_sentinel = form2._is_field_active(m_key3)

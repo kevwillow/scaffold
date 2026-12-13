@@ -17,7 +17,6 @@ scaffold.py: [arg-type] Argument 1 to "scrollToItem" of "QTableWidget" has incom
 scaffold.py: [arg-type] Argument 1 to "setChecked" of "QAction" has incompatible type "object"; expected "bool"
 scaffold.py: [arg-type] Argument 1 to "setRange" of "QSpinBox" has incompatible type "float"; expected "int"
 scaffold.py: [arg-type] Argument 1 to "setValue" of "QSpinBox" has incompatible type "float"; expected "int"
-scaffold.py: [arg-type] Argument 1 to "setValue" of "QSpinBox" has incompatible type "int | float"; expected "int"
 scaffold.py: [arg-type] Argument 1 to "setVisible" of "QWidget" has incompatible type "object"; expected "bool"
 scaffold.py: [arg-type] Argument 2 to "setRange" of "QSpinBox" has incompatible type "float"; expected "int"
 scaffold.py: [assignment] Incompatible default for parameter "checked" (default has type "None", parameter has type "bool")
@@ -192,7 +191,6 @@ scaffold.py: [union-attr] Item "QCoreApplication" of "QCoreApplication | None" h
 scaffold.py: [union-attr] Item "QCoreApplication" of "QCoreApplication | None" has no attribute "style"
 scaffold.py: [union-attr] Item "QCoreApplication" of "QCoreApplication | None" has no attribute "styleHints"
 scaffold.py: [union-attr] Item "QObject" of "QObject | None" has no attribute "_clear_history"
-scaffold.py: [union-attr] Item "QSpinBox" of "QSpinBox | QDoubleSpinBox" has no attribute "setDecimals"
 scaffold.py: [var-annotated] Need type annotation for "_output_search_matches" (hint: "_output_search_matches: list[<type>] = ...")
 scaffold.py: [var-annotated] Need type annotation for "_search_matches" (hint: "_search_matches: list[<type>] = ...")
 scaffold.py: [var-annotated] Need type annotation for "captured" (hint: "captured: dict[<type>, <type>] = ...")
