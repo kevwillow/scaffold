@@ -11667,8 +11667,28 @@ class MainWindow(QMainWindow):
         except OSError:
             pass
 
+    def _confirm_stop_running(self) -> bool:
+        """Ask before an action that would kill the running command.
+
+        Returns True to go ahead (nothing is running, or the user agreed).
+        Loading a tool, going Back and closing the window all tear the
+        process down; doing that silently lost the run and its history entry.
+        """
+        if not (self.process and self.process.state() != QProcess.ProcessState.NotRunning):
+            return True
+        answer = QMessageBox.question(
+            self, "Command Still Running",
+            "A command is still running. Stop it and continue?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
     def closeEvent(self, event) -> None:
         """Persist window geometry and session state; kill any running process on exit."""
+        if not self._confirm_stop_running():
+            event.ignore()
+            return
         # Stop chain runner if active
         if self.cascade_dock._chain_state != CHAIN_IDLE:
             self.cascade_dock._chain_cleanup("Closing", silent=True)
@@ -11805,6 +11825,8 @@ class MainWindow(QMainWindow):
 
     def _load_tool_path(self, path: str) -> None:
         """Load, validate, and display the tool at path; show an error dialog on failure."""
+        if not self._confirm_stop_running():
+            return
         self._autosave_timer.stop()
         try:
             data = load_tool(path)
@@ -12168,6 +12190,8 @@ class MainWindow(QMainWindow):
 
     def _on_back(self) -> None:
         """Return to the tool picker, stopping any running process first."""
+        if not self._confirm_stop_running():
+            return
         # Kill any running process before going back. _teardown_process does
         # no UI reset and the picker's Back reuses this form, so reset here.
         self._teardown_process()

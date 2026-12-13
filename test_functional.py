@@ -11168,6 +11168,8 @@ check(_s96_elapsed < 4.0,
       f"96c: teardown completed in {_s96_elapsed:.1f}s (< 4s bound)")
 
 # 96d: Tool switch during SIGTERM-resistant run does not orphan
+# (the user agrees to the "Command Still Running" prompt; section 241 tests it)
+_s96_win._confirm_stop_running = lambda: True
 _s96_win._load_tool_path(_s96_schema_path)
 app.processEvents()
 _s96_win._on_run_stop()
@@ -30890,7 +30892,9 @@ try:
 
     # -----------------------------------------------------------------
     # 215c-h [36]: Back / Reload mid-run reset run button, progress, timers
+    # (the user agrees to the "Command Still Running" prompt; section 241 tests it)
     # -----------------------------------------------------------------
+    _s215_win._confirm_stop_running = lambda: True
     _s215_win.timeout_spin.setValue(60)
     _s215_set_code(_s215_win, "import time; time.sleep(30)")
     _s215_win._on_run_stop()
@@ -34158,6 +34162,80 @@ _s243_win.close()
 _s243_win.deleteLater()
 app.processEvents()
 shutil.rmtree(_s243_dir, ignore_errors=True)
+
+
+# =====================================================================
+# Section 241
+# =====================================================================
+print("\n=== SECTION 241: Ask before stopping a running command ===")
+
+_s241_dir = Path(tempfile.mkdtemp(prefix="scaffold_test241_"))
+_s241_tool = _s241_dir / "s241.json"
+_s241_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s241", "binary": sys.executable,
+    "description": "d", "elevated": None, "subcommands": None,
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string"}],
+}), encoding="utf-8")
+_s241_other = _s241_dir / "s241_other.json"
+_s241_other.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s241_other", "binary": "s241bin",
+    "description": "d", "elevated": None, "subcommands": None,
+    "arguments": [{"name": "V", "flag": "-v", "type": "boolean"}],
+}), encoding="utf-8")
+
+_s241_asked = []
+_s241_answer = [QMessageBox.StandardButton.No]
+_s241_orig_question = QMessageBox.question
+
+
+def _s241_question(parent, title, text, *args, **kwargs):
+    if title == "Command Still Running":
+        _s241_asked.append(title)
+        return _s241_answer[0]
+    return _s241_orig_question(parent, title, text, *args, **kwargs)
+
+
+def _s241_running(w):
+    return w.process is not None and w.process.state() != QProcess.ProcessState.NotRunning
+
+
+from PySide6.QtGui import QCloseEvent
+QMessageBox.question = staticmethod(_s241_question)
+_s241_win = scaffold.MainWindow(tool_path=str(_s241_tool))
+try:
+    _s241_win.form._set_field_value((_s241_win.form.GLOBAL, "-c"), "import time; time.sleep(30)")
+    _s241_win._on_run_stop()
+    _s241_win.process.waitForStarted(5000)
+    check(_s241_running(_s241_win), "241: precondition, the command is running")
+
+    # 241a: declining keeps the run going for Load, Back and close
+    _s241_win._load_tool_path(str(_s241_other))
+    _s241_win._on_back()
+    _s241_ev = QCloseEvent()
+    _s241_win.closeEvent(_s241_ev)
+    check(len(_s241_asked) == 3 and _s241_running(_s241_win)
+          and _s241_win.data["tool"] == "s241" and not _s241_ev.isAccepted(),
+          f"241a: No keeps the command running and the tool loaded (asked {len(_s241_asked)}x)")
+
+    # 241b: agreeing stops it and loads the other tool
+    _s241_answer[0] = QMessageBox.StandardButton.Yes
+    _s241_win._load_tool_path(str(_s241_other))
+    check(not _s241_running(_s241_win) and _s241_win.data["tool"] == "s241_other",
+          "241b: Yes stops the command and loads the other tool")
+
+    # 241c: nothing running, nothing asked
+    _s241_asked.clear()
+    _s241_win._load_tool_path(str(_s241_tool))
+    check(_s241_asked == [], "241c: no prompt when no command is running")
+finally:
+    QMessageBox.question = _s241_orig_question
+    if _s241_win.process is not None:
+        _s241_win.process.kill()
+        _s241_win.process.waitForFinished(3000)
+    _s241_win.close()
+    _s241_win.deleteLater()
+    app.processEvents()
+shutil.rmtree(_s241_dir, ignore_errors=True)
 
 
 # =====================================================================
