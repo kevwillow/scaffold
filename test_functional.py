@@ -34743,6 +34743,55 @@ for _s246_bin in (r"C:\tools\a%OS%b\t.bat", r"C:\tools\c^d\t.bat", "tool%X%"):
 
 
 # =====================================================================
+# Section 250
+# =====================================================================
+print("\n=== SECTION 250: No 'still running' prompt for a process already being stopped ===")
+
+_s250_dir = Path(tempfile.mkdtemp(prefix="scaffold_test250_"))
+_s250_tool = _s250_dir / "s250.json"
+_s250_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s250", "binary": sys.executable,
+    "description": "d", "elevated": None, "subcommands": None,
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string",
+                   "default": "import time; time.sleep(30)"}],
+}), encoding="utf-8")
+_s250_asked = []
+_s250_orig_question = QMessageBox.question
+
+
+def _s250_question(parent, title, text, *args, **kwargs):
+    if title == "Command Still Running":
+        _s250_asked.append(title)
+        return QMessageBox.StandardButton.No
+    return _s250_orig_question(parent, title, text, *args, **kwargs)
+
+
+QMessageBox.question = staticmethod(_s250_question)
+_s250_win = scaffold.MainWindow(tool_path=str(_s250_tool))
+try:
+    _s250_win._on_run_stop()
+    _s250_win.process.waitForStarted(5000)
+    # 250a: a running command that nobody asked to stop still asks
+    check(not _s250_win._confirm_stop_running() and _s250_asked == ["Command Still Running"],
+          f"250a: a running command still asks first (asked {_s250_asked})")
+    # 250b: once Stop (or a cascade's Stop) was requested, loading goes ahead
+    # without asking, even before the process has exited
+    _s250_asked.clear()
+    _s250_win._stop_process()
+    check(_s250_win._confirm_stop_running() and _s250_asked == [],
+          f"250b: no prompt for a process already being stopped (asked {_s250_asked})")
+finally:
+    QMessageBox.question = _s250_orig_question
+    if _s250_win.process is not None:
+        _s250_win.process.kill()
+        _s250_win.process.waitForFinished(3000)
+    _s250_win.close()
+    _s250_win.deleteLater()
+    app.processEvents()
+shutil.rmtree(_s250_dir, ignore_errors=True)
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)

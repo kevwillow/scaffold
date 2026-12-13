@@ -11885,8 +11885,12 @@ class MainWindow(QMainWindow):
         Returns True to go ahead (nothing is running, or the user agreed).
         Loading a tool, going Back and closing the window all tear the
         process down; doing that silently lost the run and its history entry.
+        No prompt for a process that is already being stopped (Stop, or a
+        cascade's Stop, set _killed): nothing more would be lost.
         """
         if not (self.process and self.process.state() != QProcess.ProcessState.NotRunning):
+            return True
+        if self._killed:
             return True
         answer = QMessageBox.question(
             self, "Command Still Running",
