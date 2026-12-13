@@ -34564,7 +34564,8 @@ try:
     _s245_cd = scaffold.CascadeCaptureDefinitionDialog(
         [{"name": "<b>c</b>", "source": "stdout", "pattern": "(x)", "group": 1}])
     _s245_cd._on_accept()
-    _s245_bad = _s245_dir / "<b>bad</b>.json" if sys.platform != "win32" else None
+    # No "/" in the name: on POSIX the "/" in "</b>" is a path separator.
+    _s245_bad = _s245_dir / "<b>bad.json" if sys.platform != "win32" else None
     if _s245_bad is not None:
         _s245_bad.write_bytes(b"\x00" * (scaffold.MAX_PRESET_SIZE + 10))
     _s245_dock_win = scaffold.MainWindow()
