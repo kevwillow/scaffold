@@ -448,6 +448,59 @@ class _NotOurFile(Exception):
     """A recovery-file path holds something this user didn't write."""
 
 
+def _recovery_dir() -> Path | None:
+    """Return the private per-user folder for crash-recovery files, or None.
+
+    It lives under the data root rather than the shared temp dir, where
+    another local user could pre-create our file names (breaking recovery)
+    and see which tools we use. On POSIX it is 0700 and must be ours; a
+    folder owned by someone else, or a symlink, is refused, which turns
+    recovery off rather than sharing it.
+    """
+    d = _user_data_root() / "recovery"
+    try:
+        d.mkdir(mode=0o700, exist_ok=True)
+        st = os.lstat(d)
+        if not stat.S_ISDIR(st.st_mode):
+            return None
+        if hasattr(os, "getuid"):
+            if st.st_uid != os.getuid():
+                return None
+            if stat.S_IMODE(st.st_mode) != 0o700:
+                os.chmod(d, 0o700)
+    except OSError:
+        return None
+    return d
+
+
+def _legacy_recovery_path(safe_name: str) -> Path:
+    """Where older versions kept a tool's recovery file (the shared temp dir)."""
+    return Path(tempfile.gettempdir()) / f"scaffold_recovery_{_user_id()}_{safe_name}.json"
+
+
+def _make_settings_private(path: str, own_dir: bool = False) -> None:
+    """On POSIX, make the settings file 0600, and Scaffold's own folder 0700.
+
+    Command history and cascade captures live in it, and with the default
+    umask it is readable by other users on a 0755 home. Qt keeps an
+    existing file's mode when it rewrites it, so creating it 0600 up front
+    is enough. own_dir is only for a folder that belongs to Scaffold alone
+    (~/.config/Scaffold), never a folder the user chose.
+    """
+    if os.name != "posix" or not path:
+        return
+    try:
+        parent = os.path.dirname(path)
+        if own_dir and parent:
+            os.makedirs(parent, mode=0o700, exist_ok=True)
+            os.chmod(parent, 0o700)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        os.close(fd)
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 def _read_recovery_text(path: Path) -> str:
     """Read a crash-recovery file from the shared temp dir.
 
@@ -4025,11 +4078,19 @@ def _create_settings() -> QSettings:
     """
     override = os.environ.get("SCAFFOLD_SETTINGS_FILE")
     if override:
+        _make_settings_private(override)
         return QSettings(override, QSettings.Format.IniFormat)
     if _is_portable_mode():
-        script_dir = Path(__file__).parent
-        return QSettings(str(script_dir / "scaffold.ini"), QSettings.Format.IniFormat)
-    return QSettings("Scaffold", "Scaffold")
+        ini = str(Path(__file__).parent / "scaffold.ini")
+        _make_settings_private(ini)
+        return QSettings(ini, QSettings.Format.IniFormat)
+    settings = QSettings("Scaffold", "Scaffold")
+    # Linux keeps native settings in ~/.config/Scaffold/Scaffold.conf. macOS
+    # uses a plist in ~/Library/Preferences, which is already private, and
+    # an empty file there wouldn't be a valid plist. Windows uses the registry.
+    if sys.platform != "darwin":
+        _make_settings_private(settings.fileName(), own_dir=True)
+    return settings
 
 
 def _tools_dir() -> Path:
@@ -4228,9 +4289,14 @@ def _cascade_outside_paths(cascade_data: dict) -> list[str]:
     absolute ones are allowed so a cascade can use a schema kept anywhere.
     In a cascade from someone else, an absolute path picks which schema, and
     so which binary, runs; callers ask before loading one.
+
+    Only Scaffold's own folders count as inside, not the whole data root:
+    run from a download folder, source mode makes that folder the root, and
+    every file beside scaffold.py would otherwise skip the prompt.
     """
+    user = _user_data_root()
     roots = []
-    for root in (_user_data_root(), _bundled_root()):
+    for root in (user / "tools", user / "presets", user / "cascades", _bundled_root()):
         try:
             roots.append(root.resolve())
         except OSError:
@@ -8580,6 +8646,8 @@ class CascadeSidebar(QDockWidget):
         # {name} tokens are substituted. None outside a run (direct calls
         # then treat every {name} as a capture).
         self._chain_capture_names: set[str] | None = None
+        # Captures that filled a password field this run; masked in history
+        self._chain_secret_captures: set[str] = set()
         self._argv_warned_captures: set[str] = set()
         # A flag-like capture without stop-on-error pauses before the step
         # runs; Resume then runs that step instead of advancing past it.
@@ -9708,6 +9776,7 @@ class CascadeSidebar(QDockWidget):
             self._chain_variable_values = dlg.get_values()
 
         self._chain_queue = queue
+        self._chain_secret_captures = set()
         self._chain_capture_names = {
             cap["name"]
             for i in queue
@@ -9858,6 +9927,23 @@ class CascadeSidebar(QDockWidget):
             return text  # halt — return original, cleanup already ran
         return result
 
+    def _steps_for_history(self) -> list[dict]:
+        """Step records for cascade history and --summary, secrets masked.
+
+        A capture that filled a password field (through a variable such as
+        --pass={tok}) is a secret: the run uses the real value, but the stored
+        record shows ******** like any other password.
+        """
+        secret = self._chain_secret_captures
+        steps = []
+        for step in self._cascade_steps or []:
+            caps = step.get("captures")
+            if secret and isinstance(caps, dict) and secret & caps.keys():
+                step = dict(step, captures={
+                    k: ("********" if k in secret else v) for k, v in caps.items()})
+            steps.append(step)
+        return steps
+
     def _substitute_in_form_fields(self, form) -> None:
         """Replace {capture_name} tokens in all form field values.
 
@@ -9883,6 +9969,11 @@ class CascadeSidebar(QDockWidget):
                     return  # guard or unset halt fired — discard all pending writes
                 if new_value != current:
                     pending.append((key, new_value))
+                    if form.fields[key]["arg"]["type"] == "password":
+                        self._chain_secret_captures.update(
+                            n for n in self._chain_capture_names or ()
+                            if "{" + n + "}" in current
+                        )
             elif isinstance(current, list):
                 changed = False
                 new_list = []
@@ -10037,7 +10128,7 @@ class CascadeSidebar(QDockWidget):
                     self._main_window._update_cascade_run(self._cascade_run_id, {
                         "status": "completed",
                         "finished_at": time.time(),
-                        "steps": list(self._cascade_steps),
+                        "steps": self._steps_for_history(),
                     })
                 self._chain_loop_count += 1
                 self._chain_current = -1
@@ -10443,7 +10534,7 @@ class CascadeSidebar(QDockWidget):
                         self._cascade_steps.append(_step)
                         self._main_window._update_cascade_run(
                             self._cascade_run_id,
-                            {"steps": list(self._cascade_steps)},
+                            {"steps": self._steps_for_history()},
                         )
                     if self._chain_state == CHAIN_RUNNING and capture_errors:
                         pool_failed = any(et == "pool_error" for _, _, et in capture_errors)
@@ -10654,7 +10745,7 @@ class CascadeSidebar(QDockWidget):
             self._main_window._update_cascade_run(self._cascade_run_id, {
                 "status": self._cascade_finish_status,
                 "finished_at": time.time(),
-                "steps": list(self._cascade_steps),
+                "steps": self._steps_for_history(),
             })
         self._cascade_run_id = None
         self._cascade_steps = []
@@ -11713,9 +11804,16 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
 
     def _cleanup_stale_recovery_files(self) -> None:
-        """Delete expired recovery files from previous sessions."""
-        tmp = Path(tempfile.gettempdir())
-        for f in tmp.glob(f"scaffold_recovery_{_user_id()}_*.json"):
+        """Delete expired recovery files from previous sessions.
+
+        Covers the private recovery folder and the shared temp dir that
+        older versions used.
+        """
+        files = list(Path(tempfile.gettempdir()).glob(f"scaffold_recovery_{_user_id()}_*.json"))
+        rdir = _recovery_dir()
+        if rdir is not None:
+            files += list(rdir.glob("*.json"))
+        for f in files:
             try:
                 data = json.loads(_read_recovery_text(f))
             except _NotOurFile:
@@ -11741,11 +11839,23 @@ class MainWindow(QMainWindow):
                 pass
 
     def _recovery_file_path(self) -> Path | None:
-        """Return the recovery file path for the current tool, or None."""
+        """Return the recovery file path for the current tool, or None.
+
+        None also when the private recovery folder can't be used (it isn't
+        ours), which turns autosave off rather than writing somewhere shared.
+        """
         if self.data is None:
             return None
-        safe_name = _sanitize_filename_component(self.data["tool"])
-        return Path(tempfile.gettempdir()) / f"scaffold_recovery_{_user_id()}_{safe_name}.json"
+        rdir = _recovery_dir()
+        if rdir is None:
+            return None
+        return rdir / f"{_sanitize_filename_component(self.data['tool'])}.json"
+
+    def _legacy_recovery_file_path(self) -> Path | None:
+        """The shared-temp recovery file an older version may have left."""
+        if self.data is None:
+            return None
+        return _legacy_recovery_path(_sanitize_filename_component(self.data["tool"]))
 
     def _autosave_on_change(self) -> None:
         """Restart the debounce timer on every field change."""
@@ -11803,7 +11913,10 @@ class MainWindow(QMainWindow):
             return
         path = self._recovery_file_path()
         if path is None or not os.path.lexists(path):
-            return
+            # A crash before upgrading left it in the shared temp dir
+            path = self._legacy_recovery_file_path()
+            if path is None or not os.path.lexists(path):
+                return
         try:
             recovery_data = json.loads(_read_recovery_text(path))
         except _NotOurFile:

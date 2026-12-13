@@ -157,9 +157,10 @@ QMessageBox.question = lambda *a, **kw: QMessageBox.StandardButton.No
 
 
 def _cleanup_recovery_files():
-    """Remove all Scaffold recovery files from temp directory."""
+    """Remove Scaffold recovery files: the private folder and the old temp dir."""
     tmp = Path(tempfile.gettempdir())
-    for f in tmp.glob("scaffold_recovery_*.json"):
+    rdir = scaffold._recovery_dir()
+    for f in [*tmp.glob("scaffold_recovery_*.json"), *(rdir.glob("*.json") if rdir else [])]:
         try:
             f.unlink()
         except OSError:
@@ -5118,7 +5119,7 @@ check(not _s46_w._autosave_timer.isActive(), "46e: autosave timer not active bef
 _s46_rpath = _s46_w._recovery_file_path()
 check(isinstance(_s46_rpath, Path), "46f: _recovery_file_path() returns a Path")
 check("autosave_test" in _s46_rpath.name, "46g: recovery file path contains tool name")
-check(str(_s46_rpath).startswith(tempfile.gettempdir()), "46h: recovery file is in tempdir")
+check(_s46_rpath.parent == scaffold._recovery_dir(), "46h: recovery file is in the private recovery folder")
 
 # 46i: _recovery_file_path() returns None when no tool loaded
 # Clear session/last_tool so the new window doesn't auto-load a tool
@@ -34789,6 +34790,204 @@ finally:
     _s250_win.deleteLater()
     app.processEvents()
 shutil.rmtree(_s250_dir, ignore_errors=True)
+
+
+# =====================================================================
+# Section 247
+# =====================================================================
+print("\n=== SECTION 247: Local file privacy ===")
+
+import stat as _s247_stat
+
+_s247_posix = os.name == "posix"
+_s247_dir = Path(tempfile.mkdtemp(prefix="scaffold_test247_"))
+_s247_tool = _s247_dir / "s247.json"
+_s247_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s247", "binary": "s247bin",
+    "description": "d", "elevated": None, "subcommands": None,
+    "arguments": [{"name": "Name", "flag": "--name", "type": "string"}],
+}), encoding="utf-8")
+
+# --- 247a: crash-recovery files live in a private per-user folder, not the
+# shared temp dir (another local user could pre-create the old name)
+_s247_rdir_fn = getattr(scaffold, "_recovery_dir", None)
+_s247_win = scaffold.MainWindow(tool_path=str(_s247_tool))
+_s247_rpath = _s247_win._recovery_file_path()
+_s247_tmp = Path(tempfile.gettempdir()).resolve()
+check(_s247_rdir_fn is not None and _s247_rpath is not None
+      and _s247_rpath.resolve().parent == _s247_rdir_fn().resolve()
+      and not _s247_rpath.resolve().is_relative_to(_s247_tmp)
+      and _s247_rpath.resolve().is_relative_to(scaffold._user_data_root().resolve()),
+      f"247a: recovery file is in a private folder under the data root ({_s247_rpath})")
+if _s247_posix and _s247_rdir_fn is not None:
+    check(_s247_stat.S_IMODE(os.stat(_s247_rdir_fn()).st_mode) == 0o700,
+          "247a: the recovery folder is 0700")
+
+# 247b: a file someone else planted at the old shared-temp name doesn't stop
+# autosave; the form is saved to the private folder
+_s247_legacy = Path(tempfile.gettempdir()) / f"scaffold_recovery_{scaffold._user_id()}_s247.json"
+_s247_win.form._set_field_value((_s247_win.form.GLOBAL, "--name"), "typed")
+_s247_win._autosave_form()
+check(_s247_rpath is not None and _s247_rpath.exists() and not _s247_legacy.exists(),
+      "247b: autosave writes the private recovery file, not the shared temp one")
+_s247_win._clear_recovery_file()
+_s247_win.close()
+_s247_win.deleteLater()
+app.processEvents()
+
+# 247c: a recovery file left in the old shared-temp place by an older version
+# is still offered once, then removed
+_s247_legacy.write_text(json.dumps({
+    "--name": "from-before-upgrade", "_recovery_tool_path": str(_s247_tool),
+    "_recovery_timestamp": time.time(),
+}), encoding="utf-8")
+if _s247_posix:
+    os.chmod(_s247_legacy, 0o600)
+_s247_saved_q = QMessageBox.question
+QMessageBox.question = staticmethod(lambda *a, **kw: QMessageBox.StandardButton.Yes)
+try:
+    _s247_win = scaffold.MainWindow(tool_path=str(_s247_tool))
+finally:
+    QMessageBox.question = _s247_saved_q
+check(_s247_win.form.get_field_value((_s247_win.form.GLOBAL, "--name")) == "from-before-upgrade"
+      and not _s247_legacy.exists(),
+      "247c: an old shared-temp recovery file is restored once and removed")
+_s247_win._clear_recovery_file()
+_s247_win.close()
+_s247_win.deleteLater()
+app.processEvents()
+_s247_legacy.unlink(missing_ok=True)
+
+# 247d: a recovery folder that isn't ours (another user's, or a symlink) is
+# refused, so recovery is off rather than shared
+if _s247_rdir_fn is not None:
+    _s247_had_getuid = hasattr(scaffold.os, "getuid")
+    _s247_real_getuid = getattr(scaffold.os, "getuid", None)
+    scaffold.os.getuid = lambda: 424242
+    try:
+        _s247_foreign = _s247_rdir_fn()
+    finally:
+        if _s247_had_getuid:
+            scaffold.os.getuid = _s247_real_getuid
+        else:
+            del scaffold.os.getuid
+    check(_s247_foreign is None, f"247d: a recovery folder owned by someone else is refused ({_s247_foreign})")
+else:
+    check(False, "247d: _recovery_dir exists")
+
+# --- 247e: the settings file is private on POSIX (history and cascade
+# captures live there)
+_s247_ini = _s247_dir / "settings" / "scaffold.ini"
+_s247_ini.parent.mkdir()
+if _s247_posix:
+    os.chmod(_s247_ini.parent, 0o755)
+_s247_env = os.environ.get("SCAFFOLD_SETTINGS_FILE")
+os.environ["SCAFFOLD_SETTINGS_FILE"] = str(_s247_ini)
+try:
+    _s247_s = scaffold._create_settings()
+    _s247_s.setValue("history/s247", "[]")
+    _s247_s.sync()
+finally:
+    os.environ["SCAFFOLD_SETTINGS_FILE"] = _s247_env
+if _s247_posix:
+    check(_s247_stat.S_IMODE(os.stat(_s247_ini).st_mode) == 0o600,
+          f"247e: settings file is 0600 ({oct(os.stat(_s247_ini).st_mode)})")
+    # The default (native) location is Scaffold's own folder, which is made 0700
+    _s247_app = _s247_dir / "config" / "Scaffold"
+    _s247_app.mkdir(parents=True)
+    os.chmod(_s247_app, 0o755)
+    _s247_priv = getattr(scaffold, "_make_settings_private", None)
+    if _s247_priv is not None:
+        _s247_priv(str(_s247_app / "Scaffold.conf"), own_dir=True)
+    check(_s247_priv is not None
+          and _s247_stat.S_IMODE(os.stat(_s247_app).st_mode) == 0o700
+          and _s247_stat.S_IMODE(os.stat(_s247_app / "Scaffold.conf").st_mode) == 0o600,
+          "247e: Scaffold's own settings folder is 0700 and its file 0600")
+else:
+    check(hasattr(scaffold, "_make_settings_private"),
+          "247e: settings privacy helper exists (file modes are POSIX-only)")
+
+# --- 247f: a capture that fills a password field (through a variable like
+# --pass={tok}) is masked in cascade history and --summary, and still reaches
+# the program
+_s247_out = _s247_dir / "argv.json"
+_s247_a = _s247_dir / "s247a.json"
+_s247_a_data = {
+    "_format": "scaffold_schema", "tool": "s247a", "binary": sys.executable,
+    "description": "d", "elevated": None, "subcommands": None,
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string"}],
+}
+_s247_a.write_text(json.dumps(_s247_a_data), encoding="utf-8")
+_s247_b = _s247_dir / "s247b.json"
+_s247_b_data = {
+    "_format": "scaffold_schema", "tool": "s247b", "binary": sys.executable,
+    "description": "d", "elevated": None, "subcommands": None,
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string"},
+                  {"name": "Pass", "flag": "--pass", "type": "password"}],
+}
+_s247_b.write_text(json.dumps(_s247_b_data), encoding="utf-8")
+_s247_pa = _s247_dir / "pa.json"
+_s247_pa.write_text(json.dumps({
+    "_format": "scaffold_preset", "_tool": "s247a", "_subcommand": None,
+    "_schema_hash": scaffold.schema_hash(_s247_a_data), "-c": "print('TOKEN=' + '742-t3rc3s'[::-1])",  # the secret isn't in step 1's own command
+}), encoding="utf-8")
+_s247_pb = _s247_dir / "pb.json"
+_s247_pb.write_text(json.dumps({
+    "_format": "scaffold_preset", "_tool": "s247b", "_subcommand": None,
+    "_schema_hash": scaffold.schema_hash(_s247_b_data),
+    "-c": f"import sys, json; open({str(_s247_out)!r}, 'w').write(json.dumps(sys.argv[1:]))",
+}), encoding="utf-8")
+_s247_cas = _s247_dir / "cas.json"
+_s247_cas.write_text(json.dumps({
+    "_format": "scaffold_cascade", "name": "s247", "description": "d",
+    "loop_mode": False, "stop_on_error": True,
+    "variables": [{"name": "Pass", "flag": "--pass", "apply_to": [1]}],
+    "steps": [
+        {"tool": str(_s247_a), "preset": str(_s247_pa), "delay": 0,
+         "captures": [{"name": "tok", "source": "stdout", "pattern": r"TOKEN=(\S+)", "group": 1}]},
+        {"tool": str(_s247_b), "preset": str(_s247_pb), "delay": 0, "captures": []},
+    ],
+}), encoding="utf-8")
+_s247_sum = _s247_dir / "summary.json"
+scaffold._create_settings().remove("cascade")
+_s247_runner = scaffold.CascadeHeadlessRunner(str(_s247_cas), {"--pass": "{tok}"}, 1, str(_s247_sum))
+_s247_o, _s247_e = io.StringIO(), io.StringIO()
+with contextlib.redirect_stdout(_s247_o), contextlib.redirect_stderr(_s247_e):
+    _s247_rc = _s247_runner.run()
+_s247_argv = json.loads(_s247_out.read_text("utf-8")) if _s247_out.exists() else None
+check(_s247_rc == 0 and _s247_argv == ["--pass", "s3cr3t-247"],
+      f"247f: the captured secret still reaches the program (rc {_s247_rc}, argv {_s247_argv}, "
+      f"{_s247_e.getvalue()[-200:]!r})")
+_s247_summary = _s247_sum.read_text("utf-8") if _s247_sum.exists() else ""
+check(_s247_summary and "s3cr3t-247" not in _s247_summary and "********" in _s247_summary,
+      f"247f: --summary masks a capture that fed a password field ({_s247_summary[:300]!r})")
+
+# 247g: the same masking in GUI cascade history
+_s247_hwin = scaffold.MainWindow()
+_s247_steps = [{"index": 0, "captures": {"tok": "s3cr3t-247", "other": "plain"}}]
+_s247_dock = _s247_hwin.cascade_dock
+_s247_dock._chain_secret_captures = {"tok"}
+_s247_dock._cascade_steps = _s247_steps
+_s247_hist = getattr(_s247_dock, "_steps_for_history", lambda: list(_s247_steps))()
+check(_s247_hist[0]["captures"] == {"tok": "********", "other": "plain"}
+      and _s247_steps[0]["captures"]["tok"] == "s3cr3t-247",
+      f"247g: history masks the secret capture and leaves the live value alone ({_s247_hist!r})")
+_s247_dock._cascade_steps = []
+_s247_hwin.close()
+_s247_hwin.deleteLater()
+app.processEvents()
+
+# --- 247h: running a downloaded scaffold.py from a folder like Downloads
+# makes that folder the data root; only Scaffold's own subfolders count as
+# inside, so a sibling file still prompts
+_s247_root = scaffold._user_data_root()
+_s247_sib = str(_s247_root / "s247_sibling_schema.json")
+_s247_own = str(_s247_root / "tools" / "s247_inside.json")
+_s247_outside = scaffold._cascade_outside_paths({"steps": [{"tool": _s247_sib}, {"tool": _s247_own}]})
+check(_s247_outside == [_s247_sib],
+      f"247h: a file next to scaffold.py is outside; tools/ is inside ({_s247_outside!r})")
+
+shutil.rmtree(_s247_dir, ignore_errors=True)
 
 
 # =====================================================================

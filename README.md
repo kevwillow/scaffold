@@ -375,7 +375,7 @@ This works the same way as schema generation. Run `python scaffold.py --preset-p
 
 ### Auto-save and crash recovery
 
-Form state is saved automatically 2 seconds after you change something. If the app crashes, the next launch offers to bring your work back. Forms you haven't touched aren't saved, and old recovery files are cleaned up at startup.
+Form state is saved automatically 2 seconds after you change something. If the app crashes, the next launch offers to bring your work back. Forms you haven't touched aren't saved, and old recovery files are cleaned up at startup. Recovery files are kept in a `recovery/` folder in your Scaffold data folder, not the shared temp folder; on Linux and macOS that folder and your settings file (which holds command and cascade history) are readable only by you.
 
 ### Cascade chaining
 
