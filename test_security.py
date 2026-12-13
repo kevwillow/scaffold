@@ -64,9 +64,10 @@ scaffold.MainWindow._suppress_welcome_dialog = True
 
 
 def _cleanup_recovery_files():
-    """Remove all Scaffold recovery files from temp directory."""
+    """Remove Scaffold recovery files: the private folder and the old temp dir."""
     tmp = Path(tempfile.gettempdir())
-    for f in tmp.glob("scaffold_recovery_*.json"):
+    rdir = scaffold._recovery_dir()
+    for f in [*tmp.glob("scaffold_recovery_*.json"), *(rdir.glob("*.json") if rdir else [])]:
         try:
             f.unlink()
         except OSError:
