@@ -143,17 +143,17 @@ jobs:
           REQS: ${{ (matrix.python == '3.10' || matrix.python == '3.11') && '.github/requirements/test-py310.txt' || '.github/requirements/test-py312.txt' }}
         run: python -m pip install --require-hashes -r "$REQS"
       - name: Smoke tests
-        run: python test_smoke.py
+        run: python tests/test_smoke.py
       - name: Security tests
-        run: python test_security.py
+        run: python tests/test_security.py
       - name: Preset validation tests
-        run: python test_preset_validation.py
+        run: python tests/test_preset_validation.py
       - name: Examples tests
-        run: python test_examples.py
+        run: python tests/test_examples.py
       - name: Manual verification tests
-        run: python test_manual_verification.py
+        run: python tests/test_manual_verification.py
       - name: Functional tests
-        run: python test_functional.py
+        run: python tests/test_functional.py
 
   min-deps:
     name: Oldest supported (${{ matrix.os }}, Python 3.10, PySide6 6.5)
@@ -176,17 +176,17 @@ jobs:
       - name: Install the oldest PySide6 pyproject.toml allows
         run: python -m pip install --require-hashes -r .github/requirements/min/test-min.txt
       - name: Smoke tests
-        run: python test_smoke.py
+        run: python tests/test_smoke.py
       - name: Security tests
-        run: python test_security.py
+        run: python tests/test_security.py
       - name: Preset validation tests
-        run: python test_preset_validation.py
+        run: python tests/test_preset_validation.py
       - name: Examples tests
-        run: python test_examples.py
+        run: python tests/test_examples.py
       - name: Manual verification tests
-        run: python test_manual_verification.py
+        run: python tests/test_manual_verification.py
       - name: Functional tests
-        run: python test_functional.py
+        run: python tests/test_functional.py
 
   build:
     name: Build the package
@@ -306,7 +306,7 @@ jobs:
           set -euo pipefail
           for t in test_smoke test_security test_preset_validation test_examples test_manual_verification test_functional; do
             echo "== $t"
-            coverage run "$t.py"
+            coverage run "tests/$t.py"
           done
           coverage combine
       - name: Report coverage and enforce the floor

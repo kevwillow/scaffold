@@ -66,13 +66,15 @@ if sys.stdout.encoding and sys.stdout.encoding.lower().replace("-", "") != "utf8
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
 
 # Ensure scaffold module is importable
-sys.path.insert(0, str(Path(__file__).parent))
+_ROOT = Path(__file__).resolve().parent.parent  # the repo root; the suites live in tests/
+sys.path.insert(0, str(_ROOT))
+sys.path.insert(0, str(_ROOT / "tests"))  # _test_settings, however the suite is started
 
 # The bundled ping.json is the Windows ping schema ("-n N" = echo count).
 # On Linux/macOS, put a test double with those semantics first on PATH so
 # tests that run "ping -n 1 127.0.0.1" get a short, network-free process.
 if sys.platform != "win32":
-    os.environ["PATH"] = (str(Path(__file__).parent / "tests" / "fake_ping")
+    os.environ["PATH"] = (str(_ROOT / "tests" / "fake_ping")
                           + os.pathsep + os.environ.get("PATH", ""))
 
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit, QTextEdit, QListWidget, QLabel, QMenu, QMessageBox, QHeaderView, QSizePolicy, QDockWidget, QTreeWidget, QPushButton, QDialog, QScrollArea, QVBoxLayout, QTableWidget
@@ -222,7 +224,7 @@ for row in range(picker.table.rowCount()):
     check(tool_item is not None and len(tool_item.text()) > 0, f"  row {row} has a tool name: {tool_item.text() if tool_item else 'NONE'}")
 
 # 1c. Load a tool — form loads, window title updates
-nmap_path = str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json")
+nmap_path = str(_ROOT / "scaffold_data" / "tools" / "nmap.json")
 window._load_tool_path(nmap_path)
 check(window.stack.currentIndex() == 1, "form view after loading nmap")
 check("nmap" in window.windowTitle().lower(), f"window title contains 'nmap': {window.windowTitle()}")
@@ -294,7 +296,7 @@ check("enum" in widget_types_found, "enum widget type present")
 # float and multi_enum may not be in nmap — check across all tools
 all_types_all_tools = set()
 for tf in ["nmap.json", "curl.json", "git.json", "ping.json", "ffmpegv2.json"]:
-    tp = Path(__file__).parent / "scaffold_data" / "tools" / tf
+    tp = _ROOT / "scaffold_data" / "tools" / tf
     if tp.exists():
         d = scaffold.load_tool(str(tp))
         d = scaffold.normalize_tool(d)
@@ -515,7 +517,7 @@ print("\n=== SECTION 3b: Process Execution ===")
 # =====================================================================
 
 # Load a simple tool we know exists (ping)
-ping_path = str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json")
+ping_path = str(_ROOT / "scaffold_data" / "tools" / "ping.json")
 window._load_tool_path(ping_path)
 form = window.form
 
@@ -766,7 +768,7 @@ window4.deleteLater()
 print("\n=== SECTION 7: Git Tool — Subcommands ===")
 # =====================================================================
 
-git_path = str(Path(__file__).parent / "scaffold_data" / "tools" / "git.json")
+git_path = str(_ROOT / "scaffold_data" / "tools" / "git.json")
 window._load_tool_path(git_path)
 form = window.form
 
@@ -797,7 +799,7 @@ print("\n=== SECTION 8: Editable Dropdown (examples) ===")
 # =====================================================================
 
 # Load curl which has examples fields
-curl_path = str(Path(__file__).parent / "scaffold_data" / "tools" / "curl.json")
+curl_path = str(_ROOT / "scaffold_data" / "tools" / "curl.json")
 window._load_tool_path(curl_path)
 form = window.form
 
@@ -824,7 +826,7 @@ print("\n=== SECTION 9: File/Directory Widget Types ===")
 # Check nmap or curl for file/directory types
 all_types_in_all_tools = set()
 for tool_file in ["nmap.json", "curl.json", "git.json", "ping.json"]:
-    tp = str(Path(__file__).parent / "scaffold_data" / "tools" / tool_file)
+    tp = str(_ROOT / "scaffold_data" / "tools" / tool_file)
     data = scaffold.load_tool(tp)
     data = scaffold.normalize_tool(data)
     for arg in data.get("arguments", []):
@@ -1618,7 +1620,7 @@ print("\n=== SECTION 18: Exhaustive Preset Round-Trip ===")
 # --- 18a: All 9 widget types round-trip ---
 print("  -- All 9 widget types --")
 
-_s18_all_path = str(Path(__file__).parent / "tests" / "preset_roundtrip_all_types.json")
+_s18_all_path = str(_ROOT / "tests" / "preset_roundtrip_all_types.json")
 w18a = scaffold.MainWindow(tool_path=_s18_all_path)
 f18a = w18a.form
 G = f18a.GLOBAL
@@ -1773,7 +1775,7 @@ app.processEvents()
 # --- 18c: Subcommand preset round-trip ---
 print("  -- Subcommand preset round-trip --")
 
-_s18_sub_path = str(Path(__file__).parent / "tests" / "preset_roundtrip_subcommands.json")
+_s18_sub_path = str(_ROOT / "tests" / "preset_roundtrip_subcommands.json")
 w18c = scaffold.MainWindow(tool_path=_s18_sub_path)
 f18c = w18c.form
 G = f18c.GLOBAL
@@ -2080,7 +2082,7 @@ import time as _s22_time
 
 # 22a: Load a tool with required fields — status bar shows field count and required count
 _s22_tmpdir = tempfile.mkdtemp()
-_s22_schema_req = str(Path(__file__).parent / "tests" / "preset_roundtrip_all_types.json")
+_s22_schema_req = str(_ROOT / "tests" / "preset_roundtrip_all_types.json")
 shutil.copy(_s22_schema_req, _s22_tmpdir)
 
 _s22_w = scaffold.MainWindow()
@@ -2095,7 +2097,7 @@ check(_s22_re.search(r"\d+ required", _s22_msg) is not None, f"status bar contai
 check("1 required" in _s22_msg, f"status bar shows 1 required: {repr(_s22_msg)}")
 
 # 22b: Load a tool with NO required fields — status bar shows (0 required)
-_s22_schema_norq = str(Path(__file__).parent / "tests" / "preset_roundtrip_subcommands.json")
+_s22_schema_norq = str(_ROOT / "tests" / "preset_roundtrip_subcommands.json")
 shutil.copy(_s22_schema_norq, _s22_tmpdir)
 _s22_w._load_tool_path(str(Path(_s22_tmpdir) / "preset_roundtrip_subcommands.json"))
 app.processEvents()
@@ -2129,7 +2131,7 @@ from PySide6.QtWidgets import QGroupBox, QFormLayout
 
 # 23a: Load test schema with display_group fields
 _s23_tmpdir = tempfile.mkdtemp()
-_s23_schema = str(Path(__file__).parent / "tests" / "test_display_groups.json")
+_s23_schema = str(_ROOT / "tests" / "test_display_groups.json")
 shutil.copy(_s23_schema, _s23_tmpdir)
 
 _s23_w = scaffold.MainWindow()
@@ -2202,7 +2204,7 @@ check("Network" in _s23_f.display_groups[_s23_G], "display_groups[GLOBAL] has 'N
 check(_s23_f.display_groups[_s23_G]["Network"] is _s23_net_box, "display_groups points to correct QGroupBox")
 
 # 23k: Test with subcommand schema
-_s23_subcmd_schema = str(Path(__file__).parent / "tests" / "test_display_groups_subcmd.json")
+_s23_subcmd_schema = str(_ROOT / "tests" / "test_display_groups_subcmd.json")
 shutil.copy(_s23_subcmd_schema, _s23_tmpdir)
 _s23_w2 = scaffold.MainWindow()
 _s23_w2._load_tool_path(str(Path(_s23_tmpdir) / "test_display_groups_subcmd.json"))
@@ -2237,7 +2239,7 @@ print("\n--- Section 24: Field Search / Jump ---")
 
 # Use nmap tool for plenty of fields
 _s24_tmpdir = tempfile.mkdtemp()
-_s24_nmap = str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json")
+_s24_nmap = str(_ROOT / "scaffold_data" / "tools" / "nmap.json")
 shutil.copy(_s24_nmap, _s24_tmpdir)
 
 _s24_w = scaffold.MainWindow()
@@ -2350,7 +2352,7 @@ print("\n--- Section 25: Colored Command Preview ---")
 
 # Use the existing nmap tool (already loaded in window from earlier sections)
 # Reload to get clean state
-_s25_path = str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json")
+_s25_path = str(_ROOT / "scaffold_data" / "tools" / "nmap.json")
 window._load_tool_path(_s25_path)
 app.processEvents()
 _s25_form = window.form
@@ -2513,7 +2515,7 @@ window.resize(scaffold.DEFAULT_WINDOW_WIDTH, scaffold.DEFAULT_WINDOW_HEIGHT)
 app.processEvents()
 
 # 26g–26i use a dedicated window to guarantee the form view is visible and laid out
-_s26_win2 = scaffold.MainWindow(tool_path=str(Path(__file__).parent / "tests" / "test_minimal.json"))
+_s26_win2 = scaffold.MainWindow(tool_path=str(_ROOT / "tests" / "test_minimal.json"))
 _s26_win2.show()
 _s26_win2.resize(1200, 800)
 app.processEvents()
@@ -2582,7 +2584,7 @@ app.processEvents()
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtCore import QPointF, QEvent
 
-_s26_win3 = scaffold.MainWindow(tool_path=str(Path(__file__).parent / "tests" / "test_minimal.json"))
+_s26_win3 = scaffold.MainWindow(tool_path=str(_ROOT / "tests" / "test_minimal.json"))
 _s26_win3.show()
 _s26_win3.resize(1000, 800)
 QTest.qWaitForWindowExposed(_s26_win3)
@@ -2683,7 +2685,7 @@ app.processEvents()
 print("\n--- Section 27: Output Search ---")
 
 # Reload a known tool for a clean state
-window._load_tool_path(str(Path(__file__).parent / "tests" / "test_minimal.json"))
+window._load_tool_path(str(_ROOT / "tests" / "test_minimal.json"))
 app.processEvents()
 
 # Add known text to the output panel
@@ -2791,7 +2793,7 @@ print("\n--- Section 28: Output Export ---")
 import tempfile as _s28_tempfile
 
 # Reload a known tool for a clean state
-window._load_tool_path(str(Path(__file__).parent / "tests" / "test_minimal.json"))
+window._load_tool_path(str(_ROOT / "tests" / "test_minimal.json"))
 app.processEvents()
 
 # 28a: save_output_btn exists
@@ -2855,7 +2857,7 @@ _s28_shutil.rmtree(_s28_dir, ignore_errors=True)
 print("\n--- Section 29: Process Timeout ---")
 
 # Reload a known tool
-window._load_tool_path(str(Path(__file__).parent / "tests" / "test_minimal.json"))
+window._load_tool_path(str(_ROOT / "tests" / "test_minimal.json"))
 app.processEvents()
 
 # 29a: timeout spinbox exists and defaults to 0
@@ -2873,7 +2875,7 @@ saved_val = int(window.settings.value(f"timeout/{window.data['tool']}", 0))
 check(saved_val == 30, f"29c: timeout persisted to QSettings (got {saved_val})")
 
 # 29d: value restored on tool reload
-window._load_tool_path(str(Path(__file__).parent / "tests" / "test_minimal.json"))
+window._load_tool_path(str(_ROOT / "tests" / "test_minimal.json"))
 app.processEvents()
 check(window.timeout_spin.value() == 30, f"29d: timeout restored from QSettings (got {window.timeout_spin.value()})")
 
@@ -2890,13 +2892,13 @@ check(not window._timeout_timer.isActive(), "29g: timeout timer not active when 
 
 # 29h: different tool gets independent timeout
 window.settings.remove("timeout/ping")
-window._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
+window._load_tool_path(str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
 app.processEvents()
 check(window.timeout_spin.value() == 0, f"29h: different tool defaults to 0 (got {window.timeout_spin.value()})")
 window.timeout_spin.setValue(60)
 app.processEvents()
 # Reload original tool — should have its own saved value
-window._load_tool_path(str(Path(__file__).parent / "tests" / "test_minimal.json"))
+window._load_tool_path(str(_ROOT / "tests" / "test_minimal.json"))
 app.processEvents()
 check(window.timeout_spin.value() == 30, f"29h: original tool retains its timeout (got {window.timeout_spin.value()})")
 
@@ -2913,7 +2915,7 @@ app.processEvents()
 print("\n--- Section 30: Preset Import/Export ---")
 
 # Load a tool and save a preset to work with
-window._load_tool_path(str(Path(__file__).parent / "tests" / "test_minimal.json"))
+window._load_tool_path(str(_ROOT / "tests" / "test_minimal.json"))
 app.processEvents()
 
 # Set a distinctive field value so we can verify round-trip
@@ -2924,7 +2926,7 @@ for key, field in window.form.fields.items():
 app.processEvents()
 
 # Save a preset manually
-_preset_dir = Path(__file__).parent / "presets" / "minimal"
+_preset_dir = _ROOT / "presets" / "minimal"
 _preset_dir.mkdir(parents=True, exist_ok=True)
 _saved_preset = window.form.serialize_values()
 _preset_path = _preset_dir / "test_export.json"
@@ -3018,7 +3020,7 @@ app.processEvents()
 check(not window.preset_menu.isEnabled(), "30l: preset menu disabled in picker view")
 
 # 30m: Preset menu re-enabled when tool loaded
-window._load_tool_path(str(Path(__file__).parent / "tests" / "test_minimal.json"))
+window._load_tool_path(str(_ROOT / "tests" / "test_minimal.json"))
 app.processEvents()
 check(window.preset_menu.isEnabled(), "30m: preset menu enabled after loading tool")
 
@@ -3034,7 +3036,7 @@ for f in _preset_dir.glob("*.json"):
 print("\n--- Section 31: Preset Validation in Load/Import ---")
 
 # Load a tool to work with
-window._load_tool_path(str(Path(__file__).parent / "tests" / "test_minimal.json"))
+window._load_tool_path(str(_ROOT / "tests" / "test_minimal.json"))
 app.processEvents()
 
 # 31a: validate_preset function exists and is callable
@@ -3058,7 +3060,7 @@ _vresult = scaffold.validate_preset({"binary": "nmap", "arguments": []})
 check(any("tool schema" in e.lower() for e in _vresult), "31e: schema-as-preset detected")
 
 # 31f: Save an invalid preset to disk, then attempt to load it
-_p31_dir = Path(__file__).parent / "presets" / "minimal"
+_p31_dir = _ROOT / "presets" / "minimal"
 _p31_dir.mkdir(parents=True, exist_ok=True)
 _bad_preset_path = _p31_dir / "bad_nested.json"
 _bad_preset_path.write_text(json.dumps({"key": {"evil": True}}, indent=2), encoding="utf-8")
@@ -3097,7 +3099,7 @@ for f in _p31_dir.glob("*.json"):
 # =====================================================================
 print("\n--- Section 32: Binary Field Sanitization ---")
 
-_tests_dir = Path(__file__).parent / "tests"
+_tests_dir = _ROOT / "tests"
 
 # 32a: Shell metacharacters in binary → validation fails
 _shell_data = scaffold.load_tool(_tests_dir / "invalid_binary_shell_chars.json")
@@ -3149,7 +3151,7 @@ check(any("metacharacter" in e.lower() for e in _pipe_errs),
       f"32h: pipe in binary rejected (got {_pipe_errs})")
 
 # 32i: All bundled schemas still pass validation (now under scaffold_data/tools/)
-_tools_dir_path = Path(__file__).parent / "scaffold_data" / "tools"
+_tools_dir_path = _ROOT / "scaffold_data" / "tools"
 _bundled_all_pass = True
 for _tool_file in sorted(_tools_dir_path.glob("*.json")):
     _tool_data = scaffold.load_tool(_tool_file)
@@ -3169,7 +3171,7 @@ print("\n--- Section 187: Delete Tool ---")
 # Bundled tools are read-only post-Phase 4, so the delete tests must use the
 # writable user dir (Phase 3 moved bundled assets into scaffold_data/).
 _tools_path = scaffold._tools_dir()
-_presets_base = Path(__file__).parent / "presets"
+_presets_base = _ROOT / "presets"
 
 _delete_test_tool = _tools_path / "test_delete_me.json"
 _delete_test_data = {
@@ -3386,7 +3388,7 @@ for _pname in ("delete_me", "delete_me2", "delete_me3"):
 
 # 187j: PresetPicker edit mode delete names the preset (with no git restore
 # tip: presets/ is gitignored, so `git checkout` can't restore one) and deletes
-window._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
+window._load_tool_path(str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
 app.processEvents()
 _preset_dir_j = scaffold._presets_dir(window.data["tool"])
 _preset_file_j = _preset_dir_j / "test_del_tip.json"
@@ -3469,7 +3471,7 @@ finally:
 print("\n--- Section 33: Preset Descriptions ---")
 
 # Load a tool for preset tests
-window._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
+window._load_tool_path(str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
 app.processEvents()
 
 _pd_preset_dir = scaffold._presets_dir(window.data["tool"])
@@ -3549,7 +3551,7 @@ for _pf in [_pd_path_a, _pd_path_b, _pd_path_c, _pd_path_d]:
 print("\n--- Section 34: Preset Picker ---")
 
 # Set up: load ping, create 3 test presets
-window._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
+window._load_tool_path(str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
 app.processEvents()
 _pp_dir = scaffold._presets_dir(window.data["tool"])
 _pp_paths = []
@@ -3864,7 +3866,7 @@ _pp_settings.remove(f"favorites/{window.data['tool']}")
 print("\n--- Section 35: Edit Preset Mode and Menu Restructure ---")
 
 # Set up: load ping, create test presets
-window._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
+window._load_tool_path(str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
 app.processEvents()
 _em_dir = scaffold._presets_dir(window.data["tool"])
 _em_paths = []
@@ -4591,7 +4593,7 @@ print("\n--- Section 39: Process Kill Hardening ---")
 from PySide6.QtWidgets import QSpinBox, QLineEdit
 
 # Load ping for process tests
-_s39_ping = str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json")
+_s39_ping = str(_ROOT / "scaffold_data" / "tools" / "ping.json")
 _s39_w = scaffold.MainWindow()
 _s39_w._load_tool_path(_s39_ping)
 _s39_form = _s39_w.form
@@ -4747,7 +4749,7 @@ shutil.rmtree(_s40_tmpdir, ignore_errors=True)
 print("\n--- Section 41: FailedToStart Cleanup in _on_error ---")
 # =====================================================================
 
-_s41_ping = str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json")
+_s41_ping = str(_ROOT / "scaffold_data" / "tools" / "ping.json")
 _s41_w = scaffold.MainWindow()
 _s41_w._load_tool_path(_s41_ping)
 app.processEvents()
@@ -4787,7 +4789,7 @@ _s41_w.close(); _s41_w.deleteLater(); app.processEvents()
 print("\n--- Section 42: ANSI Stripping, Help Menu, Subcommand Preview Color ---")
 
 # 42a. ANSI escape code stripping in _flush_output
-_s42_ping = str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json")
+_s42_ping = str(_ROOT / "scaffold_data" / "tools" / "ping.json")
 _s42_w = scaffold.MainWindow()
 _s42_w._load_tool_path(_s42_ping)
 app.processEvents()
@@ -4822,7 +4824,7 @@ else:
 _s42_w2.close(); _s42_w2.deleteLater(); app.processEvents()
 
 # 42g. Subcommand preview color
-_s42_sub_path = str(Path(__file__).parent / "tests" / "preset_roundtrip_subcommands.json")
+_s42_sub_path = str(_ROOT / "tests" / "preset_roundtrip_subcommands.json")
 _s42_w3 = scaffold.MainWindow()
 _s42_w3._load_tool_path(_s42_sub_path)
 app.processEvents()
@@ -4859,7 +4861,7 @@ _s42_w3.close(); _s42_w3.deleteLater(); app.processEvents()
 print("\n--- Section 43: Tooltip Wrapping & Copy Output ---")
 
 # 43a. Subcommand tooltip is HTML-wrapped
-_s43_sub_path = str(Path(__file__).parent / "tests" / "preset_roundtrip_subcommands.json")
+_s43_sub_path = str(_ROOT / "tests" / "preset_roundtrip_subcommands.json")
 _s43_w = scaffold.MainWindow()
 _s43_w._load_tool_path(_s43_sub_path)
 app.processEvents()
@@ -4875,7 +4877,7 @@ check(_s43_has_html_tooltip, "43a: subcommand tooltip is HTML-wrapped with <p> t
 _s43_w.close(); _s43_w.deleteLater(); app.processEvents()
 
 # 43b. Copy Output with content
-_s43_ping = str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json")
+_s43_ping = str(_ROOT / "scaffold_data" / "tools" / "ping.json")
 _s43_w2 = scaffold.MainWindow()
 _s43_w2._load_tool_path(_s43_ping)
 app.processEvents()
@@ -4904,7 +4906,7 @@ _s43_w2.close(); _s43_w2.deleteLater(); app.processEvents()
 # =====================================================================
 print("\n--- Section 44: Status Message Auto-Clear ---")
 
-_s44_path = str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json")
+_s44_path = str(_ROOT / "scaffold_data" / "tools" / "ping.json")
 _s44_w = scaffold.MainWindow()
 _s44_w._load_tool_path(_s44_path)
 app.processEvents()
@@ -5241,7 +5243,7 @@ shutil.rmtree(_s46_tmpdir, ignore_errors=True)
 
 # 46v: End-to-end nmap autosave — boolean change triggers debounce and writes file
 _s46_nmap_w = scaffold.MainWindow()
-_s46_nmap_w._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json"))
+_s46_nmap_w._load_tool_path(str(_ROOT / "scaffold_data" / "tools" / "nmap.json"))
 app.processEvents()
 check(not _s46_nmap_w._autosave_timer.isActive(), "46v: debounce timer not active after fresh nmap load")
 check(_s46_nmap_w._default_form_snapshot is not None, "46w: snapshot set after nmap load")
@@ -5323,7 +5325,7 @@ shutil.rmtree(_s46_pw_tmpdir, ignore_errors=True)
 # =====================================================================
 print("\n--- Section 47: Repeat Spinner Width + Required Status Persistence ---")
 
-_s47_path = str(Path(__file__).parent / "tests" / "preset_roundtrip_all_types.json")
+_s47_path = str(_ROOT / "tests" / "preset_roundtrip_all_types.json")
 _s47_w = scaffold.MainWindow()
 _s47_w._load_tool_path(_s47_path)
 app.processEvents()
@@ -5393,7 +5395,7 @@ _s47_w.close(); _s47_w.deleteLater(); app.processEvents()
 # =====================================================================
 print("\n--- Section 48: Multi-Word Subcommand Support ---")
 
-_s48_path = str(Path(__file__).parent / "tests" / "test_multiword_subcmd.json")
+_s48_path = str(_ROOT / "tests" / "test_multiword_subcmd.json")
 _s48_w = scaffold.MainWindow()
 _s48_w._load_tool_path(_s48_path)
 app.processEvents()
@@ -5430,7 +5432,7 @@ check(_s48_force_idx > _s48_install_idx, "48k: --force comes after 'install'")
 check(_s48_cmd3[-1] == "myrole", "48l: positional last with scoped flag")
 
 # 48d: Single-word subcommands still work (regression check)
-_s48_git_path = str(Path(__file__).parent / "scaffold_data" / "tools" / "git.json")
+_s48_git_path = str(_ROOT / "scaffold_data" / "tools" / "git.json")
 _s48_w2 = scaffold.MainWindow()
 _s48_w2._load_tool_path(_s48_git_path)
 app.processEvents()
@@ -5562,7 +5564,7 @@ check(any("duplicate" in e.lower() for e in _s48_dup_errs), "48ac: duplicate sub
 print("\n--- Section 49: Command History ---")
 
 # Load a known tool for history tests
-window._load_tool_path(str(Path(__file__).parent / "tests" / "test_minimal.json"))
+window._load_tool_path(str(_ROOT / "tests" / "test_minimal.json"))
 app.processEvents()
 _hist_tool_name = window.data["tool"]
 
@@ -5626,13 +5628,13 @@ check(_hist_loaded2[0]["display"] == "true -v (second)", "49k: most recent entry
 check(_hist_loaded2[0]["exit_code"] == 1, "49k: second entry has exit_code 1")
 
 # 49l: History is per-tool (different tools have independent histories)
-window._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json"))
+window._load_tool_path(str(_ROOT / "scaffold_data" / "tools" / "nmap.json"))
 app.processEvents()
 window._clear_history()
 _hist_nmap = window._load_history()
 check(_hist_nmap == [], "49l: nmap has no history (independent from minimal)")
 # Switch back and verify minimal still has its history
-window._load_tool_path(str(Path(__file__).parent / "tests" / "test_minimal.json"))
+window._load_tool_path(str(_ROOT / "tests" / "test_minimal.json"))
 app.processEvents()
 _hist_minimal_check = window._load_history()
 check(len(_hist_minimal_check) == 2, f"49l: minimal still has 2 entries (got {len(_hist_minimal_check)})")
@@ -5654,18 +5656,18 @@ check(window._load_history() == [], "49n: _clear_history() removes all entries")
 
 # 49o: _clear_history() doesn't affect other tools' histories
 # Add history to nmap, clear minimal, verify nmap is unaffected
-window._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json"))
+window._load_tool_path(str(_ROOT / "scaffold_data" / "tools" / "nmap.json"))
 app.processEvents()
 window._history_display = "nmap -sV"
 window._history_timestamp = time.time()
 window._history_preset = {}
 window._record_history_entry(0)
 # Now clear minimal
-window._load_tool_path(str(Path(__file__).parent / "tests" / "test_minimal.json"))
+window._load_tool_path(str(_ROOT / "tests" / "test_minimal.json"))
 app.processEvents()
 window._clear_history()
 # Check nmap still has its entry
-window._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json"))
+window._load_tool_path(str(_ROOT / "scaffold_data" / "tools" / "nmap.json"))
 app.processEvents()
 _hist_nmap_check = window._load_history()
 check(len(_hist_nmap_check) == 1, f"49o: nmap history unaffected by clearing minimal (got {len(_hist_nmap_check)})")
@@ -5715,7 +5717,7 @@ if _hist_view_menu:
 check(_hist_action_found, "49v: Command History action exists in View menu")
 
 # 49w: Corrupted history JSON in QSettings returns empty list gracefully
-window._load_tool_path(str(Path(__file__).parent / "tests" / "test_minimal.json"))
+window._load_tool_path(str(_ROOT / "tests" / "test_minimal.json"))
 app.processEvents()
 window.settings.setValue(f"history/{window.data['tool']}", "NOT VALID JSON{{{")
 _hist_corrupt = window._load_history()
@@ -5907,7 +5909,7 @@ check(_leg_item_1 is not None and _leg_item_1.text() == "crashed",
 _hist_legacy_err_dlg.deleteLater()
 
 # 49ak: _record_history_entry with no capture vars set — silent no-op
-window._load_tool_path(str(Path(__file__).parent / "tests" / "test_minimal.json"))
+window._load_tool_path(str(_ROOT / "tests" / "test_minimal.json"))
 app.processEvents()
 window._clear_history()
 # Remove all three capture attrs if they exist
@@ -6160,7 +6162,7 @@ print("\n=== SECTION 52: Extra Flags Toggle Updates Command Preview ===")
 # =====================================================================
 
 # Load nmap for this test
-window._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json"))
+window._load_tool_path(str(_ROOT / "scaffold_data" / "tools" / "nmap.json"))
 app.processEvents()
 form = window.form
 
@@ -6239,7 +6241,7 @@ print("\n=== SECTION 54: Preset Picker Description Tooltips and Resizable Column
 # =====================================================================
 
 # Create test presets with descriptions
-window._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
+window._load_tool_path(str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
 app.processEvents()
 _54_dir = scaffold._presets_dir(window.data["tool"])
 _54_dir.mkdir(parents=True, exist_ok=True)
@@ -6398,7 +6400,7 @@ check(hasattr(_57_win.picker, 'back_requested'), "57a: ToolPicker has back_reque
 check(not _57_win.picker.back_btn.isEnabled(), "57a: ToolPicker back_btn disabled on fresh launch")
 
 # 57b: Load a tool, navigate to picker, back button is enabled
-_57_tool_path = str(Path(__file__).parent / "tests" / "test_minimal.json")
+_57_tool_path = str(_ROOT / "tests" / "test_minimal.json")
 _57_win._load_tool_path(_57_tool_path)
 app.processEvents()
 check(_57_win.stack.currentIndex() == 1, "57b: tool loaded, form view active")
@@ -6602,7 +6604,7 @@ print("\n--- Section 59: Copy As Dropdown & Output Search Visibility ---")
 
 # Create a fresh window for this section
 _s59_win = scaffold.MainWindow()
-_s59_win._load_tool_path(str(Path(__file__).parent / "tests" / "test_minimal.json"))
+_s59_win._load_tool_path(str(_ROOT / "tests" / "test_minimal.json"))
 app.processEvents()
 
 # --- Feature 1: Copy As Dropdown ---
@@ -7075,7 +7077,7 @@ check(_s62_dock._slots[1]["tool_path"] == "/another/tool.json", "62j: slot 1 rou
 check(_s62_dock._slots[1]["preset_path"] == "/another/preset.json", "62j: slot 1 round-trip preset_path")
 
 # 62k: Clicking a slot with a valid tool+preset calls _load_tool_path
-_s62_nmap_path = str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json")
+_s62_nmap_path = str(_ROOT / "scaffold_data" / "tools" / "nmap.json")
 _s62_presets = scaffold._presets_dir("nmap")
 _s62_preset_files = list(_s62_presets.glob("*.json"))
 _s62_preset_path = str(_s62_preset_files[0]) if _s62_preset_files else None
@@ -7278,7 +7280,7 @@ app.processEvents()
 # =====================================================================
 print("\n--- Section 63: Chain Runner ---")
 
-_s63_test_dir = Path(__file__).parent / "tests"
+_s63_test_dir = _ROOT / "tests"
 _s63_minimal = str(_s63_test_dir / "test_minimal.json")
 
 # Clear stale cascade settings
@@ -7454,7 +7456,7 @@ _s64_dock = _s64_win.cascade_dock
 _s64_dock.show()
 app.processEvents()
 
-_s64_test_dir = Path(__file__).parent / "tests"
+_s64_test_dir = _ROOT / "tests"
 _s64_minimal = str(_s64_test_dir / "test_minimal.json")
 
 # 64a: _chain_preserve_output flag exists and defaults to False
@@ -7866,7 +7868,7 @@ check(_s66_dock.loop_btn.text() == "Loop \u2717", f"66j: loop_btn text is 'Loop 
 check(_s66_dock._loop_enabled is False, "66j: _loop_enabled starts False")
 
 # 66k: loop_btn is disabled during chain execution
-_s66_minimal = str(Path(__file__).parent / "tests" / "test_minimal.json")
+_s66_minimal = str(_ROOT / "tests" / "test_minimal.json")
 _s66_dock._slots[0]["tool_path"] = _s66_minimal
 _s66_dock._on_run_chain()
 app.processEvents()
@@ -7925,7 +7927,7 @@ _s67_dock = _s67_win.cascade_dock
 _s67_dock.show()
 app.processEvents()
 
-_s67_minimal = str(Path(__file__).parent / "tests" / "test_minimal.json")
+_s67_minimal = str(_ROOT / "tests" / "test_minimal.json")
 
 # 67a: _cascades_dir() returns a Path and creates the directory
 _s67_cdir = scaffold._cascades_dir()
@@ -8144,7 +8146,7 @@ check(not _s67_picker.select_btn.isEnabled(), "67t: select_btn starts disabled")
 _s67_picker.close()
 
 # 67u: _load_tool_path rejects _format: "scaffold_cascade" with correct error
-_s67_cascade_tool = Path(__file__).parent / "tests" / "_s67_cascade_as_tool.json"
+_s67_cascade_tool = _ROOT / "tests" / "_s67_cascade_as_tool.json"
 _s67_cascade_tool.write_text(json.dumps({
     "_format": "scaffold_cascade",
     "name": "Fake",
@@ -8215,7 +8217,7 @@ _s68_win.deleteLater()
 app.processEvents()
 
 # 68d-f: Preset overwrite confirmation
-_s68_minimal = str(Path(__file__).parent / "tests" / "test_minimal.json")
+_s68_minimal = str(_ROOT / "tests" / "test_minimal.json")
 _s68_win2 = scaffold.MainWindow(tool_path=_s68_minimal)
 _s68_win2.show()
 app.processEvents()
@@ -8674,7 +8676,7 @@ check(_s72_dir1 is not None and _s72_dir1 == _s72_dir2,
 print("\n=== SECTION 73: TG8 — _chain_advance Stale Timer Guard ===")
 # =====================================================================
 
-_s73_minimal = str(Path(__file__).parent / "tests" / "test_minimal.json")
+_s73_minimal = str(_ROOT / "tests" / "test_minimal.json")
 _s73_win = scaffold.MainWindow(tool_path=_s73_minimal)
 _s73_dock = _s73_win.cascade_dock
 _s73_dock.show()
@@ -8741,7 +8743,7 @@ check("'she said ''hi'''" in _s74c,
 print("\n=== SECTION 75: M4 — Extra Flags Validation Blocks Execution ===")
 # =====================================================================
 
-_s75_path = str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json")
+_s75_path = str(_ROOT / "scaffold_data" / "tools" / "nmap.json")
 _s75_win = scaffold.MainWindow(tool_path=_s75_path)
 _s75_win.show()
 app.processEvents()
@@ -10249,8 +10251,8 @@ _s88_win = scaffold.MainWindow()
 _s88_win.show()
 app.processEvents()
 _s88_dock = _s88_win.cascade_dock
-_s88_nmap = str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json")
-_s88_ping = str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json")
+_s88_nmap = str(_ROOT / "scaffold_data" / "tools" / "nmap.json")
+_s88_ping = str(_ROOT / "scaffold_data" / "tools" / "ping.json")
 
 # 88a: Positive case — snapshot preserves required value
 _s88_win._load_tool_path(_s88_nmap)
@@ -10430,7 +10432,7 @@ _s89_win = scaffold.MainWindow()
 _s89_win.show()
 app.processEvents()
 _s89_dock = _s89_win.cascade_dock
-_s89_nmap = str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json")
+_s89_nmap = str(_ROOT / "scaffold_data" / "tools" / "nmap.json")
 
 # 89a: Fresh window — name is None, label shows "(unsaved)"
 check(_s89_dock._current_cascade_name is None,
@@ -10934,7 +10936,7 @@ scaffold._arrow_dir = _s93_old
 print("\n=== SECTION 94: Extra Flags Malformed Input — Preview Suppression ===")
 # =====================================================================
 
-_s94_path = str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json")
+_s94_path = str(_ROOT / "scaffold_data" / "tools" / "nmap.json")
 _s94_win = scaffold.MainWindow(tool_path=_s94_path)
 _s94_win.show()
 app.processEvents()
@@ -11020,7 +11022,7 @@ _s94_win.close(); _s94_win.deleteLater(); app.processEvents()
 print("\n=== SECTION 95: Output Buffer Soft Cap ===")
 # =====================================================================
 
-_s95_path = str(Path(__file__).parent / "tests" / "test_minimal.json")
+_s95_path = str(_ROOT / "tests" / "test_minimal.json")
 _s95_win = scaffold.MainWindow(tool_path=_s95_path)
 app.processEvents()
 
@@ -11413,7 +11415,7 @@ check(_s97r == "tool 127.0.0.1",
 # =====================================================================
 print("\n=== SECTION 98: Cascade Guide + Enter/Shift+Enter Shortcuts ===")
 
-_s98_tool = str(Path(__file__).parent / "tests" / "test_minimal.json")
+_s98_tool = str(_ROOT / "tests" / "test_minimal.json")
 
 # --- Test A1: Help menu has Cascade Guide action ---
 _s98_w1 = scaffold.MainWindow(tool_path=_s98_tool)
@@ -11976,8 +11978,8 @@ print("\n=== SECTION 100: Ghost Widget Prevention ===")
 # widgets in the layout after clear/rebuild operations.
 
 # 100a — _build_form_view: no ghost widgets after switching tools
-_s100_nmap = str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json")
-_s100_curl = str(Path(__file__).parent / "scaffold_data" / "tools" / "curl.json")
+_s100_nmap = str(_ROOT / "scaffold_data" / "tools" / "nmap.json")
+_s100_curl = str(_ROOT / "scaffold_data" / "tools" / "curl.json")
 scaffold._create_settings().remove("cascade")
 _s100_win = scaffold.MainWindow()
 _s100_win.show()
@@ -12085,7 +12087,7 @@ _s101_dock.show()
 app.processEvents()
 
 _s101_base = Path(scaffold.__file__).parent
-_s101_minimal = str(Path(__file__).parent / "tests" / "test_minimal.json")
+_s101_minimal = str(_ROOT / "tests" / "test_minimal.json")
 _s101_rel = str(Path(_s101_minimal).relative_to(_s101_base))
 
 # Build a cascade dict with CASCADE_MAX_SLOTS + 5 = 25 steps
@@ -12192,7 +12194,7 @@ _s101_dock2.show()
 app.processEvents()
 
 # Load nmap.json which has a required positional target
-_s101_nmap = str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json")
+_s101_nmap = str(_ROOT / "scaffold_data" / "tools" / "nmap.json")
 _s101_win2._load_tool_path(_s101_nmap)
 app.processEvents()
 
@@ -12240,7 +12242,7 @@ _s101_win2.deleteLater()
 app.processEvents()
 
 # --- 101d: Timer stops in _on_error (sibling assertions for Section 41) ---
-_s101_ping = str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json")
+_s101_ping = str(_ROOT / "scaffold_data" / "tools" / "ping.json")
 _s101_win4 = scaffold.MainWindow()
 _s101_win4._load_tool_path(_s101_ping)
 app.processEvents()
@@ -12433,7 +12435,7 @@ print("\n=== SECTION 103: Cascade Example Files ===")
 # =====================================================================
 
 # Recreate cascades dir and example files (Section 67 cleanup removes them)
-_s103_cascade_dir = Path(__file__).parent / "cascades"
+_s103_cascade_dir = _ROOT / "cascades"
 _s103_cascade_dir.mkdir(exist_ok=True)
 
 _s103_recon_data = {
@@ -14544,7 +14546,7 @@ shutil.rmtree(_s124_tmpdir, ignore_errors=True)
 # =====================================================================
 print("\n--- Section 125: Capture substitution across widget types ---")
 
-_s125_path = str(Path(__file__).parent / "tests" / "test_capture_types.json")
+_s125_path = str(_ROOT / "tests" / "test_capture_types.json")
 _s125_win = scaffold.MainWindow()
 _s125_win._load_tool_path(_s125_path)
 app.processEvents()
@@ -14656,7 +14658,7 @@ finally:
 
 # 126f: Preset save flow produces valid file (smoke test)
 _s126_win = scaffold.MainWindow()
-_s126_tool_path = str(Path(__file__).parent / "tests" / "test_minimal.json")
+_s126_tool_path = str(_ROOT / "tests" / "test_minimal.json")
 _s126_win._load_tool_path(_s126_tool_path)
 app.processEvents()
 
@@ -14783,7 +14785,7 @@ shutil.rmtree(_s128_tmpdir, ignore_errors=True)
 # =====================================================================
 print("\n--- Section 129: Password clipboard copy confirmation ---")
 
-_s129_schema_path = Path(__file__).parent / "tests" / "test_password_copy.json"
+_s129_schema_path = _ROOT / "tests" / "test_password_copy.json"
 _s129_win = scaffold.MainWindow(tool_path=str(_s129_schema_path))
 _s129_form = _s129_win.form
 _s129_pw_key = (_s129_form.GLOBAL, "--pass")
@@ -15694,7 +15696,7 @@ app.processEvents()
 # =====================================================================
 print("\n--- Section 137: PRESET_PROMPT updated convention ---")
 
-_s137_prompt_path = Path(__file__).parent / "scaffold_data" / "PRESET_PROMPT.txt"
+_s137_prompt_path = _ROOT / "scaffold_data" / "PRESET_PROMPT.txt"
 _s137_text = _s137_prompt_path.read_text(encoding="utf-8")
 
 # 137a: Contains new separator pattern
@@ -15943,7 +15945,7 @@ scaffold._create_settings().remove("cascade")
 # =====================================================================
 print("\n--- Section 141: _substitute_in_form_fields collect-then-commit ---")
 
-_s141_path = str(Path(__file__).parent / "tests" / "test_capture_types.json")
+_s141_path = str(_ROOT / "tests" / "test_capture_types.json")
 _s141_win = scaffold.MainWindow()
 _s141_win.show()
 app.processEvents()
@@ -15998,7 +16000,7 @@ app.processEvents()
 # =====================================================================
 print("\n--- Section 142: Dedup unset-capture warnings ---")
 
-_s142_path = str(Path(__file__).parent / "tests" / "test_capture_types.json")
+_s142_path = str(_ROOT / "tests" / "test_capture_types.json")
 _s142_win = scaffold.MainWindow()
 _s142_win.show()
 app.processEvents()
@@ -21734,7 +21736,7 @@ print("\n=== SECTION 175: Bundled cascades intact after suite run ===")
 # forgets to monkey-patch _cascades_dir(), this test will catch it.
 # Mirrors the coverage-guard shape of 174a — iterate over a known list,
 # assert each is present.
-_s175_cascades_dir = Path(__file__).parent / "cascades"
+_s175_cascades_dir = _ROOT / "cascades"
 for _s175_path in sorted(_s175_cascades_dir.glob("*.json")):
     check(_s175_path.exists(),
           f"175: bundled cascade {_s175_path.name} still present after test run")
@@ -24941,7 +24943,7 @@ check(not hasattr(scaffold, "CHAIN_FINISHED"),
 # through self._field_key(), verify the helper still returns the expected
 # (scope, flag) tuple so the routing substitution remains a no-op.
 _s188_win = scaffold.MainWindow()
-_s188_win._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json"))
+_s188_win._load_tool_path(str(_ROOT / "scaffold_data" / "tools" / "nmap.json"))
 app.processEvents()
 _s188_form = _s188_win.form
 check(_s188_form._field_key("__global__", "--flag") == ("__global__", "--flag"),
@@ -24965,7 +24967,7 @@ app.processEvents()
 
 # 188d: cascades/ directory contains at least the 4 originally-hardcoded
 # examples (regression guard against accidental wipe of example files)
-_s188_cascades_dir = Path(__file__).parent / "cascades"
+_s188_cascades_dir = _ROOT / "cascades"
 _s188_required = {"cascade_archive_playlist.json",
                   "cascade_pandoc_dual_output.json",
                   "ping_then_nmap.json",
@@ -25237,7 +25239,7 @@ check(_s191_src.count("self._browse_directory(") == 0,
 # =====================================================================
 print("\n=== SECTION 192: User Guide dialog (Help menu) ===")
 
-_s192_tool = str(Path(__file__).parent / "tests" / "test_minimal.json")
+_s192_tool = str(_ROOT / "tests" / "test_minimal.json")
 _s192_w = scaffold.MainWindow(tool_path=_s192_tool)
 _s192_w.show()
 app.processEvents()
@@ -25474,7 +25476,7 @@ check("_browse_directory(" not in _s193_inner_body,
 # 193l: end-to-end regression — loading nmap.json still produces working widgets
 # (belt-and-suspenders: confirms the real tool loading path still works)
 _s193_win = scaffold.MainWindow()
-_s193_win._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json"))
+_s193_win._load_tool_path(str(_ROOT / "scaffold_data" / "tools" / "nmap.json"))
 app.processEvents()
 # nmap has a --top-ports integer field — verify it still builds correctly
 _s193_tf = _s193_win.form
@@ -25617,7 +25619,7 @@ app.processEvents()
 # produces a working table with section-resize behavior (no crashes, no
 # exceptions on header interaction)
 _s194_win = scaffold.MainWindow()
-_s194_win._load_tool_path(str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json"))
+_s194_win._load_tool_path(str(_ROOT / "scaffold_data" / "tools" / "nmap.json"))
 app.processEvents()
 # Open the preset picker (if possible) — its table uses _wire_last_column
 if hasattr(_s194_win, "_presets_action") or hasattr(_s194_win, "act_presets"):
@@ -25658,7 +25660,7 @@ check(True, "195c: _on_timeout_fired with no process does not crash")
 
 # 195d: End-to-end timeout path using a long-running dummy process
 # Load the minimal test schema and run a command with a 1-second timeout
-_s195_min_path = str(Path(__file__).parent / "tests" / "test_minimal.json")
+_s195_min_path = str(_ROOT / "tests" / "test_minimal.json")
 if Path(_s195_min_path).exists():
     _s195_win._load_tool_path(_s195_min_path)
     app.processEvents()
@@ -25745,13 +25747,13 @@ check(isinstance(_s195_h1, str) and len(_s195_h1) > 0,
 # the current hash of the referenced tool schema. This is the drift
 # guard — if a tool schema changes after a default preset ships, the
 # cohort should catch it.
-_s195_defaults = Path(__file__).parent / "scaffold_data" / "default_presets"
+_s195_defaults = _ROOT / "scaffold_data" / "default_presets"
 if _s195_defaults.is_dir():
     _s195_mismatches = []
     for _s195_tool_dir in _s195_defaults.iterdir():
         if not _s195_tool_dir.is_dir():
             continue
-        _s195_tool_path = Path(__file__).parent / "scaffold_data" / "tools" / f"{_s195_tool_dir.name}.json"
+        _s195_tool_path = _ROOT / "scaffold_data" / "tools" / f"{_s195_tool_dir.name}.json"
         if not _s195_tool_path.exists():
             continue
         try:
@@ -25876,10 +25878,10 @@ print("\n=== SECTION 197: subcommand preset round-trip ===")
 # The test is parameterized — each fixture is loaded, exercised with
 # subcommand switching, serialized, re-applied, and verified.
 _s197_fixtures = []
-_s197_docker_dir = Path(__file__).parent / "scaffold_data" / "tools" / "docker_test"
+_s197_docker_dir = _ROOT / "scaffold_data" / "tools" / "docker_test"
 if _s197_docker_dir.is_dir():
     _s197_fixtures.extend(sorted(_s197_docker_dir.glob("*.json")))
-_s197_openclaw = Path(__file__).parent / "scaffold_data" / "tools" / "openclaw.json"
+_s197_openclaw = _ROOT / "scaffold_data" / "tools" / "openclaw.json"
 if _s197_openclaw.exists():
     _s197_fixtures.append(_s197_openclaw)
 
@@ -27150,7 +27152,7 @@ check(scaffold._enforce_history_total_size([]) == [],
 # ---------------------------------------------------------------------
 # G. Integration — _record_history_entry shrinks oversized entry
 # ---------------------------------------------------------------------
-_s201_min_path = str(Path(__file__).parent / "tests" / "test_minimal.json")
+_s201_min_path = str(_ROOT / "tests" / "test_minimal.json")
 _s201_win = scaffold.MainWindow()
 _s201_win._load_tool_path(_s201_min_path)
 app.processEvents()
@@ -27503,7 +27505,7 @@ _s202_assert_fail("202I.8", {"--debug": 1.5}, "--debug",
 # *.json must validate cleanly against its tool's schema. This is the
 # regression guard against breaking the bundled examples.
 # ---------------------------------------------------------------------
-_s202_root = Path(__file__).parent
+_s202_root = _ROOT
 _s202_default_dir = _s202_root / "scaffold_data" / "default_presets"
 _s202_tools_dir = _s202_root / "scaffold_data" / "tools"
 _s202_failures = []
@@ -27817,7 +27819,7 @@ print("\n=== SECTION 204: v2.11.4 shipped-preset audit via activated path ===")
 # the rsync silent-bug shape (list value in a string field) gets caught
 # here even if §202J's unknown-key gate ever loosens.
 
-_s204_root = Path(__file__).parent
+_s204_root = _ROOT
 _s204_default_dir = _s204_root / "scaffold_data" / "default_presets"
 _s204_tools_dir = _s204_root / "scaffold_data" / "tools"
 _s204_failures = []
@@ -28681,7 +28683,7 @@ print("\n--- Section 208: History Notes Annotation ---")
 
 _s208_win = scaffold.MainWindow()
 app.processEvents()
-_s208_win._load_tool_path(str(Path(__file__).parent / "tests" / "test_minimal.json"))
+_s208_win._load_tool_path(str(_ROOT / "tests" / "test_minimal.json"))
 app.processEvents()
 _s208_tool = _s208_win.data["tool"]
 _s208_win._clear_history()
@@ -32116,7 +32118,7 @@ print("\n--- Section 222: Output header shows the last run's result ---")
 
 _s222_saved_dark = scaffold._dark_mode
 scaffold.apply_theme(False)
-_s222_win = scaffold.MainWindow(tool_path=str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
+_s222_win = scaffold.MainWindow(tool_path=str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
 app.processEvents()
 check(not _s222_win.output_summary.isVisibleTo(_s222_win), "222a: summary hidden before any run")
 
@@ -32183,7 +32185,7 @@ print("\n--- Section 223: Per-run capture streams keep only the tail (L1) ---")
 
 # extract_captures reads only the last CAPTURE_STREAM_TAIL_BYTES of each
 # stream, but the whole stream used to be kept for every run.
-_s223_win = scaffold.MainWindow(tool_path=str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
+_s223_win = scaffold.MainWindow(tool_path=str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
 _s223_chunk = "x" * 8191 + "\n"
 
 
@@ -32268,7 +32270,7 @@ print("\n--- Section 225: Recovery files are validated and privately owned (S3) 
 # Linux. Their contents were applied without the preset validator, and
 # the atomic write went through a fixed, guessable <name>.tmp path.
 
-_s225_win = scaffold.MainWindow(tool_path=str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
+_s225_win = scaffold.MainWindow(tool_path=str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
 app.processEvents()
 _s225_path = _s225_win._recovery_file_path()
 
@@ -32342,7 +32344,7 @@ _s226_obj.write_text('{"a": 1}', encoding="utf-8")
 check(scaffold._read_json_file(_s226_obj) == {"a": 1}, "226b: objects still load")
 
 # 226c: loading a [] preset into the form reports an error instead of raising
-_s226_win = scaffold.MainWindow(tool_path=str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
+_s226_win = scaffold.MainWindow(tool_path=str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
 app.processEvents()
 _s226_exc = None
 try:
@@ -32439,7 +32441,7 @@ print("\n--- Section 229: A read/write error doesn't drop a running process (L2)
 # _on_error released the QProcess for every error. After ReadError or
 # WriteError the child is still running, so deleteLater killed it and
 # blocked on it, and its exit was never handled.
-_s229_win = scaffold.MainWindow(tool_path=str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
+_s229_win = scaffold.MainWindow(tool_path=str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
 app.processEvents()
 _s229_proc = QProcess(_s229_win)
 _s229_proc.setProgram(sys.executable)
@@ -32475,7 +32477,7 @@ print("\n--- Section 230: UTF-8 split across reads decodes correctly (C2) ---")
 
 # Each read was decoded on its own, so a multi-byte character split
 # across two reads became two U+FFFD replacement characters.
-_s230_win = scaffold.MainWindow(tool_path=str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
+_s230_win = scaffold.MainWindow(tool_path=str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
 app.processEvents()
 
 
@@ -32518,7 +32520,7 @@ print("\n--- Section 231: Output search follows new and trimmed output (C5) ---"
 
 # Matches were only computed when the search text changed, so new output
 # was never counted and trimmed lines shifted every highlight.
-_s231_win = scaffold.MainWindow(tool_path=str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
+_s231_win = scaffold.MainWindow(tool_path=str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
 app.processEvents()
 _s231_win.output.setMaximumBlockCount(6)
 _s231_win._clear_output()
@@ -32563,7 +32565,7 @@ print("\n--- Section 232: Output action buttons fit their text at minimum width 
 # "Clear Output" to "Clear Outpu".
 for _s232_dark in (False, True):
     scaffold.apply_theme(_s232_dark)
-    _s232_win = scaffold.MainWindow(tool_path=str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json"))
+    _s232_win = scaffold.MainWindow(tool_path=str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
     _s232_win.show()
     app.processEvents()
     for _s232_btn in (_s232_win.clear_btn, _s232_win.copy_output_btn, _s232_win.save_output_btn):
@@ -33932,7 +33934,7 @@ check(any("does not exist" in e for e in _s238_e), f"238h: a missing parent is s
 
 # 238i: every bundled schema still validates
 _s238_bundled_bad = []
-for _s238_p in sorted((Path(__file__).parent / "scaffold_data" / "tools").rglob("*.json")):
+for _s238_p in sorted((_ROOT / "scaffold_data" / "tools").rglob("*.json")):
     _s238_v = scaffold.validate_tool(scaffold.load_tool(str(_s238_p)))
     if _s238_v:
         _s238_bundled_bad.append((_s238_p.name, _s238_v[:2]))
@@ -34707,6 +34709,7 @@ check(any("validation" in e for e in _s246_errs), f"246b: validate_tool rejects 
 _s246_code = r'''
 import os, sys, time
 sys.path.insert(0, os.getcwd())
+sys.path.insert(0, os.path.join(os.getcwd(), "tests"))  # _test_settings
 import _test_settings  # noqa: F401
 from PySide6.QtWidgets import QApplication
 import scaffold
@@ -34728,7 +34731,7 @@ print("OK", round(time.monotonic() - t, 1), [k[1] for k in bad], [k[1] for k in 
 import subprocess as _s246_subprocess
 _s246_env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
 try:
-    _s246_r = _s246_subprocess.run([sys.executable, "-c", _s246_code], cwd=str(Path(__file__).resolve().parent),
+    _s246_r = _s246_subprocess.run([sys.executable, "-c", _s246_code], cwd=str(_ROOT),
                                    capture_output=True, text=True, timeout=60, env=_s246_env)
     _s246_out = _s246_r.stdout.strip().splitlines()[-1] if _s246_r.stdout.strip() else _s246_r.stderr[-300:]
 except _s246_subprocess.TimeoutExpired:

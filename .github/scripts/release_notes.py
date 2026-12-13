@@ -21,7 +21,7 @@ Usage:
 
 <tag> is the pushed tag, e.g. "v2.13.2". The script checks that:
   - the tag is "v" + the version in pyproject.toml, scaffold.py and
-    test_functional.py (which already agree, via check_repo.py),
+    tests/test_functional.py (which already agree, via check_repo.py),
   - CHANGELOG.md's newest section is "[<tag>]",
   - that section carries a real date, not "Unreleased" (a dated section is
     the signal that the release was prepared on purpose).

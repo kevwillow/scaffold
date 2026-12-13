@@ -33,13 +33,15 @@ if sys.stdout.encoding and sys.stdout.encoding.lower().replace("-", "") != "utf8
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
-sys.path.insert(0, str(Path(__file__).parent))
+_ROOT = Path(__file__).resolve().parent.parent  # the repo root; the suites live in tests/
+sys.path.insert(0, str(_ROOT))
+sys.path.insert(0, str(_ROOT / "tests"))  # _test_settings, however the suite is started
 
 # The bundled ping.json is the Windows ping schema ("-n N" = echo count).
 # On Linux/macOS, put a test double with those semantics first on PATH so
 # tests that run "ping -n 1 127.0.0.1" get a short, network-free process.
 if sys.platform != "win32":
-    os.environ["PATH"] = (str(Path(__file__).parent / "tests" / "fake_ping")
+    os.environ["PATH"] = (str(_ROOT / "tests" / "fake_ping")
                           + os.pathsep + os.environ.get("PATH", ""))
 
 from PySide6.QtWidgets import (
@@ -108,7 +110,7 @@ for row in range(win.picker.table.rowCount()):
           f"  row {row} has tool name: {item.text() if item else 'NONE'}")
 
 # 1b. Pick a tool — form loads
-nmap_path = str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json")
+nmap_path = str(_ROOT / "scaffold_data" / "tools" / "nmap.json")
 win._load_tool_path(nmap_path)
 app.processEvents()
 
@@ -241,7 +243,7 @@ print("\n=== 3 — Run a Command ===")
 # =====================================================================
 
 # Load ping for a fast safe command
-ping_path = str(Path(__file__).parent / "scaffold_data" / "tools" / "ping.json")
+ping_path = str(_ROOT / "scaffold_data" / "tools" / "ping.json")
 win._load_tool_path(ping_path)
 form = win.form
 app.processEvents()

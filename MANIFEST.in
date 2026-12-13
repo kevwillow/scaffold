@@ -1,0 +1,4 @@
+# The test suites live in tests/, which setuptools would otherwise add to
+# the sdist (it auto-includes tests/test*.py). Keep the sdist as it was
+# when the suites sat in the repo root: no tests.
+prune tests

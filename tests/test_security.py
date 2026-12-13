@@ -36,7 +36,9 @@ import time
 from pathlib import Path
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
-sys.path.insert(0, str(Path(__file__).parent))
+_ROOT = Path(__file__).resolve().parent.parent  # the repo root; the suites live in tests/
+sys.path.insert(0, str(_ROOT))
+sys.path.insert(0, str(_ROOT / "tests"))  # _test_settings, however the suite is started
 
 from PySide6.QtWidgets import QApplication
 app = QApplication.instance() or QApplication(sys.argv)
@@ -96,7 +98,7 @@ def check(condition, name):
 # Helpers
 # =====================================================================
 
-_SCAFFOLD_SRC = (Path(__file__).parent / "scaffold.py").read_text(encoding="utf-8")
+_SCAFFOLD_SRC = (_ROOT / "scaffold.py").read_text(encoding="utf-8")
 
 # Shared temp directory for reusable schemas — cleaned up at the end
 _shared_tmp = tempfile.mkdtemp(prefix="scaffold_security_test_")
@@ -773,7 +775,7 @@ check(_has_redos_msg(errs),
 # shipped schema is now rejected because of the F2 check. Guards
 # against a future helper tightening that silently breaks a shipped
 # schema.
-_shipped_tools = Path(__file__).parent / "scaffold_data" / "tools"
+_shipped_tools = _ROOT / "scaffold_data" / "tools"
 _cohort_problems = []
 for _schema_path in sorted(_shipped_tools.rglob("*.json")):
     try:
@@ -1600,7 +1602,7 @@ except ValueError as _s12_e_preset:
           f"12h: ValueError names preset field + value (got: {_s12_msg_preset!r})")
 
 # 12i: ValueError mentions 1-based step index (step 2 for second entry)
-_s12_minimal = str(Path(__file__).parent / "tests" / "test_minimal.json")
+_s12_minimal = str(_ROOT / "tests" / "test_minimal.json")
 _s12_safe_rel = str(Path(_s12_minimal).relative_to(_s12_base))
 _s12_bad_step2 = {
     "_format": "scaffold_cascade",
@@ -1882,7 +1884,7 @@ _win15.deleteLater()
 
 # 15k: GUI launch rejects unknown options and leaves Qt's own options to Qt
 _s15_env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
-_s15_r = subprocess.run([sys.executable, str(Path(__file__).parent / "scaffold.py"),
+_s15_r = subprocess.run([sys.executable, str(_ROOT / "scaffold.py"),
                          "-platform", "offscreen", "--no-such-option"],
                         capture_output=True, text=True, timeout=60, env=_s15_env)
 check(_s15_r.returncode == 1 and "unknown option '--no-such-option'" in _s15_r.stderr,
