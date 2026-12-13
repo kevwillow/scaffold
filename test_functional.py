@@ -9498,7 +9498,12 @@ for _s80_i in range(3):
     _s80_dock._chain_state = scaffold.CHAIN_LOADING
     _s80_dock._chain_execute_current()
     app.processEvents()
-    # Kill any process that started so we can proceed to next step
+    # Kill any process that started so we can proceed to next step. Mark the
+    # chain idle first: the kill still delivers "finished" to the chain's
+    # wrapper, and with the chain running it would advance the cascade on its
+    # own (a 150 ms timer) and race with this loop on a slow runner. Idle, the
+    # wrapper returns early, as for any externally stopped chain.
+    _s80_dock._chain_state = scaffold.CHAIN_IDLE
     if _s80_win.process is not None:
         _s80_win.process.kill()
         _s80_win.process.waitForFinished(5000)
