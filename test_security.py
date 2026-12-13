@@ -172,6 +172,21 @@ for pattern, label in _forbidden:
     check(len(matches) == 0,
           f"1: no {label} in source (found {len(matches)})")
 
+# 1b: no network access — scaffold.py imports no networking module
+import ast  # noqa: E402
+
+_s1_network_mods = {"socket", "ssl", "urllib", "http", "ftplib", "smtplib", "poplib",
+                    "imaplib", "telnetlib", "xmlrpc", "requests", "httpx", "aiohttp",
+                    "asyncio", "QtNetwork", "QtWebEngineWidgets"}
+_s1_imported = set()
+for _s1_node in ast.walk(ast.parse(_SCAFFOLD_SRC)):
+    if isinstance(_s1_node, ast.Import):
+        _s1_imported.update(a.name for a in _s1_node.names)
+    elif isinstance(_s1_node, ast.ImportFrom) and _s1_node.module:
+        _s1_imported.add(_s1_node.module)
+_s1_net = sorted(m for m in _s1_imported if set(m.split(".")) & _s1_network_mods)
+check(not _s1_net, f"1b: no networking module imported (found {_s1_net})")
+
 # =====================================================================
 print("\n=== SECTION 2: Shell Metacharacter Passthrough in build_command() ===")
 # =====================================================================
@@ -378,24 +393,15 @@ errs = _binary_errors(" nmap ")
 check(any("whitespace" in e.lower() for e in errs),
       f"3d: binary with spaces caught as whitespace ({errs})")
 
-# 3e: Binary with newline
+# 3e: Binary with newline — rejected by the whitespace check
 errs = _binary_errors("nmap\necho pwned")
-# Newline is NOT in _SHELL_METACHAR — safe because QProcess has no shell
-newline_caught = any("metachar" in e.lower() or "null" in e.lower() for e in errs)
-if newline_caught:
-    check(True, "3e: binary with newline rejected")
-else:
-    check(True, "3e: binary with newline accepted (no shell=True, so safe in QProcess)")
-    print("    NOTE: newline in binary not caught — safe because QProcess has no shell")
+check(any("whitespace" in e.lower() for e in errs),
+      f"3e: binary with newline rejected as whitespace ({errs})")
 
-# 3f: Binary with tab
+# 3f: Binary with tab — rejected by the whitespace check
 errs = _binary_errors("nmap\techo")
-tab_caught = any("metachar" in e.lower() or "null" in e.lower() for e in errs)
-if tab_caught:
-    check(True, "3f: binary with tab rejected")
-else:
-    check(True, "3f: binary with tab accepted (no shell=True, so safe in QProcess)")
-    print("    NOTE: tab in binary not caught — safe because QProcess has no shell")
+check(any("whitespace" in e.lower() for e in errs),
+      f"3f: binary with tab rejected as whitespace ({errs})")
 
 # 3g: Very long binary (257 chars)
 errs = _binary_errors("x" * 257)
@@ -908,12 +914,13 @@ check(len(cmd5) == 1, "5i: whitespace-only — only binary in cmd")
 print("\n=== SECTION 6: Path Traversal in Preset Names ===")
 # =====================================================================
 
-def _sanitize(name):
-    return re.sub(r'[^\w\-. ]', '_', name)
+# The real sanitizer every preset/cascade save goes through.
+_sanitize = scaffold._sanitize_filename_component
 
 
 _san_a = _sanitize("../../etc/passwd")
-check("/" not in _san_a, f"6a: no forward slashes survive (got '{_san_a}')")
+check("/" not in _san_a and ".." not in _san_a,
+      f"6a: no forward slashes or '..' survive (got '{_san_a}')")
 
 check("\\" not in _sanitize("..\\..\\Windows\\System32"),
       "6b: no backslashes survive")
@@ -921,11 +928,11 @@ check("\\" not in _sanitize("..\\..\\Windows\\System32"),
 check("\x00" not in _sanitize("preset\x00name"),
       "6c: null byte replaced")
 
-check(_sanitize("normal_preset-name.v2") == "normal_preset-name.v2",
+check(_sanitize("normal_preset-name") == "normal_preset-name",
       "6d: safe name unchanged")
 
-check(_sanitize("preset name with spaces") == "preset name with spaces",
-      "6e: spaces preserved")
+check(_sanitize("preset name with spaces") == "preset_name_with_spaces",
+      f"6e: spaces become underscores (got '{_sanitize('preset name with spaces')}')")
 
 _san_xss = _sanitize("<script>alert(1)</script>")
 check("<" not in _san_xss and ">" not in _san_xss,
@@ -945,25 +952,19 @@ _form7 = _load_form(_win7, _schema_str)
 recovery_path = _win7._recovery_file_path()
 
 if recovery_path:
-    # 7a: Recovery file that is valid JSON but a list, not a dict
-    # Known edge case: a list passes json.loads() but .get() on it raises
-    # AttributeError. This is harmless (file is deleted on next load) but
-    # documents the gap for future hardening.
+    # 7a: Recovery file that is valid JSON but a list, not a dict: ignored
+    # without a crash, and deleted as corrupt.
     recovery_path.write_text(json.dumps([1, 2, 3]), encoding="utf-8")
     try:
         _win7._check_for_recovery()
         check(True, "7a: list-as-recovery — no crash")
-    except (AttributeError, TypeError):
-        # Expected: .get() fails on list — not a security issue, just
-        # a robustness gap. The file is cleaned up on next valid load.
-        check(True, "7a: list-as-recovery — AttributeError (known edge case)")
-        # Clean up the file so subsequent tests start fresh
-        try:
-            recovery_path.unlink(missing_ok=True)
-        except OSError:
-            pass
     except Exception as e:
-        check(False, f"7a: list-as-recovery — unexpected crash: {e}")
+        check(False, f"7a: list-as-recovery — unexpected crash: {type(e).__name__}: {e}")
+    check(not recovery_path.exists(), "7a: list-as-recovery file is deleted")
+    try:
+        recovery_path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
     # 7b: Invalid JSON (corrupted bytes)
     recovery_path.write_text("{corrupted: not json!!!", encoding="utf-8")
@@ -1105,31 +1106,36 @@ _set_and_build(_form_str, "hello world", "string")
 cmd8, _ = _form_str.build_command()
 check(cmd8[0] == "echo", f"8a: cmd[0] is the binary (got '{cmd8[0]}')")
 
-# 8b-d: Start a QProcess and verify the contract
-_win_str._on_run_stop()
-app.processEvents()
+# 8b-d: Start a run and verify the contract. Record program/arguments at
+# start(), because echo can finish (and the process be cleared) before
+# the test gets to look at it.
+class _S8SpyProcess(QProcess):
+    started = []
 
-if _win_str.process is not None:
-    check(isinstance(_win_str.process, QProcess),
-          "8b: process is a QProcess instance")
+    def start(self, *a, **kw):
+        _S8SpyProcess.started.append((self.program(), list(self.arguments())))
+        return super().start(*a, **kw)
 
-    check(_win_str.process.program() == cmd8[0],
-          f"8c: QProcess.program() == cmd[0] (got '{_win_str.process.program()}')")
 
-    expected_args = cmd8[1:]
-    actual_args = _win_str.process.arguments()
-    check(list(actual_args) == expected_args,
-          f"8d: QProcess.arguments() == cmd[1:] (got {actual_args})")
+_s8_orig_qprocess = scaffold.QProcess
+scaffold.QProcess = _S8SpyProcess
+try:
+    _win_str._on_run_stop()
+    app.processEvents()
+finally:
+    scaffold.QProcess = _s8_orig_qprocess
 
-    # Stop it
-    if _win_str.process.state() != QProcess.ProcessState.NotRunning:
-        _win_str._on_run_stop()
-        app.processEvents()
-else:
-    # Process may have already finished (echo is fast)
-    check(True, "8b: process already finished (echo is fast) — verified via build_command()")
-    check(True, "8c: (skipped — process already finished)")
-    check(True, "8d: (skipped — process already finished)")
+check(len(_S8SpyProcess.started) == 1,
+      f"8b: running started exactly one QProcess (got {len(_S8SpyProcess.started)})")
+if _S8SpyProcess.started:
+    _s8_program, _s8_args = _S8SpyProcess.started[0]
+    check(_s8_program == cmd8[0],
+          f"8c: QProcess.program() == cmd[0] (got '{_s8_program}')")
+    check(_s8_args == cmd8[1:],
+          f"8d: QProcess.arguments() == cmd[1:] (got {_s8_args})")
+if _win_str.process is not None and _win_str.process.state() != QProcess.ProcessState.NotRunning:
+    _win_str._on_run_stop()
+    app.processEvents()
 
 
 # =====================================================================
@@ -1293,24 +1299,37 @@ _s10_schema_d = {
     "description": "<b>injected</b> picker desc",
     "arguments": [],
 }
-_s10_path_d = _write_schema("html_inject_picker", _s10_schema_d)
-_s10_win_d = scaffold.MainWindow()
-_s10_win_d._load_tool_path(_s10_path_d)
-app.processEvents()
-# Simulate the picker tooltip by checking the escape function directly
-_s10_escaped_desc = html.escape("<b>injected</b> picker desc")
-check("&lt;b&gt;" in _s10_escaped_desc,
-      "10d: html.escape correctly escapes <b> in tool picker description")
+_s10_dir_d = Path(_shared_tmp) / "s10_picker_tools"
+_s10_dir_d.mkdir(exist_ok=True)
+(_s10_dir_d / "html_inject_picker.json").write_text(json.dumps(_s10_schema_d), encoding="utf-8")
+_s10_orig_tools_dir = scaffold._tools_dir
+_s10_orig_bundled_tools_dir = scaffold._bundled_tools_dir
+scaffold._tools_dir = lambda: _s10_dir_d
+scaffold._bundled_tools_dir = lambda: _s10_dir_d / "_no_bundled_for_test"
+try:
+    _s10_win_d = scaffold.MainWindow()
+    _s10_win_d._show_picker()
+    _s10_win_d.picker.scan()
+    app.processEvents()
+    _s10_desc_tips = []
+    _s10_table = _s10_win_d.picker.table
+    for _s10_row in range(_s10_table.rowCount()):
+        _s10_item = _s10_table.item(_s10_row, 2)
+        if _s10_item is not None and "injected" in _s10_item.text():
+            _s10_desc_tips.append(_s10_item.toolTip())
+finally:
+    scaffold._tools_dir = _s10_orig_tools_dir
+    scaffold._bundled_tools_dir = _s10_orig_bundled_tools_dir
+check(len(_s10_desc_tips) == 1 and "&lt;b&gt;" in _s10_desc_tips[0] and "<b>" not in _s10_desc_tips[0],
+      f"10d: tool picker description tooltip is escaped (got {_s10_desc_tips!r})")
+_s10_win_d.close()
+_s10_win_d.deleteLater()
 
-# 10e: Tool picker binary tooltip ("not found" path) is escaped
-_s10_binary_val = "<script>alert(1)</script>"
-_s10_escaped_binary = html.escape(_s10_binary_val)
-check("&lt;script&gt;" in _s10_escaped_binary,
-      "10e: html.escape correctly escapes <script> in binary tooltip")
-# Verify the escaping is applied in the template
-_s10_tooltip_template = f"<p>'{html.escape(_s10_binary_val)}' not found in PATH. Install it or add its location to your PATH.</p>"
-check("<script>" not in _s10_tooltip_template,
-      f"10e: binary tooltip template contains no raw <script>: {_s10_tooltip_template!r}")
+# 10e: a binary carrying markup never reaches the picker's binary tooltip:
+# validation rejects <, > and the other metacharacters first.
+_s10_binary_errs = scaffold.validate_tool(dict(_s10_schema_d, binary="<script>alert(1)</script>"))
+check(any("metacharacters" in e for e in _s10_binary_errs),
+      f"10e: a binary containing markup is rejected ({_s10_binary_errs})")
 
 # 10f: Preset picker description tooltip is escaped
 _s10_preset_desc = "<b><font size=72>CLICK HERE</font></b>"
@@ -1707,6 +1726,155 @@ for _s14_pat in (r"^(\w+\.)+\w+$", r"(\d{1,3}\.){3}\d{1,3}", r"^(https?://)?[\w.
                  r"(\d{1,3}(?:\.\d{1,3}){3})", r"^[a-zA-Z0-9_-]+$"):
     check(not scaffold._pattern_is_redos_prone(_s14_pat)[0],
           f"14b: {_s14_pat!r} is still accepted")
+
+
+# =====================================================================
+print("\n=== SECTION 15: Review fixes — validation, recovery files, CLI ===")
+# =====================================================================
+import subprocess  # noqa: E402  (tests only; scaffold.py itself never uses it)
+
+# 15a: alternation repeated through extra parens or an open {n,} bound.
+# Both double their run time per input character (0.17 s at 22 chars).
+for _s15_pat in (r"^(a|a){2,}$", r"^((a|a))+$"):
+    check(scaffold._pattern_is_redos_prone(_s15_pat)[0],
+          f"15a: {_s15_pat!r} is flagged as ReDoS-prone")
+check(not scaffold._pattern_is_redos_prone(r"^(a|aa){1,50}$")[0],
+      "15a: a bounded {1,50} alternation is still accepted")
+
+
+def _s15_tool(**top):
+    d = {"tool": "t15", "binary": "echo", "description": "",
+         "arguments": [{"name": "A", "flag": "--a", "type": "string"}]}
+    d.update(top)
+    return d
+
+
+# 15b: a tool name becomes a presets/ folder: no trailing dot, no Windows device names
+for _s15_name in ("nmap.", "CON", "nul", "COM1", "lpt9", "aux.json"):
+    check(any("tool" in e for e in scaffold.validate_tool(_s15_tool(tool=_s15_name))),
+          f"15b: tool name {_s15_name!r} is rejected")
+for _s15_name in ("Console", "Docker Compose", "nmap.v2", "COM10"):
+    check(scaffold.validate_tool(_s15_tool(tool=_s15_name)) == [],
+          f"15b: tool name {_s15_name!r} is still accepted")
+
+# 15c: a Windows absolute path needs a drive letter
+check(any("absolute" in e for e in scaffold.validate_tool(_s15_tool(binary="1:\\foo\\x.exe"))),
+      "15c: '1:\\foo' is not treated as an absolute path")
+check(scaffold.validate_tool(_s15_tool(binary="C:\\Tools\\x.exe")) == [],
+      "15c: 'C:\\Tools\\x.exe' is still accepted")
+
+# 15d: a validation pattern must be a string that compiles
+_s15_arg = {"name": "A", "flag": "--a", "type": "password", "validation": "[unclosed"}
+check(any("not a valid regex" in e for e in scaffold.validate_tool(_s15_tool(arguments=[_s15_arg]))),
+      "15d: an invalid validation regex is rejected at load")
+_s15_arg = {"name": "A", "flag": "--a", "type": "string", "validation": 5}
+check(any("must be a string" in e for e in scaffold.validate_tool(_s15_tool(arguments=[_s15_arg]))),
+      "15d: a non-string validation is rejected at load")
+
+# 15e: _atomic_write_json leaves no temp file when the data can't be serialised
+_s15_dir = Path(tempfile.mkdtemp(prefix="s15_"))
+try:
+    scaffold._atomic_write_json(_s15_dir / "out.json", {"x": object()})
+    check(False, "15e: unserialisable data raises")
+except TypeError:
+    check(True, "15e: unserialisable data raises TypeError")
+check(list(_s15_dir.iterdir()) == [],
+      f"15e: no temp debris after a TypeError ({[p.name for p in _s15_dir.iterdir()]})")
+
+# 15f: an explicit mode is applied; os.umask is never called during a write
+_s15_umask_calls = []
+_s15_real_umask = os.umask
+os.umask = lambda m: (_s15_umask_calls.append(m), _s15_real_umask(m))[1]
+try:
+    scaffold._atomic_write_json(_s15_dir / "priv.json", {"a": 1}, mode=0o600)
+    scaffold._atomic_write_json(_s15_dir / "plain.json", {"a": 1})
+finally:
+    os.umask = _s15_real_umask
+check(_s15_umask_calls == [], f"15f: no process-wide umask change during writes ({_s15_umask_calls})")
+if sys.platform != "win32":
+    check((_s15_dir / "priv.json").stat().st_mode & 0o777 == 0o600, "15f: mode=0o600 is applied")
+shutil.rmtree(_s15_dir, ignore_errors=True)
+
+# 15g-i: recovery files in the shared temp dir
+_win15 = scaffold.MainWindow()
+_form15 = _load_form(_win15, _schema_str)
+_s15_rec = _win15._recovery_file_path()
+_s15_valid = json.dumps({"--input": "x", "_recovery_timestamp": time.time()})
+
+# 15g: an oversized recovery file is never read into memory, and is removed
+_s15_rec.write_text(_s15_valid + " " * (scaffold.MAX_PRESET_SIZE + 10), encoding="utf-8")
+_s15_reads = []
+_s15_real_read = scaffold._read_recovery_text
+
+
+def _s15_spy_read(p):
+    try:
+        return _s15_real_read(p)
+    except ValueError as e:
+        _s15_reads.append(str(e))
+        raise
+
+
+scaffold._read_recovery_text = _s15_spy_read
+try:
+    _win15._check_for_recovery()
+finally:
+    scaffold._read_recovery_text = _s15_real_read
+check(_s15_reads and "too large" in _s15_reads[0], f"15g: oversized recovery file refused ({_s15_reads})")
+check(not _s15_rec.exists(), "15g: oversized recovery file is deleted")
+
+# 15h: a file this user doesn't own is left alone by startup cleanup
+# (the ownership check itself is POSIX-only; simulate it everywhere)
+_s15_rec.write_text(json.dumps({"_recovery_timestamp": 0}), encoding="utf-8")
+_s15_real_owned = scaffold._owned_privately
+_s15_had_getuid = hasattr(os, "getuid")
+if not _s15_had_getuid:
+    os.getuid = lambda: 1000
+scaffold._owned_privately = lambda st, uid: False
+try:
+    _win15._cleanup_stale_recovery_files()
+    check(_s15_rec.exists(), "15h: someone else's expired-looking recovery file is not touched")
+    _win15._check_for_recovery()
+    check(_s15_rec.exists(), "15h: someone else's recovery file is not loaded or deleted")
+finally:
+    scaffold._owned_privately = _s15_real_owned
+    if not _s15_had_getuid:
+        del os.getuid
+
+# 15i: our own expired file is still cleaned up
+_win15._cleanup_stale_recovery_files()
+check(not _s15_rec.exists(), "15i: our own expired recovery file is removed at startup")
+
+# 15j: a symlink at the recovery name is never followed
+_s15_target = Path(_shared_tmp) / "s15_symlink_target.json"
+_s15_target.write_text(_s15_valid, encoding="utf-8")
+try:
+    _s15_rec.symlink_to(_s15_target)
+    _s15_can_link = True
+except (OSError, NotImplementedError):
+    _s15_can_link = False  # Windows without symlink privilege
+if _s15_can_link:
+    try:
+        scaffold._read_recovery_text(_s15_rec)
+        check(False, "15j: a symlinked recovery file is refused")
+    except scaffold._NotOurFile:
+        check(True, "15j: a symlinked recovery file is refused")
+    _win15._cleanup_stale_recovery_files()
+    check(_s15_target.exists(), "15j: cleanup never deletes through a symlink")
+    _s15_rec.unlink()
+else:
+    check(True, "15j: skipped (cannot create symlinks here)")
+_win15.close()
+_win15.deleteLater()
+
+# 15k: GUI launch rejects unknown options and leaves Qt's own options to Qt
+_s15_env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+_s15_r = subprocess.run([sys.executable, str(Path(__file__).parent / "scaffold.py"),
+                         "-platform", "offscreen", "--no-such-option"],
+                        capture_output=True, text=True, timeout=60, env=_s15_env)
+check(_s15_r.returncode == 1 and "unknown option '--no-such-option'" in _s15_r.stderr,
+      f"15k: unknown option rejected (rc={_s15_r.returncode}, stderr={_s15_r.stderr.strip()[:120]!r})")
+check("-platform" not in _s15_r.stderr, "15k: '-platform' is not mistaken for a schema path")
 
 
 # =====================================================================

@@ -14,7 +14,14 @@
             "delay": 0
         }
     ],
-    "variables": [],
+    "variables": [
+        {
+            "name": "Target",
+            "flag": "TARGET",
+            "type_hint": "string",
+            "apply_to": "all"
+        }
+    ],
     "loop_mode": false,
     "stop_on_error": true
 }

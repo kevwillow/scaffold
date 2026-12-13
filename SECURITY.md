@@ -22,7 +22,7 @@ Scaffold is maintained by one person as a hobby, so I can't promise a response t
 Scaffold's job is to turn form fields into an argument list and hand it to `QProcess` without a shell. Things that break that promise are in scope, for example:
 
 - getting shell syntax, an extra argument or a flag injected into the command through a field, a preset, a cascade variable, a cascade capture or the Additional Flags box
-- a cascade or preset file that reads or writes outside the Scaffold folders
+- a cascade or preset file that reads or writes outside the Scaffold folders without asking. A cascade can name a schema or preset by absolute path, so one you import or drop onto the window lists any such path and asks before loading. A cascade already in your `cascades/` folder, or one you run with `--run-cascade`, is treated as your own and loads without asking
 - "Copy as Bash / PowerShell / CMD" output that a shell would interpret differently from what the preview shows
 - a password value showing up unmasked in the preview, output, history or clipboard
 - crash-recovery or history files that leak data to other users on the same machine

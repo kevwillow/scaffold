@@ -166,12 +166,12 @@ def normalize_then_validate_is_stable(data):
 @given(json_value)
 def validate_tool_handles_any_json(data):
     # The tool picker calls validate_tool on whatever parsed out of a file.
-    if isinstance(data, dict):
-        assert isinstance(scaffold.validate_tool(data), list)
-    else:
-        # Non-dict top level: normalize_tool raises TypeError by contract,
-        # validate_tool must still answer with an error list, not crash.
-        assert isinstance(scaffold.validate_tool(data) if isinstance(data, dict) else ["x"], list)
+    # A non-dict top level (normalize_tool raises TypeError on it by
+    # contract) must still get an error list back, not a crash.
+    errors = scaffold.validate_tool(data)
+    assert isinstance(errors, list)
+    if not isinstance(data, dict):
+        assert errors, f"non-dict {type(data).__name__} accepted as a schema"
 
 
 @MANY
@@ -249,8 +249,12 @@ def read_user_json_rejects_cleanly(data):
 def parse_run_cascade_never_raises(extra):
     argv = ["--run-cascade", "c.json", *extra]
     parsed, err = scaffold._parse_run_cascade_args(argv)
-    assert (err is None) != (parsed == {} or "cascade_path" not in parsed) or isinstance(err, (str, type(None)))
     assert isinstance(parsed, dict)
+    # Exactly one outcome: a usable result, or an error message and nothing else.
+    if err is None:
+        assert isinstance(parsed.get("cascade_path"), str), parsed
+    else:
+        assert isinstance(err, str) and err and parsed == {}, (parsed, err)
 
 
 # --- 2: Copy-as formatters round-trip through a real shell -----------------
@@ -269,11 +273,12 @@ def _argv_roundtrip(fmt_name, make_script, runner):
         with tempfile.NamedTemporaryFile("w", suffix=make_script[0], delete=False, encoding="utf-8") as f:
             f.write(make_script[1](text))
             path = f.name
+        r = None  # set before try: a TimeoutExpired leaves it unassigned
         try:
             r = subprocess.run(runner(path), capture_output=True, text=True, timeout=30)
             got = json.loads(r.stdout)
         except Exception as e:  # noqa: BLE001 - a crash here is a finding
-            raise AssertionError(f"{fmt_name}: {args!r} -> {text!r}\n  stdout={r.stdout!r} stderr={r.stderr[:200]!r}") from e
+            raise AssertionError(f"{fmt_name}: {args!r} -> {text!r}\n  stdout={getattr(r, 'stdout', None)!r} stderr={(getattr(r, 'stderr', None) or '')[:200]!r}") from e
         finally:
             os.unlink(path)
         assert got == args, f"{fmt_name}: {args!r} parsed back as {got!r} from {text!r}"
@@ -306,12 +311,13 @@ def powershell_roundtrip():
         with tempfile.NamedTemporaryFile("w", suffix=".ps1", delete=False, encoding="utf-8") as f:
             f.write(text + "\n")
             path = f.name
+        r = None  # set before try: a TimeoutExpired leaves it unassigned
         try:
             r = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-File", path],
                                capture_output=True, text=True, timeout=30)
             got = json.loads(r.stdout)
         except Exception as e:  # noqa: BLE001
-            raise AssertionError(f"powershell: {args!r} -> {text!r}\n  stdout={r.stdout!r} stderr={r.stderr[:200]!r}") from e
+            raise AssertionError(f"powershell: {args!r} -> {text!r}\n  stdout={getattr(r, 'stdout', None)!r} stderr={(getattr(r, 'stderr', None) or '')[:200]!r}") from e
         finally:
             os.unlink(path)
         assert got == args, f"powershell: {args!r} parsed back as {got!r} from {text!r}"
@@ -331,12 +337,13 @@ def cmd_roundtrip():
         with tempfile.NamedTemporaryFile("w", suffix=".bat", delete=False, encoding="utf-8") as f:
             f.write("@echo off\n" + text + "\n")
             path = f.name
+        r = None  # set before try: a TimeoutExpired leaves it unassigned
         try:
             r = subprocess.run([os.environ.get("COMSPEC", "cmd.exe"), "/c", path],
                                capture_output=True, text=True, timeout=30)
             got = json.loads(r.stdout)
         except Exception as e:  # noqa: BLE001
-            raise AssertionError(f"cmd: {args!r} -> {text!r}\n  stdout={r.stdout!r} stderr={r.stderr[:200]!r}") from e
+            raise AssertionError(f"cmd: {args!r} -> {text!r}\n  stdout={getattr(r, 'stdout', None)!r} stderr={(getattr(r, 'stderr', None) or '')[:200]!r}") from e
         finally:
             os.unlink(path)
         assert got == args, f"cmd: {args!r} parsed back as {got!r} from {text!r}"

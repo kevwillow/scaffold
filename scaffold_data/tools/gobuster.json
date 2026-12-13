@@ -92,7 +92,7 @@
           "type": "string",
           "description": "Positive status codes (overwritten with status-codes-blacklist if set)",
           "required": false,
-          "default": "200,204,301,302,307,401,403",
+          "default": null,
           "choices": null,
           "group": "status_filter",
           "depends_on": null,

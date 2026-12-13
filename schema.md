@@ -1,4 +1,4 @@
-# CLGUI JSON Schema Specification
+# Scaffold JSON Schema Specification
 
 Version: 1.0
 
@@ -11,13 +11,13 @@ Each CLI tool is described by a single `.json` file placed in the `tools/` direc
 
 | Field         | Type             | Required | Description                                                                 |
 |---------------|------------------|----------|-----------------------------------------------------------------------------|
-| `_format`     | string           | yes      | Must be `"scaffold_schema"`. Format marker to distinguish tool schemas from presets and other JSON files. Must be the first key in the file. |
+| `_format`     | string           | yes      | Must be `"scaffold_schema"`. Format marker to distinguish tool schemas from presets and other JSON files. Put it first in the file by convention. A file without it opens only after a "Load anyway?" warning. |
 | `tool`        | string           | yes      | Human-readable tool name displayed in the window title.                     |
 | `binary`      | string           | yes      | Executable name or absolute path (e.g. `"nmap"`, `"/usr/bin/nmap"`). For script-based tools, use the script's filename (e.g. `"rayhunter.py"`, `"deploy.sh"`, `"build.bat"`) — see note below. |
 | `description` | string           | yes      | One-line description shown in the UI header.                                |
 | `subcommands` | array or null    | no       | List of subcommand objects. `null` or omitted for tools without subcommands.|
 | `arguments`   | array            | yes      | List of argument objects. For tools with subcommands, these are global flags.|
-| `elevated`    | string or null   | no       | Elevation mode: `"optional"` (some features need root), `"always"` (tool requires root), or `null` (no elevation needed). |
+| `elevated`    | string or null   | no       | Elevation mode: `"optional"` (some features need root), `"always"` (tool requires root), or `null` (no elevation needed). `"never"` is also accepted and means the same as `null`. |
 
 ```json
 {
@@ -83,7 +83,7 @@ All arguments sharing the same `group` string are presented as radio-exclusive. 
 
 ### Dependencies
 
-When `depends_on` names another argument's `flag`, the dependent argument is disabled (greyed out) until the parent argument is active (checked/filled). Circular dependencies are invalid and should be rejected at load time.
+When `depends_on` names another argument's `flag`, the dependent argument is disabled (greyed out) until the parent argument is active (checked/filled). The parent must be in the same argument list, or, for a subcommand argument, in the top-level arguments. Circular dependencies, including a flag that depends on itself, are invalid and should be rejected at load time.
 
 ---
 
@@ -194,7 +194,7 @@ Presets live under `presets/<tool>/<name>.json` and capture a saved form configu
 |-----------------|----------------|----------|----------------------------------------------------------------------------------------------------------|
 | `_format`       | string         | no       | Must be `"scaffold_preset"` when present. Format marker used to distinguish presets from tool schemas and cascades. |
 | `_tool`         | string         | no       | The tool name this preset was made for (copied from the schema's `tool` field). When present and non-matching, Scaffold warns before loading or importing so flags from a different tool don't get applied silently. Absent in legacy presets — treated as unknown and silently allowed. |
-| `_schema_hash`  | string         | no       | Hash of the schema at save time. When present and non-matching, Scaffold warns that some fields may not have loaded. |
+| `_schema_hash`  | string         | no       | Hash of the schema at save time. When present and non-matching, Scaffold warns that some fields may not have loaded. The placeholder `"00000000"` means "unknown" and skips the check. |
 | `_subcommand`   | string or null | no       | Subcommand name this preset targets, or `null` for global-only presets.                                  |
 | `_description`  | string         | no       | Short human-readable summary shown in the preset picker.                                                 |
 | `_elevated`     | bool           | no       | Whether the preset was saved with elevation enabled.                                                     |

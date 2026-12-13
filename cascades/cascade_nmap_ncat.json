@@ -6,10 +6,20 @@
   "stop_on_error": true,
   "variables": [
     {
-      "name": "Target Host",
+      "name": "Target (nmap)",
+      "flag": "TARGET",
+      "type_hint": "string",
+      "apply_to": [
+        0
+      ]
+    },
+    {
+      "name": "Target (ncat)",
       "flag": "HOST",
       "type_hint": "string",
-      "apply_to": "all"
+      "apply_to": [
+        1
+      ]
     }
   ],
   "steps": [

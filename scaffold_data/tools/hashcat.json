@@ -1167,7 +1167,7 @@
       "type": "integer",
       "description": "Sets size in MB to cache from the wordfile to X",
       "required": false,
-      "default": 33554432,
+      "default": 32,
       "choices": null,
       "group": null,
       "depends_on": null,
