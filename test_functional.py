@@ -34595,6 +34595,76 @@ scaffold._create_settings().remove("cascade")
 
 
 # =====================================================================
+# Section 248
+# =====================================================================
+print("\n=== SECTION 248: A preset can't silently turn on elevation ===")
+
+_s248_dir = Path(tempfile.mkdtemp(prefix="scaffold_test248_"))
+_s248_data = {
+    "_format": "scaffold_schema", "tool": "s248", "binary": "s248bin",
+    "description": "d", "elevated": "optional", "subcommands": None,
+    "arguments": [{"name": "V", "flag": "-v", "type": "boolean"}],
+}
+_s248_tool = _s248_dir / "s248.json"
+_s248_tool.write_text(json.dumps(_s248_data), encoding="utf-8")
+
+
+def _s248_preset(name, elevated):
+    p = _s248_dir / f"{name}.json"
+    p.write_text(json.dumps({
+        "_format": "scaffold_preset", "_tool": "s248", "_subcommand": None,
+        "_schema_hash": scaffold.schema_hash(_s248_data), "_elevated": elevated, "-v": True,
+    }), encoding="utf-8")
+    return str(p)
+
+
+_s248_up = _s248_preset("up", True)
+_s248_down = _s248_preset("down", False)
+_s248_asked = []
+_s248_answer = [QMessageBox.StandardButton.No]
+_s248_orig_question = QMessageBox.question
+_s248_orig_already = scaffold._check_already_elevated
+
+
+def _s248_question(parent, title, text, *args, **kwargs):
+    if title == "Preset Turns On Elevation":
+        _s248_asked.append(text)
+        return _s248_answer[0]
+    return _s248_orig_question(parent, title, text, *args, **kwargs)
+
+
+QMessageBox.question = staticmethod(_s248_question)
+scaffold._check_already_elevated = lambda: False
+try:
+    _s248_win = scaffold.MainWindow(tool_path=str(_s248_tool))
+    _s248_chk = _s248_win.form.elevation_check
+
+    # 248a: a preset that turns elevation on asks; No leaves it off
+    _s248_win._apply_preset_from_path(_s248_up)
+    check(len(_s248_asked) == 1 and not _s248_chk.isChecked()
+          and bool(_s248_win.form.get_field_value((_s248_win.form.GLOBAL, "-v"))),
+          f"248a: asked once, No keeps elevation off, the rest loads (asked {len(_s248_asked)})")
+
+    # 248b: Yes keeps it on
+    _s248_answer[0] = QMessageBox.StandardButton.Yes
+    _s248_win._apply_preset_from_path(_s248_up)
+    check(len(_s248_asked) == 2 and _s248_chk.isChecked(), "248b: Yes keeps elevation on")
+
+    # 248c: no prompt when elevation is already on, or the preset turns it off
+    _s248_win._apply_preset_from_path(_s248_up)
+    _s248_win._apply_preset_from_path(_s248_down)
+    check(len(_s248_asked) == 2 and not _s248_chk.isChecked(),
+          f"248c: no prompt when nothing new is turned on (asked {len(_s248_asked)})")
+finally:
+    QMessageBox.question = _s248_orig_question
+    scaffold._check_already_elevated = _s248_orig_already
+    _s248_win.close()
+    _s248_win.deleteLater()
+    app.processEvents()
+shutil.rmtree(_s248_dir, ignore_errors=True)
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
