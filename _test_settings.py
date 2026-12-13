@@ -18,7 +18,10 @@
 
 Importing this module points SCAFFOLD_SETTINGS_FILE at a throwaway INI file
 (removed at exit), so the suite never reads or writes the Windows registry,
-~/.config/Scaffold or the macOS preferences. Import it before scaffold.
+~/.config/Scaffold or the macOS preferences. Recovery files follow the
+settings file there, and the run gets its own temp folder (also for any
+subprocess it starts), so cleaning up recovery files can never delete a
+real session's. Import it before scaffold.
 """
 
 import atexit
@@ -29,3 +32,8 @@ import tempfile
 _dir = tempfile.mkdtemp(prefix="scaffold_test_settings_")
 atexit.register(shutil.rmtree, _dir, ignore_errors=True)
 os.environ["SCAFFOLD_SETTINGS_FILE"] = os.path.join(_dir, "scaffold.ini")
+_tmp = os.path.join(_dir, "tmp")
+os.makedirs(_tmp)
+for _var in ("TMPDIR", "TEMP", "TMP"):
+    os.environ[_var] = _tmp
+tempfile.tempdir = _tmp
