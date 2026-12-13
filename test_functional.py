@@ -34826,8 +34826,25 @@ _s247_tmp = Path(tempfile.gettempdir()).resolve()
 check(_s247_rdir_fn is not None and _s247_rpath is not None
       and _s247_rpath.resolve().parent == _s247_rdir_fn().resolve()
       and not _s247_rpath.resolve().is_relative_to(_s247_tmp)
-      and _s247_rpath.resolve().is_relative_to(scaffold._user_data_root().resolve()),
-      f"247a: recovery file is in a private folder under the data root ({_s247_rpath})")
+      and _s247_rpath.resolve().is_relative_to(
+          Path(os.environ["SCAFFOLD_SETTINGS_FILE"]).parent.resolve()),
+      f"247a: recovery file is in a private folder next to the test settings ({_s247_rpath})")
+# Without SCAFFOLD_SETTINGS_FILE it is <data root>/recovery (section 249 keeps
+# test runs off that folder)
+_s247_env_saved = os.environ.pop("SCAFFOLD_SETTINGS_FILE")
+_s247_real_existed = (scaffold._user_data_root() / "recovery").exists()
+try:
+    _s247_real = _s247_rdir_fn() if _s247_rdir_fn is not None else None
+finally:
+    os.environ["SCAFFOLD_SETTINGS_FILE"] = _s247_env_saved
+check(_s247_real is not None
+      and _s247_real.resolve() == (scaffold._user_data_root() / "recovery").resolve(),
+      f"247a: normally the recovery folder is under the data root ({_s247_real})")
+if _s247_real is not None and not _s247_real_existed:
+    try:
+        _s247_real.rmdir()  # don't leave a folder this check created
+    except OSError:
+        pass
 if _s247_posix and _s247_rdir_fn is not None:
     check(_s247_stat.S_IMODE(os.stat(_s247_rdir_fn()).st_mode) == 0o700,
           "247a: the recovery folder is 0700")
@@ -35003,6 +35020,50 @@ check(_s247_outside == [_s247_sib],
       f"247h: a file next to scaffold.py is outside; tools/ is inside ({_s247_outside!r})")
 
 shutil.rmtree(_s247_dir, ignore_errors=True)
+
+
+# =====================================================================
+# Section 249
+# =====================================================================
+print("\n=== SECTION 249: A test run never deletes a real session's recovery files ===")
+
+import _test_settings as _s249_ts  # noqa: E402
+
+_s249_private = Path(_s249_ts._dir).resolve()
+_s249_system_tmp = Path(_s249_ts._dir).resolve().parent   # where mkdtemp put it
+_s249_real_rdir = scaffold._user_data_root() / "recovery"
+
+# 249a: the run's temp folder and recovery folder are its own
+check(Path(tempfile.gettempdir()).resolve().is_relative_to(_s249_private),
+      f"249a: the test run has a private temp folder ({tempfile.gettempdir()})")
+_s249_rdir = scaffold._recovery_dir()
+check(_s249_rdir is not None and _s249_rdir.resolve().is_relative_to(_s249_private),
+      f"249a: recovery files follow SCAFFOLD_SETTINGS_FILE ({_s249_rdir})")
+
+# 249b: a real session's recovery files, in the system temp folder and in the
+# real data folder, survive the suite's cleanup
+_s249_planted = [_s249_system_tmp / "scaffold_recovery_s249user_tool.json",
+                 _s249_real_rdir / "s249_real_session.json"]
+_s249_made = []
+for _s249_p in _s249_planted:
+    try:
+        _s249_p.parent.mkdir(parents=True, exist_ok=True)
+        _s249_p.write_text("{}", encoding="utf-8")
+        _s249_made.append(_s249_p)
+    except OSError:
+        pass
+try:
+    _cleanup_recovery_files()
+    check(_s249_made and all(p.exists() for p in _s249_made),
+          f"249b: cleanup leaves real recovery files alone "
+          f"({[(str(p), p.exists()) for p in _s249_made]})")
+finally:
+    for _s249_p in _s249_made:
+        _s249_p.unlink(missing_ok=True)
+    try:
+        _s249_real_rdir.rmdir()  # only if it is now empty
+    except OSError:
+        pass
 
 
 # =====================================================================

@@ -456,8 +456,13 @@ def _recovery_dir() -> Path | None:
     and see which tools we use. On POSIX it is 0700 and must be ours; a
     folder owned by someone else, or a symlink, is refused, which turns
     recovery off rather than sharing it.
+
+    When SCAFFOLD_SETTINGS_FILE points the settings elsewhere (a test run, a
+    headless run's private copy), recovery files go next to that file too, so
+    such a run never reads or deletes the user's own recovery files.
     """
-    d = _user_data_root() / "recovery"
+    override = os.environ.get("SCAFFOLD_SETTINGS_FILE")
+    d = (Path(override).parent if override else _user_data_root()) / "recovery"
     try:
         d.mkdir(mode=0o700, exist_ok=True)
         st = os.lstat(d)
