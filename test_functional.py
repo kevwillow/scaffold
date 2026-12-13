@@ -34669,6 +34669,80 @@ shutil.rmtree(_s248_dir, ignore_errors=True)
 
 
 # =====================================================================
+# Section 246
+# =====================================================================
+print("\n=== SECTION 246: ReDoS and binary checks ===")
+
+# 246a: the ReDoS check catches shapes measured to blow up, and still
+# allows realistic patterns (timings in the commit message)
+for _s246_p in (r"^((a)+)+$", r"^((ab)+)+$", r"^(a|a){1,30}$", r"^(a|a){20}$"):
+    check(scaffold._pattern_is_redos_prone(_s246_p)[0],
+          f"246a: {_s246_p} is flagged as ReDoS-prone")
+for _s246_p in (r"^(a+a)+$", r"^(a|a){1,9}$", r"^(\w+\.)+com$",
+                r"^(\d{1,3}\.){3}\d{1,3}$", r"^([a-z0-9-]+\.)+[a-z]{2,}$", r"^(ab|cd)$"):
+    check(not scaffold._pattern_is_redos_prone(_s246_p)[0],
+          f"246a: {_s246_p} is not flagged")
+
+# 246b: validate_tool rejects a schema whose validation pattern is one of them
+_s246_errs = scaffold.validate_tool({
+    "tool": "s246", "binary": "s246bin", "description": "d", "subcommands": None,
+    "arguments": [{"name": "A", "flag": "--a", "type": "string", "validation": r"^((a)+)+$"}],
+})
+check(any("validation" in e for e in _s246_errs), f"246b: validate_tool rejects ((a)+)+ ({_s246_errs})")
+
+# 246c: a slow pattern the check can't catch (polynomial backtracking, no
+# groups) must not freeze the form: typing, the Run-button check and the
+# run itself finish. Run in a child process so an unfixed build times out
+# instead of hanging the suite.
+_s246_code = r'''
+import os, sys, time
+sys.path.insert(0, os.getcwd())
+import _test_settings  # noqa: F401
+from PySide6.QtWidgets import QApplication
+import scaffold
+app = QApplication.instance() or QApplication(sys.argv)
+tool = scaffold.normalize_tool({"tool": "s246", "binary": "s246bin", "description": "d",
+    "subcommands": None, "arguments": [
+        {"name": "Slow", "flag": "--slow", "type": "string", "validation": "^" + "a*" * 12 + "$"},
+        {"name": "Num", "flag": "--num", "type": "string", "validation": "^[0-9]+$"}]})
+assert not scaffold.validate_tool(tool), scaffold.validate_tool(tool)
+f = scaffold.ToolForm(tool)
+t = time.monotonic()
+f._set_field_value((f.GLOBAL, "--slow"), "a" * 60 + "!")
+f._set_field_value((f.GLOBAL, "--num"), "12x")
+bad = f.invalid_fields()
+f._set_field_value((f.GLOBAL, "--slow"), "a" * 61 + "!")
+bad2 = f.invalid_fields()
+print("OK", round(time.monotonic() - t, 1), [k[1] for k in bad], [k[1] for k in bad2])
+'''
+import subprocess as _s246_subprocess
+_s246_env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+try:
+    _s246_r = _s246_subprocess.run([sys.executable, "-c", _s246_code], cwd=str(Path(__file__).resolve().parent),
+                                   capture_output=True, text=True, timeout=60, env=_s246_env)
+    _s246_out = _s246_r.stdout.strip().splitlines()[-1] if _s246_r.stdout.strip() else _s246_r.stderr[-300:]
+except _s246_subprocess.TimeoutExpired:
+    _s246_out = "TIMEOUT (form froze on the slow pattern)"
+check(_s246_out.startswith("OK") and "['--num']" in _s246_out,
+      f"246c: a slow validation pattern doesn't freeze the form, and normal "
+      f"patterns still flag bad input ({_s246_out!r})")
+
+# 246d: cmd.exe runs "tool.bat." and "tool.bat " as tool.bat, so the batch
+# argument check must see through trailing dots and spaces
+for _s246_name in ("tool.bat.", "tool.bat ", "tool.cmd. ", "tool.BAT.."):
+    _s246_err = scaffold._batch_file_arg_error(
+        [os.path.join(tempfile.gettempdir(), _s246_name), "x&calc"], windows=True)
+    check(_s246_err is not None, f"246d: {_s246_name!r} is treated as a batch file")
+
+# 246e: % and ^ in "binary" are rejected; cmd.exe expands %VAR% and eats ^ in a
+# batch file's path, so a different file would run than the one shown
+for _s246_bin in (r"C:\tools\a%OS%b\t.bat", r"C:\tools\c^d\t.bat", "tool%X%"):
+    _s246_errs = scaffold.validate_tool({"tool": "s246", "binary": _s246_bin, "description": "d",
+                                         "subcommands": None, "arguments": []})
+    check(any("binary" in e for e in _s246_errs), f"246e: binary {_s246_bin!r} is rejected ({_s246_errs})")
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
