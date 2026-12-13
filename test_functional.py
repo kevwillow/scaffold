@@ -34162,6 +34162,9 @@ _s243_win.close()
 _s243_win.deleteLater()
 app.processEvents()
 shutil.rmtree(_s243_dir, ignore_errors=True)
+
+
+# =====================================================================
 # Section 241
 # =====================================================================
 print("\n=== SECTION 241: Ask before stopping a running command ===")
