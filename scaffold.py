@@ -2752,10 +2752,14 @@ class ToolForm(QWidget):
 
         return preset
 
-    def apply_values(self, preset: dict) -> bool:
+    def apply_values(self, preset: dict, *, clear_passwords: bool = False) -> bool:
         """Apply a preset dict to the form, resetting unmentioned fields to defaults.
 
         Returns True if the current schema contains any password fields (which are never saved and must be re-entered after any preset/history restore).
+        Password fields are left as they are unless clear_passwords is set:
+        a preset or history entry the user loads clears them, so a password
+        typed for one target isn't sent to the next. A running cascade keeps
+        them between steps.
         """
         self.blockSignals(True)
 
@@ -2783,6 +2787,8 @@ class ToolForm(QWidget):
         for key, field in self.fields.items():
             if field["arg"]["type"] == "password":
                 had_passwords = True
+                if clear_passwords:
+                    self._set_field_value(key, None)
                 continue
             scope, flag = key
             if scope == self.GLOBAL:
@@ -9432,7 +9438,7 @@ class CascadeSidebar(QDockWidget):
                         f"Preset not loaded: {preset_name} \u2014 {first_err}"
                     )
                     return
-                had_pw = self._main_window.form.apply_values(preset_data)
+                had_pw = self._main_window.form.apply_values(preset_data, clear_passwords=True)
                 # Schema-hash warning (interactive, non-blocking). Mirrors
                 # _on_load_preset UI semantics — slot click is human-initiated,
                 # so warn via status bar rather than halt like _chain_advance
@@ -12352,7 +12358,7 @@ class MainWindow(QMainWindow):
             if btn != QMessageBox.StandardButton.Yes:
                 return
 
-        had_pw = self.form.apply_values(preset)
+        had_pw = self.form.apply_values(preset, clear_passwords=True)
         self._default_form_snapshot = self.form.serialize_values()
 
         # Check schema hash for version mismatch
@@ -13244,7 +13250,7 @@ class MainWindow(QMainWindow):
             return
         dlg = HistoryDialog(self.data["tool"], history, parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.selected_entry is not None:
-            had_pw = self.form.apply_values(dlg.selected_entry["preset_data"])
+            had_pw = self.form.apply_values(dlg.selected_entry["preset_data"], clear_passwords=True)
             self._default_form_snapshot = self.form.serialize_values()
             if had_pw:
                 self._show_status(

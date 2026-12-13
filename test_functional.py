@@ -34053,6 +34053,59 @@ shutil.rmtree(_s239_dir, ignore_errors=True)
 
 
 # =====================================================================
+# Section 240
+# =====================================================================
+print("\n=== SECTION 240: Loading a preset clears typed passwords ===")
+
+_s240_dir = Path(tempfile.mkdtemp(prefix="scaffold_test240_"))
+_s240_data = {
+    "_format": "scaffold_schema", "tool": "s240", "binary": "s240bin",
+    "description": "d", "elevated": None, "subcommands": None,
+    "arguments": [
+        {"name": "Host", "flag": "--host", "type": "string"},
+        {"name": "Pass", "flag": "--pass", "type": "password"},
+    ],
+}
+_s240_tool = _s240_dir / "s240.json"
+_s240_tool.write_text(json.dumps(_s240_data), encoding="utf-8")
+_s240_preset = _s240_dir / "host_b.json"
+_s240_preset.write_text(json.dumps({
+    "_format": "scaffold_preset", "_tool": "s240", "_subcommand": None,
+    "_schema_hash": scaffold.schema_hash(_s240_data), "--host": "host-b",
+}), encoding="utf-8")
+_s240_win = scaffold.MainWindow(tool_path=str(_s240_tool))
+_s240_f = _s240_win.form
+_s240_pk = (_s240_f.GLOBAL, "--pass")
+
+# 240a: loading a preset clears a password typed for the previous target,
+# so it isn't sent to the preset's host (the status already says re-enter)
+_s240_f._set_field_value((_s240_f.GLOBAL, "--host"), "host-a")
+_s240_f._set_field_value(_s240_pk, "secret-for-a")
+_s240_win._apply_preset_from_path(str(_s240_preset))
+check(_s240_f.get_field_value(_s240_pk) is None
+      and _s240_f.get_field_value((_s240_f.GLOBAL, "--host")) == "host-b",
+      f"240a: Load Preset clears the typed password "
+      f"(got {_s240_f.get_field_value(_s240_pk)!r})")
+check("re-entered" in _s240_win.statusBar().currentMessage(),
+      f"240a: status asks for the password again ({_s240_win.statusBar().currentMessage()!r})")
+
+# 240b: clear_passwords is opt-in; a running cascade's step change
+# (apply_values without it) keeps what the user typed
+_s240_f._set_field_value(_s240_pk, "kept")
+_s240_f.apply_values({"--host": "host-c"})
+check(_s240_f.get_field_value(_s240_pk) == "kept",
+      "240b: apply_values without clear_passwords keeps the password")
+_s240_f.apply_values({"--host": "host-c"}, clear_passwords=True)
+check(_s240_f.get_field_value(_s240_pk) is None,
+      "240b: apply_values(clear_passwords=True) clears it")
+
+_s240_win.close()
+_s240_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s240_dir, ignore_errors=True)
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
