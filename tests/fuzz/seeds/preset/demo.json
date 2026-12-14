@@ -1,0 +1,18 @@
+{
+  "_format": "scaffold_preset",
+  "_schema_hash": "00000000",
+  "_subcommand": null,
+  "_description": "Fuzz seed for the atheris_preset fixture schema.",
+  "_extra_flags": "--x 1",
+  "--verbose": 2,
+  "--name": "abc",
+  "--notes": "line one\nline two",
+  "--count": 3,
+  "--ratio": 0.5,
+  "--mode": "a",
+  "--tags": ["x", "z"],
+  "--in": "in.txt",
+  "--dir": "out",
+  "--token": "",
+  "TARGET": "host"
+}
