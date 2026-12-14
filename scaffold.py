@@ -6324,6 +6324,7 @@ class CascadeHeadlessRunner:
 
     def _run_inner(self, app) -> int:
         mw = self._main_window
+        dock = mw.cascade_dock
 
         try:
             data = _read_user_json(self.cascade_path)
@@ -6344,7 +6345,7 @@ class CascadeHeadlessRunner:
             return 1
 
         try:
-            _, cascade_vars = mw.cascade_dock._parse_cascade_data(data)
+            _, cascade_vars = dock._parse_cascade_data(data)
         except ValueError as exc:
             print(f"scaffold: invalid cascade data: {exc}", file=sys.stderr)
             return 1
@@ -6376,14 +6377,14 @@ class CascadeHeadlessRunner:
         self._install_streaming_hooks()
 
         try:
-            mw.cascade_dock._import_cascade_data(data)
+            dock._import_cascade_data(data)
         except (ValueError, KeyError, TypeError, RuntimeError) as exc:
             print(f"scaffold: invalid cascade data: {exc}", file=sys.stderr)
             return 1
 
         # The cascade's loop_enabled is intentionally ignored in headless mode;
         # outer loop count is controlled exclusively via --loop.
-        mw.cascade_dock._loop_enabled = False
+        dock._loop_enabled = False
 
         old_sigint = None
         try:
@@ -6404,7 +6405,7 @@ class CascadeHeadlessRunner:
                 if not started:
                     break
 
-                finish = mw.cascade_dock._cascade_finish_status
+                finish = dock._cascade_finish_status
                 if finish:
                     self._final_status = finish
                 if finish == "error_halted":
