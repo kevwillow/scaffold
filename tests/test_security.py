@@ -1893,6 +1893,49 @@ check("-platform" not in _s15_r.stderr, "15k: '-platform' is not mistaken for a 
 
 
 # =====================================================================
+print("\n=== SECTION 16: Deeply nested JSON is refused, not a crash ===")
+# =====================================================================
+# json.loads raises RecursionError, not JSONDecodeError, on deep nesting, so
+# it slipped past every caller's except clause. 100,000 levels is past the
+# limit on every supported Python (about 1,000 on 3.11, 20,000 on 3.14) and
+# still far under the 1 MB schema cap.
+_s16_file = Path(_shared_tmp) / "s16_deep.json"
+_s16_file.write_text('{"a": ' + "[" * 100_000 + "]" * 100_000 + "}", encoding="utf-8")
+
+# 16a: the shared reader raises the parse error its callers already catch
+try:
+    scaffold._read_json_file(_s16_file)
+    _s16_got = "no error"
+except json.JSONDecodeError:
+    _s16_got = "JSONDecodeError"
+except RecursionError:
+    _s16_got = "RecursionError"
+check(_s16_got == "JSONDecodeError", f"16a: _read_json_file raises JSONDecodeError (got {_s16_got})")
+
+# 16b: opening it as a schema reports a load error
+# RecursionError is a RuntimeError subclass, so catch it first.
+try:
+    scaffold.load_tool(_s16_file)
+    _s16_got = "no error"
+except RecursionError:
+    _s16_got = "RecursionError"
+except RuntimeError as _s16_e:
+    _s16_got = f"RuntimeError: {_s16_e}"
+check(_s16_got.startswith("RuntimeError") and "nested too deeply" in _s16_got,
+      f"16b: load_tool reports the nesting ({_s16_got[:120]})")
+
+# 16c: --vars reads its file with json.loads directly
+try:
+    _s16_parsed, _s16_err = scaffold._parse_run_cascade_args(
+        ["--run-cascade", "c.json", "--vars", str(_s16_file)])
+    _s16_got = f"{_s16_parsed!r} {_s16_err!r}"
+except RecursionError:
+    _s16_parsed, _s16_err, _s16_got = None, None, "RecursionError"
+check(_s16_parsed == {} and _s16_err and "--vars" in _s16_err and "nested too deeply" in _s16_err,
+      f"16c: --vars returns a usage error ({_s16_got[:120]})")
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 _cleanup_recovery_files()
