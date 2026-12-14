@@ -275,7 +275,11 @@ def _argv_roundtrip(fmt_name, make_script, runner):
             path = f.name
         r = None  # set before try: a TimeoutExpired leaves it unassigned
         try:
-            r = subprocess.run(runner(path), capture_output=True, text=True, timeout=30)
+            # Git Bash rewrites a POSIX-looking argument ('/' becomes
+            # 'C:/Program Files/Git/') when it starts a Windows program,
+            # however it is quoted. Turn that off; it is not a quoting bug.
+            env = dict(os.environ, MSYS_NO_PATHCONV="1", MSYS2_ARG_CONV_EXCL="*")
+            r = subprocess.run(runner(path), capture_output=True, text=True, timeout=30, env=env)
             got = json.loads(r.stdout)
         except Exception as e:  # noqa: BLE001 - a crash here is a finding
             raise AssertionError(f"{fmt_name}: {args!r} -> {text!r}\n  stdout={getattr(r, 'stdout', None)!r} stderr={(getattr(r, 'stderr', None) or '')[:200]!r}") from e
