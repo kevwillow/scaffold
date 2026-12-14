@@ -1,0 +1,43 @@
+name: ClusterFuzzLite
+
+# Atheris fuzzing of the parsers for outside input (tests/fuzz/atheris_*.py):
+# schema, preset and cascade files, the command line and the Additional
+# Flags box. A pull request that touches them gets a short run on the changed
+# code; a weekly batch run fuzzes everything for longer.
+
+on:
+  pull_request:
+    paths:
+      - "scaffold.py"
+      - "tests/fuzz/**"
+      - ".clusterfuzzlite/**"
+      - ".github/workflows/cflite.yml"
+  schedule:
+    - cron: "41 5 * * 0"
+  workflow_dispatch:
+
+permissions: read-all
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  fuzz:
+    name: Fuzz the parsers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Build fuzzers
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: python
+          sanitizer: address
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run fuzzers
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          sanitizer: address
+          mode: ${{ github.event_name == 'pull_request' && 'code-change' || 'batch' }}
+          fuzz-seconds: ${{ github.event_name == 'pull_request' && 300 || 1200 }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
