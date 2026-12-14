@@ -1936,6 +1936,67 @@ check(_s16_parsed == {} and _s16_err and "--vars" in _s16_err and "nested too de
 
 
 # =====================================================================
+print("\n=== SECTION 17: Malformed cascade fields are refused, not a crash ===")
+# =====================================================================
+# Each of these raised TypeError. Load, drag-and-drop and --run-cascade check
+# a cascade's dependencies before validating it, and Load and drag-and-drop
+# catch only ValueError, so the error escaped as a traceback.
+import contextlib  # noqa: E402
+import io  # noqa: E402
+
+_s17_bad = {
+    "steps is a number": {"steps": 5},
+    "captures is a number": {"steps": [{"captures": 5}]},
+    "captures is null": {"steps": [{"captures": None}]},
+    "variables is null": {"steps": [{}], "variables": None},
+    "variables is null, with a capture": {
+        "steps": [{"captures": [{"name": "out", "source": "stdout_tail"}]}], "variables": None},
+    "variables is a number": {"steps": [{}], "variables": 5},
+    "a variable flag is a number": {"steps": [{}], "variables": [{"name": "v", "flag": 5}]},
+    "a variable name is a list": {"steps": [{}], "variables": [{"name": ["v"], "flag": "--v"}]},
+}
+for _s17_d in _s17_bad.values():
+    _s17_d["_format"] = "scaffold_cascade"
+
+# 17a: the dependency and outside-path checks, which run before validation
+for _s17_fn in (scaffold._check_cascade_dependencies, scaffold._cascade_outside_paths):
+    try:
+        _s17_fn(copy.deepcopy(_s17_bad["steps is a number"]))
+        _s17_got = "ok"
+    except Exception as _s17_e:  # noqa: BLE001 - any exception is the failure
+        _s17_got = type(_s17_e).__name__
+    check(_s17_got == "ok", f"17a: {_s17_fn.__name__} ignores a non-list 'steps' (got {_s17_got})")
+
+# 17b: validation raises ValueError, the one error every loader catches
+_win17 = scaffold.MainWindow()
+for _s17_what, _s17_d in _s17_bad.items():
+    try:
+        _win17.cascade_dock._parse_cascade_data(copy.deepcopy(_s17_d))
+        _s17_got = "accepted"
+    except Exception as _s17_e:  # noqa: BLE001
+        _s17_got = type(_s17_e).__name__
+    check(_s17_got == "ValueError", f"17b: {_s17_what}: refused with ValueError (got {_s17_got})")
+_win17.close()
+_win17.deleteLater()
+
+# 17c: --run-cascade reports each one and exits 1
+for _s17_i, (_s17_what, _s17_d) in enumerate(_s17_bad.items()):
+    _s17_path = Path(_shared_tmp) / f"s17_{_s17_i}.json"
+    _s17_path.write_text(json.dumps(_s17_d), encoding="utf-8")
+    _s17_runner = scaffold.CascadeHeadlessRunner(
+        cascade_path=str(_s17_path), variables={}, loop_count=1, summary_path=None)
+    _s17_err = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_s17_err):
+            _s17_rc = _s17_runner.run()
+        _s17_got = f"rc={_s17_rc} {_s17_err.getvalue().strip()[:100]!r}"
+    except Exception as _s17_e:  # noqa: BLE001
+        _s17_rc, _s17_got = None, type(_s17_e).__name__
+    check(_s17_rc == 1 and _s17_err.getvalue().startswith("scaffold:"),
+          f"17c: --run-cascade, {_s17_what}: exits 1 with a message ({_s17_got})")
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 _cleanup_recovery_files()
