@@ -245,6 +245,7 @@ OUTPUT_DEFAULT_HEIGHT = 150     # Default output panel height (pixels)
 
 # Tool schema file size limit (bytes)
 MAX_SCHEMA_SIZE = 1_000_000     # 1 MB — skip files larger than this
+MAX_JSON_DEPTH = 100            # schemas, presets and cascades nest about 5 levels
 
 # Auto-save / crash recovery
 AUTOSAVE_DEBOUNCE_MS = 2000     # Debounce delay — save 2s after last field change
@@ -347,6 +348,30 @@ def load_tool(path: str | Path) -> dict:
         raise RuntimeError(f"Invalid JSON in {p} — {e}")
 
 
+def _json_loads(text: str):
+    """json.loads, refusing nesting deeper than MAX_JSON_DEPTH.
+
+    Past the interpreter's limit json raises RecursionError, not
+    JSONDecodeError, and where that limit is higher (Python 3.14 on macOS
+    parses 100,000 levels) the data gets through and crashes later code
+    that recurses, such as str() or deepcopy. Both become JSONDecodeError.
+    """
+    try:
+        data = json.loads(text)
+    except RecursionError as e:
+        raise json.JSONDecodeError("JSON is nested too deeply to read", text, 0) from e
+    stack = [(data, 1)]
+    while stack:
+        value, depth = stack.pop()
+        if isinstance(value, (dict, list)):
+            if depth > MAX_JSON_DEPTH:
+                raise json.JSONDecodeError(
+                    f"JSON is nested too deeply to read (over {MAX_JSON_DEPTH} levels)", text, 0)
+            children = value.values() if isinstance(value, dict) else value
+            stack.extend((child, depth + 1) for child in children)
+    return data
+
+
 def _read_json_file(path) -> dict:
     """Read a JSON file, stripping UTF-8 BOM if present.
 
@@ -363,11 +388,7 @@ def _read_json_file(path) -> dict:
         raise json.JSONDecodeError(f"File is not valid UTF-8 ({e.reason})", "", e.start) from e
     if text.startswith("\ufeff"):
         text = text[1:]
-    try:
-        data = json.loads(text)
-    except RecursionError as e:
-        # json raises this, not JSONDecodeError, on very deep nesting.
-        raise json.JSONDecodeError("JSON is nested too deeply to read", text, 0) from e
+    data = _json_loads(text)
     # Every caller reads a schema, preset or cascade, which are all objects;
     # a top-level [] or "x" goes down the same path as unparseable JSON.
     if not isinstance(data, dict):
@@ -6324,6 +6345,7 @@ class CascadeHeadlessRunner:
 
     def _run_inner(self, app) -> int:
         mw = self._main_window
+        dock = mw.cascade_dock
 
         try:
             data = _read_user_json(self.cascade_path)
@@ -6344,7 +6366,7 @@ class CascadeHeadlessRunner:
             return 1
 
         try:
-            _, cascade_vars = mw.cascade_dock._parse_cascade_data(data)
+            _, cascade_vars = dock._parse_cascade_data(data)
         except ValueError as exc:
             print(f"scaffold: invalid cascade data: {exc}", file=sys.stderr)
             return 1
@@ -6376,14 +6398,14 @@ class CascadeHeadlessRunner:
         self._install_streaming_hooks()
 
         try:
-            mw.cascade_dock._import_cascade_data(data)
+            dock._import_cascade_data(data)
         except (ValueError, KeyError, TypeError, RuntimeError) as exc:
             print(f"scaffold: invalid cascade data: {exc}", file=sys.stderr)
             return 1
 
         # The cascade's loop_enabled is intentionally ignored in headless mode;
         # outer loop count is controlled exclusively via --loop.
-        mw.cascade_dock._loop_enabled = False
+        dock._loop_enabled = False
 
         old_sigint = None
         try:
@@ -6404,7 +6426,7 @@ class CascadeHeadlessRunner:
                 if not started:
                     break
 
-                finish = mw.cascade_dock._cascade_finish_status
+                finish = dock._cascade_finish_status
                 if finish:
                     self._final_status = finish
                 if finish == "error_halted":
@@ -6838,9 +6860,7 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
             if i + 1 >= len(argv):
                 return {}, "--vars requires a JSON file path"
             try:
-                loaded = json.loads(Path(argv[i + 1]).read_text(encoding="utf-8-sig"))
-            except RecursionError:
-                return {}, f"--vars failed to read {argv[i + 1]!r}: JSON is nested too deeply to read"
+                loaded = _json_loads(Path(argv[i + 1]).read_text(encoding="utf-8-sig"))
             except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 return {}, f"--vars failed to read {argv[i + 1]!r}: {exc}"
             if not isinstance(loaded, dict):
