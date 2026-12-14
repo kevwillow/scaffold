@@ -35070,6 +35070,47 @@ finally:
 
 
 # =====================================================================
+# Section 251
+# =====================================================================
+print("\n=== SECTION 251: Copy as Bash spells control characters out ===")
+
+import subprocess as _s251_subprocess  # noqa: E402
+
+# A literal carriage return inside '...' doesn't survive: Git Bash drops it
+# from a script, and a terminal paste turns it into Enter. The weekly fuzz
+# run on Windows found '\r' round-tripping as ''.
+_s251_text = scaffold._format_bash(["printf", "a\rb"])
+check("\r" not in _s251_text and "$'a\\rb'" in _s251_text,
+      f"251a: a carriage return is written as $'\\r' ({_s251_text!r})")
+check(scaffold._format_bash(["nmap", "-p", "80 443"]) == "nmap -p '80 443'",
+      "251b: tokens without control characters are quoted as before")
+
+_s251_bash = shutil.which("bash")
+if _s251_bash:
+    _s251_args = ["\r", "a\rb", "it's\r", "\x1b[31m", "tab\there\nnew\rline",
+                  "back\\slash\r", "\x01\x7f", "plain"]
+    _s251_cmd = [sys.executable, "-c",
+                 "import sys, json; sys.stdout.write(json.dumps(sys.argv[1:]))",
+                 *_s251_args]
+    _s251_fd, _s251_sh = tempfile.mkstemp(suffix=".sh")
+    with os.fdopen(_s251_fd, "w", encoding="utf-8", newline="\n") as _s251_f:
+        _s251_f.write(scaffold._format_bash(_s251_cmd) + "\n")
+    try:
+        _s251_r = _s251_subprocess.run([_s251_bash, _s251_sh], capture_output=True,
+                                       text=True, encoding="utf-8", timeout=30)
+        try:
+            _s251_got = json.loads(_s251_r.stdout)
+        except ValueError:
+            _s251_got = (_s251_r.stdout, _s251_r.stderr[:200])
+        check(_s251_got == _s251_args,
+              f"251c: control characters round-trip through a real bash ({_s251_got!r})")
+    finally:
+        os.unlink(_s251_sh)
+else:
+    print("  SKIP: 251c (no bash)")
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
