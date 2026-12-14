@@ -1,30 +1,33 @@
 name: Release
 
-# Publishes a release: builds the wheel and sdist, verifies they install and
-# run on all three OSes, signs SLSA build provenance (via Sigstore), and
-# publishes a GitHub release with the wheel, sdist, a SHA256SUMS file and the
-# provenance's Sigstore bundle, then uploads the wheel and sdist to PyPI.
+# Releases in two halves, so the maintainer can sign the files before the
+# release is published (RELEASING.md has the steps):
 #
-# Three ways to start it, all of which end in the same published release:
-#   1. push a tag:      git push origin v2.14.2
-#   2. the website:     Releases -> Draft a new release -> pick/create the tag
-#   3. Run workflow:    Actions -> Release -> Run workflow (creates the tag for
-#                       you from the version in pyproject.toml)
-# The publish step is idempotent: if the release already exists (the website
-# path), it attaches the built files instead of failing. A pull request that
-# touches the release machinery runs the build and verify as a dry run.
+#   1. Tag push (git push origin v2.15.1): builds the wheel and sdist,
+#      verifies they install and run on all three OSes, signs SLSA build
+#      provenance (via Sigstore), writes SHA256SUMS over every file it
+#      attaches, and creates a DRAFT GitHub release with the wheel, sdist,
+#      the provenance's Sigstore bundle and SHA256SUMS. It publishes nothing.
+#   2. The maintainer signs SHA256SUMS, attaches SHA256SUMS.sig to the draft
+#      and publishes it. Immutable releases are on, so nothing can be added
+#      after that. Publishing fires `release: published`, which checks the
+#      release's wheel and sdist against SHA256SUMS and uploads exactly those
+#      files to PyPI. Publish with your own token (gh or the website): a
+#      release published with a workflow's GITHUB_TOKEN starts no workflow.
+#
+# A pull request that touches the release machinery runs the build and verify
+# as a dry run.
 #
 # PyPI upload uses Trusted Publishing (OIDC, no stored token). It needs a
 # publisher on pypi.org for project scaffold-gui, owner kevwillow, repo
-# scaffold, workflow release.yml, environment pypi. skip-existing makes a
-# second run for the same tag (tag push plus website release) a no-op.
+# scaffold, workflow release.yml, environment pypi, so the upload job has to
+# stay in this file. skip-existing makes a re-run for the same tag a no-op.
 
 on:
   push:
     tags: ["v*.*.*"]
   release:
     types: [published]
-  workflow_dispatch:
   pull_request:
     paths:
       - .github/workflows/release.yml
@@ -48,12 +51,13 @@ env:
 jobs:
   build:
     name: Build and gate the release
+    # The published-release run only uploads what the draft run built.
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
-      publish: ${{ steps.mode.outputs.publish }}
+      draft: ${{ steps.mode.outputs.draft }}
       tag: ${{ steps.mode.outputs.tag }}
-      sha: ${{ steps.mode.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,29 +69,20 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
-          REL_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          publish=false
+          draft=false
           tag=""
-          case "$EVENT" in
-            pull_request) ;;
-            workflow_dispatch)
-              ver=$(grep -m1 '^version' pyproject.toml | sed -E 's/.*"([^"]+)".*/\1/')
-              tag="v$ver"; publish=true ;;
-            release)
-              tag="$REL_TAG"; publish=true ;;
-            push)
-              if [ "$REF_TYPE" = "tag" ]; then tag="$REF_NAME"; publish=true; fi ;;
-          esac
+          if [ "$EVENT" = push ] && [ "$REF_TYPE" = tag ]; then
+            tag="$REF_NAME"; draft=true
+          fi
           {
-            echo "publish=$publish"
+            echo "draft=$draft"
             echo "tag=$tag"
-            echo "sha=$GITHUB_SHA"
           } >> "$GITHUB_OUTPUT"
-          echo "mode: event=$EVENT publish=$publish tag=$tag sha=$GITHUB_SHA"
+          echo "mode: event=$EVENT draft=$draft tag=$tag sha=$GITHUB_SHA"
       - name: Require the release commit to be on main
-        if: steps.mode.outputs.publish == 'true'
+        if: steps.mode.outputs.draft == 'true'
         run: |
           set -euo pipefail
           git fetch --no-tags origin main
@@ -104,12 +99,12 @@ jobs:
       - name: Install pinned build tools
         run: python -m pip install --require-hashes -r .github/requirements/tools.txt
       - name: Gate the release and extract notes
-        if: steps.mode.outputs.publish == 'true'
+        if: steps.mode.outputs.draft == 'true'
         env:
           TAG: ${{ steps.mode.outputs.tag }}
         run: python .github/scripts/release_notes.py "$TAG" --out "$RUNNER_TEMP/notes.md"
       - name: Check release_notes gate runs (dry run)
-        if: steps.mode.outputs.publish != 'true'
+        if: steps.mode.outputs.draft != 'true'
         # Can't assert success — the CHANGELOG may still say Unreleased — but
         # the script must at least import and parse without crashing.
         run: python .github/scripts/release_notes.py v0.0.0 || true
@@ -119,12 +114,6 @@ jobs:
         run: twine check --strict dist/*
       - name: Check the wheel and sdist ship every bundled file
         run: python .github/scripts/check_wheel.py dist
-      - name: Write SHA256SUMS
-        run: |
-          set -euo pipefail
-          cd dist
-          sha256sum -- * > SHA256SUMS
-          cat SHA256SUMS
       - name: Keep the built distributions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -133,7 +122,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Keep the release notes
-        if: steps.mode.outputs.publish == 'true'
+        if: steps.mode.outputs.draft == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: notes
@@ -178,14 +167,14 @@ jobs:
           "$BIN/python" "$GITHUB_WORKSPACE/.github/scripts/check_installed.py" "$BIN/scaffold"
           "$BIN/scaffold" --version
 
-  publish:
-    name: Attest provenance and publish the release
+  draft:
+    name: Attest provenance and create the draft release
     needs: [build, verify]
-    if: needs.build.outputs.publish == 'true'
+    if: needs.build.outputs.draft == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write # create or update the GitHub release, and the tag on dispatch
+      contents: write # create the draft release and attach its files
       id-token: write # mint the Sigstore signing certificate
       attestations: write # record the provenance attestation
     steps:
@@ -212,48 +201,74 @@ jobs:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
           TAG: ${{ needs.build.outputs.tag }}
         run: cp -- "$BUNDLE" "dist/scaffold_gui-${TAG#v}.sigstore.json"
-      - name: Publish or update the GitHub release
+      - name: Write SHA256SUMS over every file the release gets
+        # The maintainer signs this file (SHA256SUMS.sig) before publishing.
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -- *.whl *.tar.gz *.sigstore.json > SHA256SUMS
+          cat SHA256SUMS
+      - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           R: ${{ github.repository }}
           TAG: ${{ needs.build.outputs.tag }}
-          SHA: ${{ needs.build.outputs.sha }}
         run: |
           set -euo pipefail
-          if gh release view "$TAG" --repo "$R" >/dev/null 2>&1; then
-            # The release already exists (for example the website path, or a
-            # re-run). Attach the built files without touching the notes the
-            # release already has.
-            echo "release $TAG exists; attaching assets"
-            gh release upload "$TAG" --repo "$R" --clobber \
-              dist/*.whl dist/*.tar.gz dist/SHA256SUMS dist/*.sigstore.json
-          else
-            # No release yet (a tag push, or the manual Run workflow). --target
-            # creates the tag at this commit if it doesn't exist.
-            echo "creating release $TAG at $SHA"
-            gh release create "$TAG" --repo "$R" --target "$SHA" \
-              --title "$TAG" --notes-file notes/notes.md \
-              dist/*.whl dist/*.tar.gz dist/SHA256SUMS dist/*.sigstore.json
+          # The list includes drafts. A second draft for the tag, or new files
+          # on a draft that may already carry SHA256SUMS.sig, would leave the
+          # signature out of step with the files, so refuse both.
+          tags=$(gh api --paginate "repos/$R/releases" --jq '.[].tag_name')
+          if grep -Fxq -- "$TAG" <<<"$tags"; then
+            echo "::error::a release for $TAG already exists. To rebuild a draft, delete it and re-run this workflow. A published release can't change."
+            exit 1
           fi
+          # --verify-tag: the tag must already be on GitHub, so the draft
+          # never makes its own (unsigned) tag when it is published.
+          gh release create "$TAG" --repo "$R" --draft --verify-tag \
+            --title "$TAG" --notes-file notes/notes.md \
+            dist/*.whl dist/*.tar.gz dist/*.sigstore.json dist/SHA256SUMS
 
   pypi:
     name: Upload to PyPI
-    needs: [build, publish]
-    if: needs.build.outputs.publish == 'true'
+    # Runs when the maintainer publishes the signed draft.
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
       name: pypi
       url: https://pypi.org/project/scaffold-gui/
     permissions:
+      contents: read # download the published release's files
       id-token: write # Trusted Publishing: exchange the OIDC token for a PyPI upload token
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: dist
-      - name: Keep only the wheel and sdist
-        run: rm -f -- dist/SHA256SUMS
+      - name: Fetch the wheel and sdist from the release and check them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          got="$RUNNER_TEMP/release"
+          gh release download "$TAG" --repo "$R" --dir "$got" \
+            --pattern SHA256SUMS --pattern '*.whl' --pattern '*.tar.gz'
+          cd "$got"
+          # Upload exactly the wheel and sdist SHA256SUMS lists, and only if
+          # they match it: those are the bytes the maintainer signed.
+          if ! grep -E '^[0-9a-f]{64} [ *][^ /]+\.(whl|tar\.gz)$' SHA256SUMS > dists.sha256; then
+            echo "::error::SHA256SUMS lists no wheel or sdist"
+            exit 1
+          fi
+          listed=$(sed -E 's/^[0-9a-f]{64} [ *]//' dists.sha256 | sort)
+          present=$(ls -1 -- *.whl *.tar.gz | sort)
+          if [ "$listed" != "$present" ]; then
+            echo "::error::the release's wheel and sdist don't match the ones SHA256SUMS lists"
+            printf 'listed:\n%s\non the release:\n%s\n' "$listed" "$present"
+            exit 1
+          fi
+          sha256sum --check --strict dists.sha256
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp -- *.whl *.tar.gz "$GITHUB_WORKSPACE/dist/"
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           skip-existing: true

@@ -71,6 +71,10 @@ cd scaffold
 python scaffold.py
 ```
 
+### Release files
+
+[Release files](https://github.com/kevwillow/scaffold/releases) from v2.15.1 on come with `SHA256SUMS` and `SHA256SUMS.sig`. See [how to check them](https://gurutechnology.services/trust#signing).
+
 ### Where files are stored
 
 After a pip install, your data lives in the platform's standard
