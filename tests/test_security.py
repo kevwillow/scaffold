@@ -1934,6 +1934,47 @@ except RecursionError:
 check(_s16_parsed == {} and _s16_err and "--vars" in _s16_err and "nested too deeply" in _s16_err,
       f"16c: --vars returns a usage error ({_s16_got[:120]})")
 
+# Where json's own limit is higher (Python 3.14 on macOS parses all 100,000
+# levels), deep data got through and crashed later code that recurses. So
+# Scaffold caps the depth itself. One object plus N lists is N + 1 levels.
+_s16_limit = getattr(scaffold, "MAX_JSON_DEPTH", 100)
+
+
+def _s16_nested(lists):
+    return '{"a": ' + "[" * lists + "]" * lists + "}"
+
+
+# 16d: one level over the cap is refused, on every platform
+_s16_file.write_text(_s16_nested(_s16_limit), encoding="utf-8")
+try:
+    scaffold._read_json_file(_s16_file)
+    _s16_got = "no error"
+except json.JSONDecodeError as _s16_e:
+    _s16_got = f"JSONDecodeError: {_s16_e}"
+except Exception as _s16_e:  # noqa: BLE001
+    _s16_got = type(_s16_e).__name__
+check(_s16_got.startswith("JSONDecodeError") and "nested too deeply" in _s16_got,
+      f"16d: {_s16_limit + 1} levels refused ({_s16_got[:100]})")
+
+# 16e: the cap itself still loads
+_s16_file.write_text(_s16_nested(_s16_limit - 1), encoding="utf-8")
+try:
+    _s16_got = "loaded" if scaffold._read_json_file(_s16_file) else "empty"
+except Exception as _s16_e:  # noqa: BLE001
+    _s16_got = type(_s16_e).__name__
+check(_s16_got == "loaded", f"16e: {_s16_limit} levels still load ({_s16_got})")
+
+# 16f: --vars applies the same cap
+_s16_file.write_text(_s16_nested(_s16_limit), encoding="utf-8")
+try:
+    _s16_parsed, _s16_err = scaffold._parse_run_cascade_args(
+        ["--run-cascade", "c.json", "--vars", str(_s16_file)])
+    _s16_got = f"{_s16_parsed!r} {_s16_err!r}"
+except Exception as _s16_e:  # noqa: BLE001
+    _s16_parsed, _s16_err, _s16_got = None, None, type(_s16_e).__name__
+check(_s16_parsed == {} and _s16_err and "nested too deeply" in _s16_err,
+      f"16f: --vars refuses {_s16_limit + 1} levels ({_s16_got[:120]})")
+
 
 # =====================================================================
 print("\n=== SECTION 17: Malformed cascade fields are refused, not a crash ===")
