@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,8 +7,9 @@ name = "scaffold-gui"
 version = "2.15.0"
 description = "Schema-driven GUI generator for any CLI tool"
 readme = "README.md"
-license = { file = "LICENSE" }
-authors = [{ name = "Kev" }]
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Kev Wilson" }]
 requires-python = ">=3.10"
 dependencies = [
     # PySide6 6.12.0 drops a reference to None/True on every signal delivered
@@ -37,9 +38,11 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/kevwillow/scaffold"
+Homepage = "https://gurutechnology.services/projects/scaffold"
 Repository = "https://github.com/kevwillow/scaffold"
 Changelog = "https://github.com/kevwillow/scaffold/blob/main/CHANGELOG.md"
+Issues = "https://github.com/kevwillow/scaffold/issues"
+Security = "https://github.com/kevwillow/scaffold/security/policy"
 
 [project.scripts]
 scaffold = "scaffold:main"

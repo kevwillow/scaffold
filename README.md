@@ -32,8 +32,8 @@ Big forms stay manageable with collapsible sections, field search and display gr
 It's a single Python file with one dependency (PySide6). There's no telemetry and it makes no network calls, so it runs fully offline.
 
 <p>
-  <img src="docs/assets/nmap-example.png" alt="Scaffold running an nmap schema" width="48%">
-  <img src="docs/assets/hashcat-example.png" alt="Scaffold running a hashcat schema" width="48%">
+  <img src="https://raw.githubusercontent.com/kevwillow/scaffold/main/docs/assets/nmap-example.png" alt="Scaffold running an nmap schema" width="48%">
+  <img src="https://raw.githubusercontent.com/kevwillow/scaffold/main/docs/assets/hashcat-example.png" alt="Scaffold running a hashcat schema" width="48%">
 </p>
 
 > **Tip:** If a flag isn't behaving the way you expect in the form, type it straight into the **Additional Flags** box at the bottom of any tool form. Whatever you type there goes through the same QProcess call as the rest of the command.
@@ -249,7 +249,7 @@ Each CLI tool is described by a JSON schema file. Here's a minimal example:
 }
 ```
 
-Each argument declares a type (`boolean`, `string`, `integer`, `enum`, `file` and so on) and Scaffold picks the matching widget. Anything you leave out falls back to a sensible default. The full spec is in [schema.md](schema.md), and `scaffold_data/tools/example.json` uses every feature in one file.
+Each argument declares a type (`boolean`, `string`, `integer`, `enum`, `file` and so on) and Scaffold picks the matching widget. Anything you leave out falls back to a sensible default. The full spec is in [schema.md](https://github.com/kevwillow/scaffold/blob/main/schema.md), and `scaffold_data/tools/example.json` uses every feature in one file.
 
 ### Creating Tool Schemas
 
@@ -330,7 +330,7 @@ python tests/test_security.py
 
 The security model has been through several rounds of LLM-assisted audits.
 
-Every pull request also runs the full test suites on Windows, macOS and Linux across every supported Python version, along with CodeQL, Bandit, dependency audits and workflow security checks. See [SECURITY.md](SECURITY.md) for what's checked and how to report a vulnerability privately.
+Every pull request also runs the full test suites on Windows, macOS and Linux across every supported Python version, along with CodeQL, Bandit, dependency audits and workflow security checks. See [SECURITY.md](https://github.com/kevwillow/scaffold/blob/main/SECURITY.md) for what's checked and how to report a vulnerability privately.
 
 ---
 
@@ -393,7 +393,7 @@ Saved cascades can also run without the GUI. See [Running cascades headless](#ru
 
 Every cascade run is recorded with a snapshot of its configuration and the final command each step ran, after substitutions. Browse them in View > Cascade History (Ctrl+Shift+H). Restore Step reloads one step's form, and Restore Cascade loads the whole cascade back into the sidebar without running it. Export saves one run's history to JSON, and Export All saves everything. History keeps the latest 50 entries and drops the oldest first. In loop mode every pass gets its own entry, so loops fill it up faster. A run that was cut short by a crash shows up as "crashed" after the next launch.
 
-<img src="docs/assets/nmap-cascade-example.png" alt="Scaffold cascade panel running an nmap workflow" width="75%">
+<img src="https://raw.githubusercontent.com/kevwillow/scaffold/main/docs/assets/nmap-cascade-example.png" alt="Scaffold cascade panel running an nmap workflow" width="75%">
 
 ### LLM-powered cascade generation (experimental)
 
@@ -568,4 +568,4 @@ This project was built as a hobby by one person, a couple of computers and a cou
 
 ## License
 
-Licensed under the GNU Affero General Public License v3.0. See [LICENSE](LICENSE). Copyright (C) 2026 Kev Wilson.
+Licensed under the GNU Affero General Public License v3.0. See [LICENSE](https://github.com/kevwillow/scaffold/blob/main/LICENSE). Copyright (C) 2026 Kev Wilson.
