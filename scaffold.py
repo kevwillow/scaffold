@@ -245,6 +245,7 @@ OUTPUT_DEFAULT_HEIGHT = 150     # Default output panel height (pixels)
 
 # Tool schema file size limit (bytes)
 MAX_SCHEMA_SIZE = 1_000_000     # 1 MB — skip files larger than this
+MAX_JSON_DEPTH = 100            # schemas, presets and cascades nest about 5 levels
 
 # Auto-save / crash recovery
 AUTOSAVE_DEBOUNCE_MS = 2000     # Debounce delay — save 2s after last field change
@@ -347,6 +348,30 @@ def load_tool(path: str | Path) -> dict:
         raise RuntimeError(f"Invalid JSON in {p} — {e}")
 
 
+def _json_loads(text: str):
+    """json.loads, refusing nesting deeper than MAX_JSON_DEPTH.
+
+    Past the interpreter's limit json raises RecursionError, not
+    JSONDecodeError, and where that limit is higher (Python 3.14 on macOS
+    parses 100,000 levels) the data gets through and crashes later code
+    that recurses, such as str() or deepcopy. Both become JSONDecodeError.
+    """
+    try:
+        data = json.loads(text)
+    except RecursionError as e:
+        raise json.JSONDecodeError("JSON is nested too deeply to read", text, 0) from e
+    stack = [(data, 1)]
+    while stack:
+        value, depth = stack.pop()
+        if isinstance(value, (dict, list)):
+            if depth > MAX_JSON_DEPTH:
+                raise json.JSONDecodeError(
+                    f"JSON is nested too deeply to read (over {MAX_JSON_DEPTH} levels)", text, 0)
+            children = value.values() if isinstance(value, dict) else value
+            stack.extend((child, depth + 1) for child in children)
+    return data
+
+
 def _read_json_file(path) -> dict:
     """Read a JSON file, stripping UTF-8 BOM if present.
 
@@ -363,7 +388,7 @@ def _read_json_file(path) -> dict:
         raise json.JSONDecodeError(f"File is not valid UTF-8 ({e.reason})", "", e.start) from e
     if text.startswith("\ufeff"):
         text = text[1:]
-    data = json.loads(text)
+    data = _json_loads(text)
     # Every caller reads a schema, preset or cascade, which are all objects;
     # a top-level [] or "x" goes down the same path as unparseable JSON.
     if not isinstance(data, dict):
@@ -4256,10 +4281,13 @@ def _check_cascade_dependencies(cascade_data: dict) -> tuple[list[str], list[str
     missing. The safety check is anchored at the user-data root so
     cascade paths cannot escape via '..'.
     """
+    steps = cascade_data.get("steps")
+    if not isinstance(steps, list):
+        return [], []  # _parse_cascade_data refuses it
     user_base = _user_data_root()
     missing_tools: list[str] = []
     missing_presets: list[str] = []
-    for step in cascade_data.get("steps", []) or []:
+    for step in steps:
         if not isinstance(step, dict):
             continue
         tool = step.get("tool")
@@ -4327,8 +4355,11 @@ def _cascade_outside_paths(cascade_data: dict) -> list[str]:
             roots.append(root.resolve())
         except OSError:
             pass
+    steps = cascade_data.get("steps")
+    if not isinstance(steps, list):
+        return []  # _parse_cascade_data refuses it
     outside: list[str] = []
-    for step in cascade_data.get("steps", []) or []:
+    for step in steps:
         if not isinstance(step, dict):
             continue
         for key in ("tool", "preset"):
@@ -6335,6 +6366,7 @@ class CascadeHeadlessRunner:
 
     def _run_inner(self, app) -> int:
         mw = self._main_window
+        dock = mw.cascade_dock
 
         try:
             data = _read_user_json(self.cascade_path)
@@ -6354,6 +6386,12 @@ class CascadeHeadlessRunner:
             )
             return 1
 
+        try:
+            _, cascade_vars = dock._parse_cascade_data(data)
+        except ValueError as exc:
+            print(f"scaffold: invalid cascade data: {exc}", file=sys.stderr)
+            return 1
+
         self._cascade_name = data.get("name") or Path(self.cascade_path).stem
         self._cascade_stop_on_error = bool(data.get("stop_on_error", False))
 
@@ -6367,7 +6405,6 @@ class CascadeHeadlessRunner:
             print("\n".join(lines), file=sys.stderr)
             return 1
 
-        cascade_vars = [v for v in data.get("variables", []) if isinstance(v, dict)]
         required_flags = [v.get("flag", "") for v in cascade_vars if v.get("flag")]
         missing_flags = [f for f in required_flags if f not in self.variables]
         if missing_flags:
@@ -6382,14 +6419,14 @@ class CascadeHeadlessRunner:
         self._install_streaming_hooks()
 
         try:
-            mw.cascade_dock._import_cascade_data(data)
+            dock._import_cascade_data(data)
         except (ValueError, KeyError, TypeError, RuntimeError) as exc:
             print(f"scaffold: invalid cascade data: {exc}", file=sys.stderr)
             return 1
 
         # The cascade's loop_enabled is intentionally ignored in headless mode;
         # outer loop count is controlled exclusively via --loop.
-        mw.cascade_dock._loop_enabled = False
+        dock._loop_enabled = False
 
         old_sigint = None
         try:
@@ -6410,7 +6447,7 @@ class CascadeHeadlessRunner:
                 if not started:
                     break
 
-                finish = mw.cascade_dock._cascade_finish_status
+                finish = dock._cascade_finish_status
                 if finish:
                     self._final_status = finish
                 if finish == "error_halted":
@@ -6844,7 +6881,7 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
             if i + 1 >= len(argv):
                 return {}, "--vars requires a JSON file path"
             try:
-                loaded = json.loads(Path(argv[i + 1]).read_text(encoding="utf-8-sig"))
+                loaded = _json_loads(Path(argv[i + 1]).read_text(encoding="utf-8-sig"))
             except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 return {}, f"--vars failed to read {argv[i + 1]!r}: {exc}"
             if not isinstance(loaded, dict):
@@ -9106,6 +9143,12 @@ class CascadeSidebar(QDockWidget):
 
         if not all(isinstance(step, dict) for step in steps):
             raise ValueError("Each cascade step must be an object")
+        for step_idx, step in enumerate(steps, start=1):
+            if not isinstance(step.get("captures", []), list):
+                raise ValueError(f"Cascade step {step_idx}: 'captures' must be a list")
+        cascade_vars = data.get("variables", [])
+        if not isinstance(cascade_vars, list):
+            raise ValueError("Cascade 'variables' must be a list")
 
         # Migrate renamed capture sources before validation
         _SOURCE_MIGRATION = {"stdout_full": "stdout_tail", "stderr_full": "stderr_tail"}
@@ -9115,7 +9158,6 @@ class CascadeSidebar(QDockWidget):
                     cap["source"] = _SOURCE_MIGRATION[cap["source"]]
 
         # Validate captures in all steps before making any changes
-        cascade_vars = data.get("variables", [])
         for step_idx, step in enumerate(steps):
             for cap in step.get("captures", []):
                 _validate_capture_entry(cap, cascade_vars)
@@ -9167,13 +9209,15 @@ class CascadeSidebar(QDockWidget):
 
         # Load variables, validating each entry has required keys
         variables = []
-        for var in data.get("variables", []):
+        for var in cascade_vars:
             if not isinstance(var, dict):
                 continue
             if "name" not in var or "flag" not in var:
                 raise ValueError(
                     "Each cascade variable must have 'name' and 'flag' keys"
                 )
+            if not isinstance(var["name"], str) or not isinstance(var["flag"], str):
+                raise ValueError("A cascade variable's 'name' and 'flag' must be strings")
             # Sanitize apply_to
             at = var.get("apply_to", "all")
             if at in ("all", "none"):
