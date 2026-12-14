@@ -363,7 +363,11 @@ def _read_json_file(path) -> dict:
         raise json.JSONDecodeError(f"File is not valid UTF-8 ({e.reason})", "", e.start) from e
     if text.startswith("\ufeff"):
         text = text[1:]
-    data = json.loads(text)
+    try:
+        data = json.loads(text)
+    except RecursionError as e:
+        # json raises this, not JSONDecodeError, on very deep nesting.
+        raise json.JSONDecodeError("JSON is nested too deeply to read", text, 0) from e
     # Every caller reads a schema, preset or cascade, which are all objects;
     # a top-level [] or "x" goes down the same path as unparseable JSON.
     if not isinstance(data, dict):
@@ -6824,6 +6828,8 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
                 return {}, "--vars requires a JSON file path"
             try:
                 loaded = json.loads(Path(argv[i + 1]).read_text(encoding="utf-8-sig"))
+            except RecursionError:
+                return {}, f"--vars failed to read {argv[i + 1]!r}: JSON is nested too deeply to read"
             except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 return {}, f"--vars failed to read {argv[i + 1]!r}: {exc}"
             if not isinstance(loaded, dict):
