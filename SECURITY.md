@@ -37,7 +37,7 @@ Some things are out of scope because they're how Scaffold is designed to work:
 
 Every pull request and push to `main` runs these checks, and the CI and CodeQL workflows also re-run them weekly:
 
-- the six test suites, including the dedicated security suite (`test_security.py`), on Windows, macOS and Linux across every supported Python version, plus the oldest PySide6 version Scaffold supports
+- the six test suites, including the dedicated security suite (`tests/test_security.py`), on Windows, macOS and Linux across every supported Python version, plus the oldest PySide6 version Scaffold supports
 - CodeQL analysis of the Python code and of the workflow files themselves
 - Bandit and Ruff static checks, and a repo check that `shell=True`, `eval`, `exec` and `os.system` never appear in the app
 - `pip-audit` on every pinned dependency, and GitHub's dependency review on any PR that changes dependencies

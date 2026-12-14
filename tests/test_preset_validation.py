@@ -20,7 +20,9 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
+_ROOT = Path(__file__).resolve().parent.parent  # the repo root; the suites live in tests/
+sys.path.insert(0, str(_ROOT))
+sys.path.insert(0, str(_ROOT / "tests"))  # _test_settings, however the suite is started
 
 from PySide6.QtWidgets import QApplication
 
@@ -284,8 +286,8 @@ print("\n=== Preset Validation: F6 shipped-preset cohort ===")
 # validate_preset(tool_data=) yields zero errors. Pass 2 Check 4 recorded
 # 53/53 failing before F6 landed. (v2.12.0 Phase 3 moved bundled files
 # into scaffold_data/.)
-_presets_root = Path(__file__).parent / "scaffold_data" / "default_presets"
-_tools_root = Path(__file__).parent / "scaffold_data" / "tools"
+_presets_root = _ROOT / "scaffold_data" / "default_presets"
+_tools_root = _ROOT / "scaffold_data" / "tools"
 
 _cohort_total = 0
 _cohort_failures = []
@@ -359,7 +361,7 @@ print("\n=== Preset Validation: F12 — UI paths have parallel _format handling 
 # fires on any accidental removal.
 import re as _re12
 
-_scaffold_src = Path(__file__).parent / "scaffold.py"
+_scaffold_src = _ROOT / "scaffold.py"
 _scaffold_text = _scaffold_src.read_text(encoding="utf-8")
 
 

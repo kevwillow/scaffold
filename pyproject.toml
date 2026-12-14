@@ -82,3 +82,5 @@ check_untyped_defs = true
 warn_redundant_casts = true
 warn_unused_ignores = true
 warn_unused_configs = true
+# check_data.py imports _test_settings, which lives with the suites in tests/
+mypy_path = "tests"
