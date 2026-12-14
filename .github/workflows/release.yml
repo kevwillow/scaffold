@@ -2,7 +2,8 @@ name: Release
 
 # Publishes a release: builds the wheel and sdist, verifies they install and
 # run on all three OSes, signs SLSA build provenance (via Sigstore), and
-# publishes a GitHub release with the wheel, sdist and a SHA256SUMS file.
+# publishes a GitHub release with the wheel, sdist, a SHA256SUMS file and the
+# provenance's Sigstore bundle, then uploads the wheel and sdist to PyPI.
 #
 # Three ways to start it, all of which end in the same published release:
 #   1. push a tag:      git push origin v2.14.2
@@ -12,6 +13,11 @@ name: Release
 # The publish step is idempotent: if the release already exists (the website
 # path), it attaches the built files instead of failing. A pull request that
 # touches the release machinery runs the build and verify as a dry run.
+#
+# PyPI upload uses Trusted Publishing (OIDC, no stored token). It needs a
+# publisher on pypi.org for project scaffold-gui, owner kevwillow, repo
+# scaffold, workflow release.yml, environment pypi. skip-existing makes a
+# second run for the same tag (tag push plus website release) a no-op.
 
 on:
   push:
@@ -192,11 +198,20 @@ jobs:
           name: notes
           path: notes
       - name: Attest build provenance for the wheel and sdist
+        id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/*.whl
             dist/*.tar.gz
+      - name: Keep the attestation bundle as a release asset
+        # Scorecard and offline verifiers only see files on the release, not
+        # the attestation store. Verify with:
+        #   gh attestation verify <wheel> --bundle <this file> --repo kevwillow/scaffold
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: cp -- "$BUNDLE" "dist/scaffold_gui-${TAG#v}.sigstore.json"
       - name: Publish or update the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -211,12 +226,34 @@ jobs:
             # release already has.
             echo "release $TAG exists; attaching assets"
             gh release upload "$TAG" --repo "$R" --clobber \
-              dist/*.whl dist/*.tar.gz dist/SHA256SUMS
+              dist/*.whl dist/*.tar.gz dist/SHA256SUMS dist/*.sigstore.json
           else
             # No release yet (a tag push, or the manual Run workflow). --target
             # creates the tag at this commit if it doesn't exist.
             echo "creating release $TAG at $SHA"
             gh release create "$TAG" --repo "$R" --target "$SHA" \
               --title "$TAG" --notes-file notes/notes.md \
-              dist/*.whl dist/*.tar.gz dist/SHA256SUMS
+              dist/*.whl dist/*.tar.gz dist/SHA256SUMS dist/*.sigstore.json
           fi
+
+  pypi:
+    name: Upload to PyPI
+    needs: [build, publish]
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/scaffold-gui/
+    permissions:
+      id-token: write # Trusted Publishing: exchange the OIDC token for a PyPI upload token
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Keep only the wheel and sdist
+        run: rm -f -- dist/SHA256SUMS
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true

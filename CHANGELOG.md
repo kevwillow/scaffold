@@ -9,6 +9,7 @@ All notable changes to Scaffold are documented here.
 
 - The six test suites and `_test_settings.py` moved from the repo root into `tests/`; run them as `python tests/test_smoke.py` and so on. The README screenshots moved to `docs/assets/` with no spaces in their names. A new `MANIFEST.in` keeps the tests out of the sdist, as before. `scaffold.py` stays one file.
 - Package metadata for PyPI: the license is the SPDX expression `AGPL-3.0-or-later` (matching the source headers), the homepage is https://gurutechnology.services/projects/scaffold, and Issues and Security links are listed. README images and links are absolute so they render on PyPI.
+- Releases now upload the wheel and sdist to PyPI as `scaffold-gui`, using Trusted Publishing (no stored token), and each GitHub release also carries the provenance's Sigstore bundle, `scaffold_gui-<version>.sigstore.json`, for `gh attestation verify --bundle`.
 
 
 ## [v2.15.0] — 2026-12-13
