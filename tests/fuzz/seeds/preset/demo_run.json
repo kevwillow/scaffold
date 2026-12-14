@@ -1,0 +1,7 @@
+{
+  "_format": "scaffold_preset",
+  "_subcommand": "run",
+  "_description": "Fuzz seed: a subcommand field.",
+  "--other": true,
+  "run:--fast": true
+}

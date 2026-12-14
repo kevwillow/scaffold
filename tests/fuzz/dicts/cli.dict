@@ -1,0 +1,13 @@
+# libFuzzer dictionary for atheris_cli: arguments are NUL-separated.
+"\x00"
+"--run-cascade"
+"--var"
+"--vars"
+"--loop"
+"--summary"
+"="
+"\""
+"'"
+"\\"
+"C:\\temp\\x"
+"--flag=value"
