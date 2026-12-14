@@ -19,7 +19,7 @@
 Run from the repo root:  python .github/scripts/check_repo.py
 Needs only the standard library (Python 3.11+ for tomllib, no PySide6).
 
-- the version is the same in scaffold.py, pyproject.toml and test_functional.py
+- the version is the same in scaffold.py, pyproject.toml and tests/test_functional.py
 - CHANGELOG.md's newest entry is [Unreleased] or the current version
 - every tracked .py file carries the AGPL header
 - the CI test requirements match pyproject.toml's runtime dependencies
@@ -58,7 +58,7 @@ pyproject = tomllib.loads(read("pyproject.toml"))
 versions = {
     "pyproject.toml": pyproject["project"]["version"],
     "scaffold.py __version__": re.search(r'^__version__ = "([^"]+)"', read("scaffold.py"), re.M).group(1),
-    "test_functional.py EXPECTED_VERSION": re.search(r'^EXPECTED_VERSION = "([^"]+)"', read("test_functional.py"), re.M).group(1),
+    "tests/test_functional.py EXPECTED_VERSION": re.search(r'^EXPECTED_VERSION = "([^"]+)"', read("tests/test_functional.py"), re.M).group(1),
 }
 if len(set(versions.values())) != 1:
     fail("version mismatch: " + ", ".join(f"{k}={v}" for k, v in versions.items()))

@@ -28,7 +28,9 @@ import tempfile
 from pathlib import Path
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
-sys.path.insert(0, str(Path(__file__).parent))
+_ROOT = Path(__file__).resolve().parent.parent  # the repo root; the suites live in tests/
+sys.path.insert(0, str(_ROOT))
+sys.path.insert(0, str(_ROOT / "tests"))  # _test_settings, however the suite is started
 
 from PySide6.QtWidgets import QApplication, QMessageBox, QSpinBox, QDoubleSpinBox
 from PySide6.QtCore import QSettings
@@ -458,7 +460,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
 print("\n=== TEST B1: Valid extra flags input (baseline) ===")
 # =====================================================================
 
-nmap_path = str(Path(__file__).parent / "scaffold_data" / "tools" / "nmap.json")
+nmap_path = str(_ROOT / "scaffold_data" / "tools" / "nmap.json")
 win3 = scaffold.MainWindow(tool_path=nmap_path)
 form3 = win3.form
 

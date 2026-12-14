@@ -17,7 +17,7 @@ Scaffold turns command-line tools into desktop GUIs. You describe a tool's flags
 
 When a tool fits the flag/positional/subcommand model and the schema describes it accurately, the form ends up nicer to use than the CLI itself. Every flag is on screen, every value has the right type, and bad input gets caught before anything runs. The schema is what makes or breaks that, so the more precise it is, the better the form. Tools that depend on interactive prompts, terminal detection or piped stdin don't fit as well. See [Limitations](#limitations).
 
-Nothing runs through a shell. Every command goes through PySide6's QProcess with its arguments passed as a list, so there's never a command string for anything to parse. Pipes, semicolons and backticks in a schema or in user input stay literal characters, because no shell ever sees them, and an injected `; rm -rf ~` has nothing to run in. The security suite (307 assertions) checks this, and you can run it yourself with `python test_security.py`. Output streams into the app live, a history window keeps past runs, and you can copy or save any output.
+Nothing runs through a shell. Every command goes through PySide6's QProcess with its arguments passed as a list, so there's never a command string for anything to parse. Pipes, semicolons and backticks in a schema or in user input stay literal characters, because no shell ever sees them, and an injected `; rm -rf ~` has nothing to run in. The security suite (307 assertions) checks this, and you can run it yourself with `python tests/test_security.py`. Output streams into the app live, a history window keeps past runs, and you can copy or save any output.
 
 You don't need a famous tool for this to be useful. If your team has a deploy script, a migration tool or a build script with 30 flags nobody remembers, write a schema for it and everyone gets a GUI. Big tools work too. The bundled curl schema has 271 arguments.
 
@@ -32,8 +32,8 @@ Big forms stay manageable with collapsible sections, field search and display gr
 It's a single Python file with one dependency (PySide6). There's no telemetry and it makes no network calls, so it runs fully offline.
 
 <p>
-  <img src="nmap%20example.png" alt="Scaffold running an nmap schema" width="48%">
-  <img src="hashcat%20example.png" alt="Scaffold running a hashcat schema" width="48%">
+  <img src="docs/assets/nmap-example.png" alt="Scaffold running an nmap schema" width="48%">
+  <img src="docs/assets/hashcat-example.png" alt="Scaffold running a hashcat schema" width="48%">
 </p>
 
 > **Tip:** If a flag isn't behaving the way you expect in the form, type it straight into the **Additional Flags** box at the bottom of any tool form. Whatever you type there goes through the same QProcess call as the rest of the command.
@@ -322,10 +322,10 @@ Scaffold makes zero network calls. There's no telemetry, no update check, no ana
 
 ### Verify it yourself
 
-`test_security.py` is a dedicated security suite anyone can run. It statically checks the code for `shell=True`, `eval`, `exec`, `os.system` and `subprocess` calls, confirms shell metacharacters pass through literally in every widget type, and covers binary validation, preset and extra-flag injection, path traversal, recovery file safety and the QProcess contract itself.
+`tests/test_security.py` is a dedicated security suite anyone can run. It statically checks the code for `shell=True`, `eval`, `exec`, `os.system` and `subprocess` calls, confirms shell metacharacters pass through literally in every widget type, and covers binary validation, preset and extra-flag injection, path traversal, recovery file safety and the QProcess contract itself.
 
 ```bash
-python test_security.py
+python tests/test_security.py
 ```
 
 The security model has been through several rounds of LLM-assisted audits.
@@ -393,7 +393,7 @@ Saved cascades can also run without the GUI. See [Running cascades headless](#ru
 
 Every cascade run is recorded with a snapshot of its configuration and the final command each step ran, after substitutions. Browse them in View > Cascade History (Ctrl+Shift+H). Restore Step reloads one step's form, and Restore Cascade loads the whole cascade back into the sidebar without running it. Export saves one run's history to JSON, and Export All saves everything. History keeps the latest 50 entries and drops the oldest first. In loop mode every pass gets its own entry, so loops fill it up faster. A run that was cut short by a crash shows up as "crashed" after the next launch.
 
-<img src="nmap%20cascade%20example.png" alt="Scaffold cascade panel running an nmap workflow" width="75%">
+<img src="docs/assets/nmap-cascade-example.png" alt="Scaffold cascade panel running an nmap workflow" width="75%">
 
 ### LLM-powered cascade generation (experimental)
 

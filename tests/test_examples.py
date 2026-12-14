@@ -23,6 +23,9 @@ import sys
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 from pathlib import Path
+_ROOT = Path(__file__).resolve().parent.parent  # the repo root; the suites live in tests/
+sys.path.insert(0, str(_ROOT))
+sys.path.insert(0, str(_ROOT / "tests"))  # _test_settings, however the suite is started
 from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit
 
 app = QApplication.instance() or QApplication(sys.argv)
