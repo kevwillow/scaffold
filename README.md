@@ -522,7 +522,7 @@ A headless run doesn't disturb your GUI setup. It works on a private copy of you
 
 ## Contributing
 
-Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers how to report a bug, how to propose a change, the rules the code follows and the test requirement. Security problems go through [SECURITY.md](SECURITY.md), not a public issue.
+Bug reports and pull requests are welcome. [CONTRIBUTING.md](https://github.com/kevwillow/scaffold/blob/main/CONTRIBUTING.md) covers how to report a bug, how to propose a change, the rules the code follows and the test requirement. Security problems go through [SECURITY.md](https://github.com/kevwillow/scaffold/blob/main/SECURITY.md), not a public issue.
 
 ---
 
