@@ -10,7 +10,7 @@ Please don't open a public issue for a security problem.
 
 Report it privately instead, using either of these:
 
-- **GitHub private vulnerability reporting**: go to the repo's **Security** tab and click **Report a vulnerability**
+- **GitHub private vulnerability reporting**: https://github.com/kevwillow/scaffold/security/advisories/new (or the repo's **Security** tab, then **Report a vulnerability**)
 - **Email**: kev@gurutechnology.services
 
 It helps a lot if you include the Scaffold version, your OS and Python version, the steps to reproduce it, and what an attacker could do with it. A minimal schema, preset or cascade file that triggers the problem is ideal.
@@ -46,3 +46,13 @@ Every pull request and push to `main` runs these checks, and the CI and CodeQL w
 - a property fuzzer (Hypothesis) that throws malformed and hostile input at the validators, loaders and the "Copy as" quoting, and checks the quoting round-trips through a real shell back to the exact argument list
 - mypy type checking against a baseline that can only shrink, and an informational coverage report on `scaffold.py`
 - on a release tag, the published wheel and sdist carry signed SLSA build provenance (Sigstore), verifiable with `gh attestation verify`
+
+## Not covered yet
+
+Gaps the OpenSSF Scorecard still reports, and where each one stands:
+
+- **Branch protection and code review**: repository settings the maintainer turns on; as a one-person project, PRs have no second approver.
+- **Signed releases**: release builds carry SLSA provenance via `gh attestation verify`, but Scorecard only counts a signature or provenance file attached to the release. Planned: attach the Sigstore bundle to the next release and turn on immutable releases.
+- **Fuzzing**: the Hypothesis property fuzzer above isn't one Scorecard recognizes (it looks for OSS-Fuzz, ClusterFuzzLite or Atheris). An Atheris harness for the validators is on the list.
+- **Pinned dependencies**: one CI job installs the newest PySide6 unpinned on purpose, to catch upstream breakage early. Everything else is pinned by hash.
+- **OpenSSF Best Practices badge**: not applied for yet.
