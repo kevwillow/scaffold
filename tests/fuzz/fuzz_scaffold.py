@@ -110,8 +110,11 @@ rt_tokens = st.lists(token.map(_rt_clean), min_size=1, max_size=6)
 # "Copy as CMD" targets an *interactive* cmd.exe paste, where '%' outside a
 # %VAR% is literal, so the .bat is the wrong oracle for '%' specifically.
 # Drop it from the cmd round-trip only; bash and PowerShell handle it fine.
+# Ctrl-Z (\x1a) is the same story: a .bat file treats it as end of file, so
+# 'a\x1ab' arrives as 'a', while the same line through `cmd /c` keeps it.
 rt_tokens_cmd = st.lists(
-    token.map(lambda t: _rt_clean(t).replace('\r', '').replace('\n', '').replace('%', '')),
+    token.map(lambda t: _rt_clean(t).replace('\r', '').replace('\n', '').replace('%', '')
+              .replace('\x1a', '')),
     min_size=1, max_size=6)
 
 json_atom = st.one_of(st.none(), st.booleans(), st.integers(),
@@ -272,7 +275,11 @@ def _argv_roundtrip(fmt_name, make_script, runner):
             path = f.name
         r = None  # set before try: a TimeoutExpired leaves it unassigned
         try:
-            r = subprocess.run(runner(path), capture_output=True, text=True, timeout=30)
+            # Git Bash rewrites a POSIX-looking argument ('/' becomes
+            # 'C:/Program Files/Git/') when it starts a Windows program,
+            # however it is quoted. Turn that off; it is not a quoting bug.
+            env = dict(os.environ, MSYS_NO_PATHCONV="1", MSYS2_ARG_CONV_EXCL="*")
+            r = subprocess.run(runner(path), capture_output=True, text=True, timeout=30, env=env)
             got = json.loads(r.stdout)
         except Exception as e:  # noqa: BLE001 - a crash here is a finding
             raise AssertionError(f"{fmt_name}: {args!r} -> {text!r}\n  stdout={getattr(r, 'stdout', None)!r} stderr={(getattr(r, 'stderr', None) or '')[:200]!r}") from e
@@ -331,8 +338,11 @@ def cmd_roundtrip():
     def prop(args):
         cmd = [sys.executable, "-c", _PYARGS, *args]
         text = scaffold._format_cmd(cmd)
+        # cmd decodes a .bat line in the console code page (cp437 on a US
+        # desktop), which garbles any non-ASCII character in this UTF-8 file.
+        # A paste is read as Unicode, so switch the file to UTF-8 first.
         with tempfile.NamedTemporaryFile("w", suffix=".bat", delete=False, encoding="utf-8") as f:
-            f.write("@echo off\n" + text + "\n")
+            f.write("@echo off\nchcp 65001 >nul\n" + text + "\n")
             path = f.name
         r = None  # set before try: a TimeoutExpired leaves it unassigned
         try:

@@ -3339,11 +3339,32 @@ def _format_display(cmd: list[str]) -> str:
     return " ".join(_quote_token(token) for token in cmd)
 
 
+# Control characters other than tab and newline. Inside '...' they reach bash
+# raw, and a terminal paste (CR becomes Enter) or Git Bash reading a script
+# (CR is dropped) changes them, so such a token is ANSI-C quoted ($'...').
+_BASH_CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_BASH_ANSI_C_ESCAPES = {"\\": "\\\\", "'": "\\'", "\n": "\\n", "\t": "\\t", "\r": "\\r"}
+
+
+def _bash_ansi_c_quote(token: str) -> str:
+    """Quote token as $'...', spelling out backslash, quote and control characters."""
+    out = []
+    for ch in token:
+        if ch in _BASH_ANSI_C_ESCAPES:
+            out.append(_BASH_ANSI_C_ESCAPES[ch])
+        elif _BASH_CONTROL_RE.match(ch):
+            out.append(f"\\x{ord(ch):02x}")  # always two digits: a following hex digit stays literal
+        else:
+            out.append(ch)
+    return "$'" + "".join(out) + "'"
+
+
 def _format_bash(cmd: list[str]) -> str:
     """Format a command list as a Bash command string."""
     if not cmd:
         return ""
-    return shlex.join(cmd)
+    return " ".join(_bash_ansi_c_quote(t) if _BASH_CONTROL_RE.search(t) else shlex.quote(t)
+                    for t in cmd)
 
 
 # No '%': cmd.exe expands %VAR% even inside double quotes
