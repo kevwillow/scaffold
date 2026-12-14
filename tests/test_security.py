@@ -1893,6 +1893,151 @@ check("-platform" not in _s15_r.stderr, "15k: '-platform' is not mistaken for a 
 
 
 # =====================================================================
+print("\n=== SECTION 16: Deeply nested JSON is refused, not a crash ===")
+# =====================================================================
+# json.loads raises RecursionError, not JSONDecodeError, on deep nesting, so
+# it slipped past every caller's except clause. 100,000 levels is past the
+# limit on every supported Python (about 1,000 on 3.11, 20,000 on 3.14) and
+# still far under the 1 MB schema cap.
+_s16_file = Path(_shared_tmp) / "s16_deep.json"
+_s16_file.write_text('{"a": ' + "[" * 100_000 + "]" * 100_000 + "}", encoding="utf-8")
+
+# 16a: the shared reader raises the parse error its callers already catch
+try:
+    scaffold._read_json_file(_s16_file)
+    _s16_got = "no error"
+except json.JSONDecodeError:
+    _s16_got = "JSONDecodeError"
+except RecursionError:
+    _s16_got = "RecursionError"
+check(_s16_got == "JSONDecodeError", f"16a: _read_json_file raises JSONDecodeError (got {_s16_got})")
+
+# 16b: opening it as a schema reports a load error
+# RecursionError is a RuntimeError subclass, so catch it first.
+try:
+    scaffold.load_tool(_s16_file)
+    _s16_got = "no error"
+except RecursionError:
+    _s16_got = "RecursionError"
+except RuntimeError as _s16_e:
+    _s16_got = f"RuntimeError: {_s16_e}"
+check(_s16_got.startswith("RuntimeError") and "nested too deeply" in _s16_got,
+      f"16b: load_tool reports the nesting ({_s16_got[:120]})")
+
+# 16c: --vars reads its file with json.loads directly
+try:
+    _s16_parsed, _s16_err = scaffold._parse_run_cascade_args(
+        ["--run-cascade", "c.json", "--vars", str(_s16_file)])
+    _s16_got = f"{_s16_parsed!r} {_s16_err!r}"
+except RecursionError:
+    _s16_parsed, _s16_err, _s16_got = None, None, "RecursionError"
+check(_s16_parsed == {} and _s16_err and "--vars" in _s16_err and "nested too deeply" in _s16_err,
+      f"16c: --vars returns a usage error ({_s16_got[:120]})")
+
+# Where json's own limit is higher (Python 3.14 on macOS parses all 100,000
+# levels), deep data got through and crashed later code that recurses. So
+# Scaffold caps the depth itself. One object plus N lists is N + 1 levels.
+_s16_limit = getattr(scaffold, "MAX_JSON_DEPTH", 100)
+
+
+def _s16_nested(lists):
+    return '{"a": ' + "[" * lists + "]" * lists + "}"
+
+
+# 16d: one level over the cap is refused, on every platform
+_s16_file.write_text(_s16_nested(_s16_limit), encoding="utf-8")
+try:
+    scaffold._read_json_file(_s16_file)
+    _s16_got = "no error"
+except json.JSONDecodeError as _s16_e:
+    _s16_got = f"JSONDecodeError: {_s16_e}"
+except Exception as _s16_e:  # noqa: BLE001
+    _s16_got = type(_s16_e).__name__
+check(_s16_got.startswith("JSONDecodeError") and "nested too deeply" in _s16_got,
+      f"16d: {_s16_limit + 1} levels refused ({_s16_got[:100]})")
+
+# 16e: the cap itself still loads
+_s16_file.write_text(_s16_nested(_s16_limit - 1), encoding="utf-8")
+try:
+    _s16_got = "loaded" if scaffold._read_json_file(_s16_file) else "empty"
+except Exception as _s16_e:  # noqa: BLE001
+    _s16_got = type(_s16_e).__name__
+check(_s16_got == "loaded", f"16e: {_s16_limit} levels still load ({_s16_got})")
+
+# 16f: --vars applies the same cap
+_s16_file.write_text(_s16_nested(_s16_limit), encoding="utf-8")
+try:
+    _s16_parsed, _s16_err = scaffold._parse_run_cascade_args(
+        ["--run-cascade", "c.json", "--vars", str(_s16_file)])
+    _s16_got = f"{_s16_parsed!r} {_s16_err!r}"
+except Exception as _s16_e:  # noqa: BLE001
+    _s16_parsed, _s16_err, _s16_got = None, None, type(_s16_e).__name__
+check(_s16_parsed == {} and _s16_err and "nested too deeply" in _s16_err,
+      f"16f: --vars refuses {_s16_limit + 1} levels ({_s16_got[:120]})")
+
+
+# =====================================================================
+print("\n=== SECTION 17: Malformed cascade fields are refused, not a crash ===")
+# =====================================================================
+# Each of these raised TypeError. Load, drag-and-drop and --run-cascade check
+# a cascade's dependencies before validating it, and Load and drag-and-drop
+# catch only ValueError, so the error escaped as a traceback.
+import contextlib  # noqa: E402
+import io  # noqa: E402
+
+_s17_bad = {
+    "steps is a number": {"steps": 5},
+    "captures is a number": {"steps": [{"captures": 5}]},
+    "captures is null": {"steps": [{"captures": None}]},
+    "variables is null": {"steps": [{}], "variables": None},
+    "variables is null, with a capture": {
+        "steps": [{"captures": [{"name": "out", "source": "stdout_tail"}]}], "variables": None},
+    "variables is a number": {"steps": [{}], "variables": 5},
+    "a variable flag is a number": {"steps": [{}], "variables": [{"name": "v", "flag": 5}]},
+    "a variable name is a list": {"steps": [{}], "variables": [{"name": ["v"], "flag": "--v"}]},
+}
+for _s17_d in _s17_bad.values():
+    _s17_d["_format"] = "scaffold_cascade"
+
+# 17a: the dependency and outside-path checks, which run before validation
+for _s17_fn in (scaffold._check_cascade_dependencies, scaffold._cascade_outside_paths):
+    try:
+        _s17_fn(copy.deepcopy(_s17_bad["steps is a number"]))
+        _s17_got = "ok"
+    except Exception as _s17_e:  # noqa: BLE001 - any exception is the failure
+        _s17_got = type(_s17_e).__name__
+    check(_s17_got == "ok", f"17a: {_s17_fn.__name__} ignores a non-list 'steps' (got {_s17_got})")
+
+# 17b: validation raises ValueError, the one error every loader catches
+_win17 = scaffold.MainWindow()
+for _s17_what, _s17_d in _s17_bad.items():
+    try:
+        _win17.cascade_dock._parse_cascade_data(copy.deepcopy(_s17_d))
+        _s17_got = "accepted"
+    except Exception as _s17_e:  # noqa: BLE001
+        _s17_got = type(_s17_e).__name__
+    check(_s17_got == "ValueError", f"17b: {_s17_what}: refused with ValueError (got {_s17_got})")
+_win17.close()
+_win17.deleteLater()
+
+# 17c: --run-cascade reports each one and exits 1
+for _s17_i, (_s17_what, _s17_d) in enumerate(_s17_bad.items()):
+    _s17_path = Path(_shared_tmp) / f"s17_{_s17_i}.json"
+    _s17_path.write_text(json.dumps(_s17_d), encoding="utf-8")
+    _s17_runner = scaffold.CascadeHeadlessRunner(
+        cascade_path=str(_s17_path), variables={}, loop_count=1, summary_path=None)
+    _s17_err = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_s17_err):
+            _s17_rc = _s17_runner.run()
+        _s17_got = f"rc={_s17_rc} {_s17_err.getvalue().strip()[:100]!r}"
+    except Exception as _s17_e:  # noqa: BLE001
+        _s17_rc, _s17_got = None, type(_s17_e).__name__
+    check(_s17_rc == 1 and _s17_err.getvalue().startswith("scaffold:"),
+          f"17c: --run-cascade, {_s17_what}: exits 1 with a message ({_s17_got})")
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 _cleanup_recovery_files()
