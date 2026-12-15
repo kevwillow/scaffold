@@ -36251,6 +36251,247 @@ shutil.rmtree(_s256_dir, ignore_errors=True)
 
 
 # =====================================================================
+print("\n=== SECTION 257: The output panel filters by stream and by text ===")
+# =====================================================================
+_s257_dir = Path(tempfile.mkdtemp(prefix="scaffold_s257_"))
+_s257_tool = _s257_dir / "s257t.json"
+_s257_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s257t", "binary": sys.executable,
+    "description": "Section 257 test tool",
+    "arguments": [
+        {"name": "Code", "flag": "-c", "type": "string",
+         "default": "import sys; print('real-out'); sys.stdout.flush(); "
+                    "print('real-err', file=sys.stderr); sys.stderr.flush(); "
+                    "print('real-out2')"},
+    ],
+}), encoding="utf-8")
+_s257_win = scaffold.MainWindow(tool_path=str(_s257_tool))
+_s257_win.show()
+app.processEvents()
+
+
+def _s257_shown():
+    """The non-empty output lines the panel shows."""
+    block, lines = _s257_win.output.document().firstBlock(), []
+    while block.isValid():
+        if block.isVisible() and block.text():
+            lines.append(block.text())
+        block = block.next()
+    return lines
+
+
+def _s257_filter(stream="", text="", regex=False):
+    """Set the output filter as a user would: pick a stream, tick Regex, type."""
+    combo = getattr(_s257_win, "_output_filter_stream", None)
+    if combo is None:
+        return
+    combo.setCurrentIndex(combo.findData(stream))
+    _s257_win._output_filter_regex.setChecked(regex)
+    _s257_win._output_filter_text.setText(text)
+    app.processEvents()
+
+
+def _s257_feed(*chunks):
+    """Buffer chunks as _on_stdout_ready/_on_stderr_ready do, then flush."""
+    for stream, text in chunks:
+        _s257_win._append_to_buffer(
+            text, scaffold.OUTPUT_FG if stream == "out" else scaffold.COLOR_WARN)
+    _s257_win._flush_output()
+    app.processEvents()
+
+
+def _s257_label():
+    label = getattr(_s257_win, "_output_filter_label", None)
+    return label.text() if label is not None else ""
+
+
+def _s257_row_hidden():
+    row = getattr(_s257_win, "_output_filter_widget", None)
+    return row.isHidden() if row is not None else None
+
+
+def _s257_wait_process(timeout=30):
+    deadline = time.time() + timeout
+    while (_s257_win.process is not None
+           and _s257_win.process.state() != QProcess.ProcessState.NotRunning
+           and time.time() < deadline):
+        app.processEvents()
+        time.sleep(0.01)
+    for _ in range(20):
+        app.processEvents()
+
+
+# 257a: the filter row: a stream choice, a text box and a Regex switch
+_s257_combo = getattr(_s257_win, "_output_filter_stream", None)
+check(_s257_combo is not None
+      and [_s257_combo.itemData(i) for i in range(_s257_combo.count())] == ["", "stdout", "stderr"],
+      "257a: the stream filter offers all output, stdout and stderr")
+check(_s257_row_hidden() is True, "257a: the filter row is hidden while the output is empty")
+
+_s257_win._clear_output()
+_s257_win._append_output("$ tool --go\n", scaffold.COLOR_CMD)
+_s257_feed(("out", "out one\nout two\n"), ("err", "err one\n"),
+           ("out", "mix"), ("err", "ed\n"), ("err", "WARN two\n"))
+_s257_win._append_output("--- Process exited with code 0 ---\n", scaffold.COLOR_OK)
+_s257_all = ["$ tool --go", "out one", "out two", "err one", "mixed", "WARN two",
+             "--- Process exited with code 0 ---"]
+_s257_plain = _s257_win.output.toPlainText()
+check(_s257_shown() == _s257_all, f"257a: unfiltered, every line shows ({_s257_shown()})")
+check(_s257_row_hidden() is False, "257a: the filter row shows once there is output")
+
+# 257b: a stream filter shows the lines that stream wrote, a mixed line under both
+_s257_filter(stream="stdout")
+check(_s257_shown() == ["out one", "out two", "mixed"],
+      f"257b: stdout shows only what the tool wrote to stdout ({_s257_shown()})")
+_s257_filter(stream="stderr")
+check(_s257_shown() == ["err one", "mixed", "WARN two"],
+      f"257b: stderr shows only what the tool wrote to stderr ({_s257_shown()})")
+
+# 257c: a text filter matches any line, case-insensitively like the output search
+_s257_filter(text="TWO")
+check(_s257_shown() == ["out two", "WARN two"], f"257c: text filter ({_s257_shown()})")
+_s257_filter(text="code 0")
+check(_s257_shown() == ["--- Process exited with code 0 ---"],
+      f"257c: Scaffold's own lines are filtered by text too ({_s257_shown()})")
+
+# 257d: stream and text together; filtering hides lines, it never removes them
+_s257_filter(stream="stderr", text="one")
+check(_s257_shown() == ["err one"], f"257d: stderr lines containing 'one' ({_s257_shown()})")
+check(_s257_win.output.toPlainText() == _s257_plain,
+      "257d: the filtered lines are still in the panel")
+
+# 257e: clearing the filter restores the full output
+_s257_filter()
+check(_s257_shown() == _s257_all and _s257_win.output.toPlainText() == _s257_plain,
+      f"257e: clearing the filter shows every line again ({_s257_shown()})")
+
+# 257f: output that arrives while the filter is on is filtered, not dropped
+_s257_filter(text="keep")
+_s257_feed(("out", "drop this\nkeep this\nkee"))
+check(_s257_shown() == ["keep this"], f"257f: new lines are filtered as they arrive ({_s257_shown()})")
+_s257_feed(("out", "p later\n"))
+check(_s257_shown() == ["keep this", "keep later"],
+      f"257f: a line finished by later output is filtered on its whole text ({_s257_shown()})")
+_s257_win._append_output("--- keep note ---\n", scaffold.COLOR_OK)
+_s257_win._append_output("--- other note ---\n", scaffold.COLOR_OK)
+check(_s257_shown() == ["keep this", "keep later", "--- keep note ---"],
+      f"257f: Scaffold's own new lines are filtered too ({_s257_shown()})")
+_s257_filter()
+check(all(line in _s257_shown() for line in
+          ("drop this", "keep this", "keep later", "--- keep note ---", "--- other note ---")),
+      f"257f: nothing that arrived while filtering was lost ({_s257_shown()})")
+
+# 257g: when the panel trims its oldest lines, each new line keeps its own stream
+_s257_win._clear_output()
+_s257_win.output.setMaximumBlockCount(6)
+_s257_filter(stream="stderr")
+_s257_feed(*[("out" if i % 2 else "err", f"line {i}\n") for i in range(10)])
+_s257_kept = _s257_win.output.toPlainText().split("\n")
+_s257_even = [t for t in _s257_kept if t and int(t.split()[1]) % 2 == 0]
+check(len(_s257_kept) == 6 and _s257_shown() == _s257_even,
+      f"257g: after trimming, stderr shows the stderr lines ({_s257_kept}, {_s257_shown()})")
+_s257_filter(stream="stdout")
+check(_s257_shown() == [t for t in _s257_kept if t and t not in _s257_even],
+      f"257g: and stdout the stdout lines ({_s257_shown()})")
+_s257_filter()
+_s257_win.output.setMaximumBlockCount(scaffold.OUTPUT_MAX_BLOCKS)
+
+# 257h: a regex filter, through the ReDoS guard and the bounded worker
+_s257_win._clear_output()
+_s257_feed(("out", "out1\nout22\nother\n"))
+_s257_filter(text=r"^out\d$", regex=True)
+check(_s257_shown() == ["out1"] and _s257_label() == "",
+      f"257h: a regex keeps the lines it matches ({_s257_shown()}, {_s257_label()!r})")
+_s257_filter(text="OUT1", regex=True)
+check(_s257_shown() == [], f"257h: a regex is case-sensitive as written ({_s257_shown()})")
+_s257_filter(text="(?i)OUT1", regex=True)
+check(_s257_shown() == ["out1"], f"257h: (?i) makes it case-insensitive ({_s257_shown()})")
+_s257_filter(text=r"(a+)+$", regex=True)
+check(_s257_shown() == ["out1", "out22", "other"] and "nested quantifier" in _s257_label(),
+      f"257h: a ReDoS-prone regex isn't used, and the row says why "
+      f"({_s257_shown()}, {_s257_label()!r})")
+_s257_filter(text="(", regex=True)
+check(_s257_shown() == ["out1", "out22", "other"] and _s257_label().startswith("Regex not used"),
+      f"257h: an invalid regex isn't used ({_s257_shown()}, {_s257_label()!r})")
+_s257_saved_pool = scaffold._get_regex_pool
+scaffold._get_regex_pool = lambda: None
+try:
+    _s257_filter(text=r"^out\d$", regex=True)
+    check(_s257_shown() == ["out1", "out22", "other"] and "unavailable" in _s257_label(),
+          f"257h: the regex runs in the bounded worker, not in the UI "
+          f"({_s257_shown()}, {_s257_label()!r})")
+finally:
+    scaffold._get_regex_pool = _s257_saved_pool
+_s257_filter()
+_s257_saved_max = scaffold.MAX_REGEX_SECONDS
+scaffold.MAX_REGEX_SECONDS = 0.0
+try:
+    _s257_filter(text=r"^out\d$", regex=True)
+    check(_s257_shown() == ["out1", "out22", "other"] and "timeout" in _s257_label(),
+          f"257h: a regex over its time budget isn't used ({_s257_shown()}, {_s257_label()!r})")
+finally:
+    scaffold.MAX_REGEX_SECONDS = _s257_saved_max
+_s257_filter()
+_s257_filter(text=r"^out\d$", regex=True)
+check(_s257_shown() == ["out1"] and _s257_label() == "",
+      f"257h: changing the filter tries the regex again ({_s257_shown()}, {_s257_label()!r})")
+
+# 257i: the output search only finds the lines the filter shows
+_s257_filter(text="out")
+_s257_win._output_search_bar.setText("o")
+app.processEvents()
+check(len(_s257_win._output_search_matches) == 2,
+      f"257i: search skips hidden lines ({_s257_win._output_search_matches})")
+_s257_filter()
+check(len(_s257_win._output_search_matches) == 3,
+      f"257i: clearing the filter searches every line again ({_s257_win._output_search_matches})")
+_s257_win._close_output_search()
+
+# 257j: after Clear, the row stays while a filter is on, so it can be cleared
+_s257_filter(text="x")
+_s257_win._clear_output()
+check(_s257_row_hidden() is False, "257j: the row stays after Clear while a filter is on")
+_s257_filter()
+check(_s257_row_hidden() is True, "257j: and hides once the filter is cleared")
+
+# 257k: a real run: stdout and stderr lines are told apart
+_s257_win._on_run_stop()
+_s257_wait_process()
+_s257_filter(stream="stderr")
+check(_s257_shown() == ["real-err"], f"257k: a run's stderr ({_s257_shown()})")
+_s257_filter(stream="stdout")
+check(_s257_shown() == ["real-out", "real-out2"], f"257k: a run's stdout ({_s257_shown()})")
+
+# 257l: Save Output writes every line, not only the filtered ones
+_s257_filter(stream="stderr")
+_s257_save = _s257_dir / "saved.txt"
+_s257_win._save_output(str(_s257_save))
+_s257_saved = _s257_save.read_text(encoding="utf-8") if _s257_save.exists() else ""
+check("real-out" in _s257_saved and "real-err" in _s257_saved,
+      f"257l: Save Output keeps the hidden lines ({_s257_saved!r})")
+_s257_filter()
+
+# 257m: a cascade step that loads a tool keeps the output and which stream wrote each line
+_s257_win._chain_preserve_output = True
+_s257_win._load_tool_path(str(_s257_tool))
+_s257_win._chain_preserve_output = False
+app.processEvents()
+_s257_filter(stream="stderr")
+check(_s257_shown() == ["real-err"],
+      f"257m: after the form is rebuilt, stderr still finds the earlier stderr ({_s257_shown()})")
+_s257_filter(stream="stdout")
+check(_s257_shown() == ["real-out", "real-out2"],
+      f"257m: and stdout the earlier stdout ({_s257_shown()})")
+_s257_filter()
+
+scaffold._reset_regex_pool()  # 257h started the in-process pool
+_s257_win.close()
+_s257_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s257_dir, ignore_errors=True)
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
