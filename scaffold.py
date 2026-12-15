@@ -8538,6 +8538,26 @@ def extract_captures(
     return result, errors
 
 
+def _capture_miss_hint(entry: dict, stdout: str, stderr: str) -> str | None:
+    """Why a regex capture that didn't match may have missed, if it's a common reason.
+
+    Captures search only the last CAPTURE_STREAM_TAIL_BYTES of a stream, and
+    Python's ^ and $ match at the start and end of the whole output unless
+    the pattern turns on (?m). Both read as "did not match" otherwise.
+    """
+    source, pattern = entry.get("source"), entry.get("pattern")
+    if source not in ("stdout", "stderr") or not isinstance(pattern, str):
+        return None
+    stream = stdout if source == "stdout" else stderr
+    if len(stream) >= CAPTURE_STREAM_TAIL_BYTES:
+        return f"only the last {CAPTURE_STREAM_TAIL_BYTES // 1024} KB of {source} is searched"
+    anchored = pattern.startswith("^") or (pattern.endswith("$") and not pattern.endswith("\\$"))
+    if anchored and not re.match(r"\(\?[aiLmsux]*m", pattern) and "\n" in stream.rstrip("\n"):
+        return ("^ and $ match only at the start and end of the whole output; "
+                "start the pattern with (?m) to match them at each line")
+    return None
+
+
 def _unapplied_choice(form, values: dict) -> tuple[str, object] | None:
     """The first choice-field value in values that the form didn't take.
 
@@ -10752,6 +10772,19 @@ class CascadeSidebar(QDockWidget):
                             if hasattr(self._main_window, "output"):
                                 self._main_window._append_output(
                                     f"[cascade] capture '{_cap_name}' failed ({_cap_type}): {_cap_err}\n",
+                                    COLOR_WARN,
+                                )
+                        _failed = {e[0] for e in capture_errors}
+                        for _cap in slot_captures:
+                            if not isinstance(_cap, dict) or _cap.get("name") in captured \
+                                    or _cap.get("name") in _failed:
+                                continue
+                            _hint = _capture_miss_hint(
+                                _cap, self._main_window._last_run_stdout,
+                                self._main_window._last_run_stderr)
+                            if _hint and hasattr(self._main_window, "output"):
+                                self._main_window._append_output(
+                                    f"[cascade] capture '{_cap['name']}' did not match: {_hint}\n",
                                     COLOR_WARN,
                                 )
                         self._chain_variable_values.update(captured)
