@@ -9001,6 +9001,8 @@ class CascadeSidebar(QDockWidget):
         chain_row1.setSpacing(4)
         chain_row2 = QHBoxLayout()
         chain_row2.setSpacing(4)
+        chain_row3 = QHBoxLayout()
+        chain_row3.setSpacing(4)
 
         self._loop_enabled = False
         self.loop_btn = QPushButton("Loop")
@@ -9012,6 +9014,12 @@ class CascadeSidebar(QDockWidget):
         self.stop_on_error_btn.setFixedWidth(65)
         self.stop_on_error_btn.setToolTip("<p>Toggle stop-on-error (halt cascade if any step fails)</p>")
         self.stop_on_error_btn.clicked.connect(self._toggle_stop_on_error)
+        self._step_through = False
+        self.step_through_btn = QPushButton("Step\u2717")
+        self.step_through_btn.setToolTip(
+            "<p>Toggle step-through (pause before each step so you can check its "
+            "command, then click Resume). Can be turned off mid-run.</p>")
+        self.step_through_btn.clicked.connect(self._toggle_step_through)
         self.run_chain_btn = QPushButton("Run")
         self.run_chain_btn.setToolTip("<p>Execute the cascade</p>")
         self.pause_chain_btn = QPushButton("Pause")
@@ -9033,8 +9041,8 @@ class CascadeSidebar(QDockWidget):
         self._chain_btn_body = "padding: 2px 8px; border-radius: 6px;"
         self._chain_qss = f"QPushButton {{ border: 1px solid {_border}; {self._chain_btn_body} }}"
         for _cbtn in (self.run_chain_btn, self.pause_chain_btn, self.stop_chain_btn,
-                      self.loop_btn, self.stop_on_error_btn, self.clear_all_btn,
-                      self.add_step_btn):
+                      self.loop_btn, self.stop_on_error_btn, self.step_through_btn,
+                      self.clear_all_btn, self.add_step_btn):
             _cbtn.setStyleSheet(self._chain_qss)
         self.run_chain_btn.clicked.connect(self._on_run_chain)
         self.pause_chain_btn.clicked.connect(self._on_pause_chain)
@@ -9049,10 +9057,13 @@ class CascadeSidebar(QDockWidget):
         chain_row2.addWidget(self.stop_on_error_btn)
         chain_row2.addWidget(self.clear_all_btn, 1)
 
+        chain_row3.addWidget(self.step_through_btn, 1)
+
         chain_controls = QVBoxLayout()
         chain_controls.setSpacing(4)
         chain_controls.addLayout(chain_row1)
         chain_controls.addLayout(chain_row2)
+        chain_controls.addLayout(chain_row3)
         content_layout.addLayout(chain_controls)
 
         self._loaded_label = QLabel("")
@@ -9324,6 +9335,21 @@ class CascadeSidebar(QDockWidget):
         self._style_stop_on_error_btn()
         self._save_cascade()
 
+    def _toggle_step_through(self) -> None:
+        """Toggle step-through; allowed mid-run, it applies from the next step."""
+        self._step_through = not self._step_through
+        self._style_step_through_btn()
+        self._main_window.settings.setValue("cascade/step_through", 1 if self._step_through else 0)
+
+    def _style_step_through_btn(self) -> None:
+        if self._step_through:
+            color = _c("success")
+            self.step_through_btn.setStyleSheet(f"QPushButton {{ border: 2px solid {color}; {self._chain_btn_body} }}")
+            self.step_through_btn.setText("Step\u2713")
+        else:
+            self.step_through_btn.setStyleSheet(self._chain_qss)
+            self.step_through_btn.setText("Step\u2717")
+
     def _style_stop_on_error_btn(self) -> None:
         """Update stop-on-error button appearance based on current state."""
         if self._stop_on_error:
@@ -9353,6 +9379,7 @@ class CascadeSidebar(QDockWidget):
         settings.setValue("cascade/slots", json.dumps(data))
         settings.setValue("cascade/loop_mode", 1 if self._loop_enabled else 0)
         settings.setValue("cascade/stop_on_error", 1 if self._stop_on_error else 0)
+        settings.setValue("cascade/step_through", 1 if self._step_through else 0)
         settings.setValue("cascade/variables", json.dumps(self._cascade_variables))
         settings.setValue("cascade/current_name", self._current_cascade_name or "")
 
@@ -9414,6 +9441,8 @@ class CascadeSidebar(QDockWidget):
         # Restore stop-on-error mode
         self._stop_on_error = _settings_int(self._main_window.settings, "cascade/stop_on_error", 0) == 1
         self._style_stop_on_error_btn()
+        self._step_through = _settings_int(self._main_window.settings, "cascade/step_through", 0) == 1
+        self._style_step_through_btn()
 
         # Restore cascade variables
         raw_vars = settings.value("cascade/variables")
@@ -11006,6 +11035,20 @@ class CascadeSidebar(QDockWidget):
             )
             return
 
+        # Step-through: pause with this step loaded, before every step but
+        # the run's first; Resume runs it. Headless never pauses.
+        if (self._step_through and not self._headless
+                and (self._chain_current > 0 or self._chain_loop_count > 0)):
+            self._chain_state = CHAIN_PAUSED
+            self._chain_resume_executes = True
+            self.pause_chain_btn.setEnabled(True)
+            self.pause_chain_btn.setText("Resume")
+            self._main_window.statusBar().showMessage(
+                f"Cascade paused before step {self._chain_current + 1} (step-through). "
+                f"Check the command, then click Resume."
+            )
+            return
+
         # Small delay to let the form render before executing
         self._chain_schedule(150, self._chain_execute_current)
 
@@ -11190,7 +11233,8 @@ class CascadeSidebar(QDockWidget):
                             return
                         if failed and on_error == "continue":
                             self._chain_note(f"[cascade] {step_label} {why}; continuing")
-                        if self._chain_paused:
+                        # Step-through pauses once the next step is loaded instead
+                        if self._chain_paused and not self._step_through:
                             self._chain_state = CHAIN_PAUSED
                             self.pause_chain_btn.setEnabled(True)
                             self.pause_chain_btn.setText("Resume")
@@ -11517,6 +11561,7 @@ class CascadeSidebar(QDockWidget):
         self._refresh_button_labels()
         self._style_loop_btn()
         self._style_stop_on_error_btn()
+        self._style_step_through_btn()
         dim_color = _c("text_dim")
         for info in self._slot_widgets:
             info["delay_label"].setStyleSheet(f"font-size: 11px; color: {dim_color};")
