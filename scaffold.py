@@ -1756,6 +1756,50 @@ def _field_label_html(arg: dict) -> str:
     return text
 
 
+class _PathField(QWidget):
+    """A file or directory field: a text box (_line_edit) and its Browse button.
+
+    A local path of the right kind (a folder for a directory field, anything
+    else for a file field) dropped anywhere on it fills the text box, as
+    Browse would, even a .json. Any other drop keeps the default handling:
+    text into the text box, or on up to the window, which opens a .json.
+    """
+
+    def __init__(self, pick_directory: bool) -> None:
+        super().__init__()
+        self._pick_directory = pick_directory
+        self._line_edit = QLineEdit()
+        # The text box would otherwise take a drop as text (or pass it on).
+        self._line_edit.installEventFilter(self)
+        self.setAcceptDrops(True)
+
+    def _take_drop(self, event) -> bool:
+        """Accept a drag or drop that carries a path for this field."""
+        for url in event.mimeData().urls():
+            path = url.toLocalFile()
+            if path and os.path.isdir(path) == self._pick_directory:
+                if event.type() == QEvent.Type.Drop:
+                    self._line_edit.setText(path)
+                event.acceptProposedAction()
+                return True
+        return False
+
+    def eventFilter(self, obj, event) -> bool:
+        if event.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop):
+            return self._take_drop(event)
+        return super().eventFilter(obj, event)
+
+    def dragEnterEvent(self, event) -> None:
+        if not self._take_drop(event):
+            event.ignore()
+
+    dragMoveEvent = dragEnterEvent
+
+    def dropEvent(self, event) -> None:
+        if not self._take_drop(event):
+            event.ignore()
+
+
 class DragHandle(QWidget):
     """A small centered grip bar that the user drags vertically to resize the output panel."""
 
@@ -2526,10 +2570,10 @@ class ToolForm(QWidget):
         consolidates both paths.
         """
         browse_fn = _browse_directory if pick_directory else _browse_file
-        w = QWidget()
+        w = _PathField(pick_directory)
         layout = QHBoxLayout(w)
         layout.setContentsMargins(0, 0, 0, 0)
-        line = QLineEdit()
+        line = w._line_edit
         if arg["default"] is not None:
             line.setText(str(arg["default"]))
         if arg["description"]:
@@ -2539,7 +2583,6 @@ class ToolForm(QWidget):
         layout.addWidget(line, 1)
         layout.addWidget(btn)
         line.textChanged.connect(lambda _: self.command_changed.emit())
-        w._line_edit = line
         return w
 
     @staticmethod
