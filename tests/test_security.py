@@ -2237,6 +2237,33 @@ check(_s19_rc == 1 and "step 2" in _s19_err.getvalue(),
 
 
 # =====================================================================
+print("\n=== SECTION 20: A regex with a huge repeat count is refused, not raised ===")
+# =====================================================================
+# Python's re raises OverflowError, not re.error, for a repeat count past
+# its limit. A step condition's regex comes from shared cascade files, so
+# it must still be refused with ValueError, which every loader catches.
+_s20_win = scaffold.MainWindow()
+for _s20_pattern in ("a{4294967296}", "(?:ab){0,4294967296}"):
+    _s20_d = {"_format": "scaffold_cascade", "steps": [
+        {"tool": "tools/a.json", "captures": [{"name": "tok", "source": "stdout_tail"}]},
+        {"tool": "tools/b.json", "run_if": {"capture": "tok", "matches": _s20_pattern}}]}
+    try:
+        _s20_win.cascade_dock._parse_cascade_data(_s20_d)
+        _s20_got = "accepted"
+    except Exception as _s20_e:  # noqa: BLE001 - any other exception is the failure
+        _s20_got = type(_s20_e).__name__
+    check(_s20_got == "ValueError", f"20a: {_s20_pattern}: refused with ValueError (got {_s20_got})")
+    try:
+        _s20_kept = scaffold._restored_step_options(
+            {"skip_if": {"capture": "tok", "matches": _s20_pattern}, "timeout": 5})
+    except Exception as _s20_e:  # noqa: BLE001
+        _s20_kept = type(_s20_e).__name__
+    check(_s20_kept == {"timeout": 5},
+          f"20b: {_s20_pattern}: restore drops the condition and keeps the rest (got {_s20_kept!r})")
+_s20_win.close()
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 _cleanup_recovery_files()
