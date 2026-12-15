@@ -37016,6 +37016,58 @@ check({k: _s262_slot[k] for k in scaffold.STEP_OPTION_KEYS if k in _s262_slot}
 
 
 # =====================================================================
+# Section 263
+# =====================================================================
+print("\n=== SECTION 263: A cascade step's timeout kills that step only ===")
+
+_p2_win._load_tool_path(str(_p2_tool))
+_p2_win.timeout_spin.setValue(0)
+_s263_saved = _p2_win.settings.value("timeout/p2t")
+
+# 263a: "timeout": 1 kills a step that would sleep for 20 seconds
+_s263_t0 = time.time()
+_s263 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "slow", "--sleep": "20"}, "timeout": 1},
+    {"values": {"--label": "next"}},
+))
+_s263_took = time.time() - _s263_t0
+check(_p2_labels(_s263["rows"]) == ["slow", "next"] and _s263_took < 15
+      and "timed out after 1 seconds" in _s263["text"],
+      f"263a: the step is killed after its 1 second timeout, then the next runs "
+      f"({_p2_labels(_s263['rows'])!r}, {_s263_took:.1f}s)")
+
+# 263b: the tool's own Timeout setting is untouched
+check(_p2_win.timeout_spin.value() == 0 and _p2_win.settings.value("timeout/p2t") == _s263_saved,
+      f"263b: the tool's Timeout stays as it was ({_p2_win.timeout_spin.value()}, "
+      f"{_p2_win.settings.value('timeout/p2t')!r})")
+
+# 263c: a step without a timeout keeps using the tool's Timeout
+_p2_win.timeout_spin.setValue(1)
+_s263 = _p2_gui(_p2_cascade({"values": {"--label": "own", "--sleep": "20"}}))
+check("timed out after 1 seconds" in _s263["text"],
+      "263c: a step without a timeout uses the tool's Timeout")
+_p2_win.timeout_spin.setValue(0)
+
+# 263d: a step's timeout overrides a shorter tool Timeout too
+_p2_win.timeout_spin.setValue(1)
+_s263 = _p2_gui(_p2_cascade({"values": {"--label": "long", "--sleep": "2"}, "timeout": 30}))
+check("timed out" not in _s263["text"] and _s263["status"] == "completed",
+      f"263d: a 30 second step timeout lets a 2 second step finish "
+      f"({_s263['status']!r})")
+_p2_win.timeout_spin.setValue(0)
+
+# 263e: headless records the step as timed out and exits 3 (a step failed)
+_s263_h = _p2_headless(_p2_cascade(
+    {"values": {"--label": "slow", "--sleep": "20"}, "timeout": 1},
+    {"values": {"--label": "next"}},
+))
+_s263_steps = (_s263_h["summary"] or {}).get("steps", [])
+check(_s263_h["rc"] == 3 and [s.get("error") for s in _s263_steps] == ["timed_out", None],
+      f"263e: headless marks the step timed out and exits 3 "
+      f"({_s263_h['rc']}, {[s.get('error') for s in _s263_steps]!r})")
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
