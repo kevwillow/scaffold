@@ -35511,6 +35511,28 @@ for _s252_value in ("a\x00b", ["x"], {"k": "v"}):
     check(_s252_err is not None and "--target" in _s252_err,
           f"252g: --vars rejects {_s252_value!r} ({_s252_err!r})")
 
+# ---------------------------------------------------------------------
+# 252h: a capture that misses says why when the reason is common
+# ---------------------------------------------------------------------
+_s252_hint = scaffold._capture_miss_hint(_s252_cap("t", r"TOKEN=(\w+)$"), "TOKEN=a\nmore\n", "")
+check(_s252_hint and "(?m)" in _s252_hint, f"252h: hint for $ on multi-line output ({_s252_hint!r})")
+_s252_hint = scaffold._capture_miss_hint(_s252_cap("t", r"^more"), "TOKEN=a\nmore\n", "")
+check(_s252_hint and "(?m)" in _s252_hint, f"252h: hint for ^ on multi-line output ({_s252_hint!r})")
+_s252_hint = scaffold._capture_miss_hint(_s252_cap("t", r"(?m)^TOKEN=(\w+)$"), "x\n", "")
+check(not _s252_hint, f"252h: no hint once (?m) is there ({_s252_hint!r})")
+_s252_hint = scaffold._capture_miss_hint(_s252_cap("t", r"X=(\w+)", source="stderr"), "",
+                                         "y" * scaffold.CAPTURE_STREAM_TAIL_BYTES)
+check(_s252_hint and "64 KB" in _s252_hint, f"252h: hint when output passed the 64 KB window ({_s252_hint!r})")
+check(not scaffold._capture_miss_hint(_s252_cap("t", r"X=(\w+)"), "short\n", ""),
+      "252h: no hint for an ordinary miss")
+_s252_r = _s252_gui(_s252_cascade([
+    ({"--label": "s1", "--out-file": _s252_out(b"TOKEN=early\n" + b"x" * 70000 + b"\n")},
+     [_s252_cap("tok", r"TOKEN=(\w+)")]),
+    ({"--label": "s2", "--target": "{tok}"}, []),
+]))
+check(any("64 KB" in l for l in _s252_r["lines"]),
+      f"252h: the output panel says the match was outside the 64 KB window ({_s252_r['lines']!r})")
+
 _s252_win.close()
 _s252_win.deleteLater()
 app.processEvents()
