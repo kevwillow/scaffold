@@ -36492,6 +36492,82 @@ shutil.rmtree(_s257_dir, ignore_errors=True)
 
 
 # =====================================================================
+print("\n=== SECTION 258: A keyboard Run between cascade steps still asks about dangerous flags ===")
+# =====================================================================
+_s258_dir = Path(tempfile.mkdtemp(prefix="scaffold_s258_"))
+_s258_log = _s258_dir / "argv.jsonl"
+_s258_script = _s258_dir / "s258_tool.py"
+_s258_script.write_text(
+    "import json, sys\n"
+    f"with open({str(_s258_log)!r}, 'a', encoding='utf-8') as f:\n"
+    "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n",
+    encoding="utf-8",
+)
+_s258_tool = _s258_dir / "s258t.json"
+_s258_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s258t", "binary": sys.executable,
+    "description": "Section 258 test tool",
+    "arguments": [
+        {"name": "Launch", "flag": "-c", "type": "string",
+         "default": f"import runpy; runpy.run_path({str(_s258_script)!r}, run_name='__main__')"},
+        {"name": "Force", "flag": "--force", "type": "boolean", "dangerous": True},
+    ],
+}), encoding="utf-8")
+_s258_win = scaffold.MainWindow(tool_path=str(_s258_tool))
+_s258_win.show()
+app.processEvents()
+_s258_win.form._set_field_value((_s258_win.form.GLOBAL, "--force"), True)
+app.processEvents()
+
+
+def _s258_keyboard_run_in(state):
+    """Press Ctrl+Enter while the cascade is in state, answering No; return (asked, runs)."""
+    asked = []
+    orig = QMessageBox.question
+
+    def _ask(*a, **kw):
+        asked.append(str(a[2]) if len(a) > 2 else "")
+        return QMessageBox.StandardButton.No
+
+    QMessageBox.question = _ask
+    _s258_win.cascade_dock._chain_state = state
+    try:
+        _s258_win._shortcut_run()
+        deadline = time.time() + 30
+        while (_s258_win.process is not None
+               and _s258_win.process.state() != QProcess.ProcessState.NotRunning
+               and time.time() < deadline):
+            app.processEvents()
+            time.sleep(0.01)
+        app.processEvents()
+    finally:
+        _s258_win.cascade_dock._chain_state = scaffold.CHAIN_IDLE
+        QMessageBox.question = orig
+    runs = _s258_log.read_text(encoding="utf-8").splitlines() if _s258_log.exists() else []
+    if _s258_log.exists():
+        _s258_log.unlink()
+    return asked, runs
+
+
+# 258a: between steps (LOADING: a step delay or the render wait) Ctrl+Enter asks
+_s258_asked, _s258_runs = _s258_keyboard_run_in(scaffold.CHAIN_LOADING)
+check(len(_s258_asked) == 1 and "--force" in _s258_asked[0] and _s258_runs == [],
+      f"258a: Ctrl+Enter while a cascade loads a step asks, and No runs nothing "
+      f"({_s258_asked!r}, {_s258_runs!r})")
+
+# 258b: while the cascade is paused it asks too
+_s258_asked, _s258_runs = _s258_keyboard_run_in(scaffold.CHAIN_PAUSED)
+check(len(_s258_asked) == 1 and "--force" in _s258_asked[0] and _s258_runs == [],
+      f"258b: Ctrl+Enter while a cascade is paused asks, and No runs nothing "
+      f"({_s258_asked!r}, {_s258_runs!r})")
+
+_s258_win.close()
+_s258_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s258_dir, ignore_errors=True)
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
