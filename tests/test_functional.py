@@ -35553,6 +35553,62 @@ _s252_r = _s252_gui(_s252_cascade([
 check(any("own" in l and "this step" in l for l in _s252_r["lines"]),
       f"252i: using a step's own capture in that step says so ({_s252_r['lines']!r})")
 
+# ---------------------------------------------------------------------
+# 252j: corrupt saved cascade state doesn't stop Scaffold from starting
+# ---------------------------------------------------------------------
+_s252_settings = scaffold._create_settings()
+_s252_settings.setValue("cascade/slots", json.dumps([
+    {"tool_path": str(_s252_tool), "delay": "5",
+     "captures": ["junk", {"source": "stdout"}, _s252_cap("bad name", r"K=(\w+)"),
+                  _s252_cap("old", r"V=(\w+)", source="stdout_full")]},
+    {"tool_path": None, "delay": 10 ** 12, "captures": 5},
+]))
+_s252_settings.setValue("cascade/variables", json.dumps(
+    ["oops", {"name": "A"}, {"name": "B", "flag": "--target", "apply_to": [True, 1]}]))
+_s252_settings.sync()
+try:
+    _s252_w2 = scaffold.MainWindow()
+    _s252_err = ""
+except Exception as exc:
+    _s252_w2 = None
+    _s252_err = f"{type(exc).__name__}: {exc}"
+check(_s252_w2 is not None, f"252j: Scaffold starts with corrupt saved cascade state ({_s252_err})")
+if _s252_w2 is not None:
+    _s252_d2 = _s252_w2.cascade_dock
+    check([s["delay"] for s in _s252_d2._slots[:2]] == [0, 3600],
+          f"252j: saved delays are coerced like an imported cascade's ({[s['delay'] for s in _s252_d2._slots[:2]]!r})")
+    check(_s252_d2._slots[0]["captures"] == [_s252_cap("bad name", r"K=(\w+)"),
+                                             _s252_cap("old", r"V=(\w+)", source="stdout_tail")]
+          and _s252_d2._slots[1]["captures"] == [],
+          f"252j: saved captures keep every entry with a name, renamed sources migrated "
+          f"({[s['captures'] for s in _s252_d2._slots[:2]]!r})")
+    check(_s252_d2._cascade_variables == [{"name": "B", "flag": "--target", "apply_to": [1]}],
+          f"252j: invalid saved variables are dropped ({_s252_d2._cascade_variables!r})")
+    with _patch_qmb("warning") as _s252_boxes:
+        _s252_d2._on_run_chain()
+    check(_s252_d2._chain_state == scaffold.CHAIN_IDLE and not _s252_rows()
+          and _s252_boxes and "bad name" in _s252_boxes[0][1],
+          f"252j: Run reports a saved capture this version rejects, by name ({_s252_boxes!r})")
+    try:
+        _s252_d2._restore_cascade_config({
+            "slots": [{"tool_path": None, "delay": "x", "captures": "zz"}],
+            "variables": [5, {"name": "C", "flag": "--target"}],
+        })
+        _s252_err = ""
+    except Exception as exc:
+        _s252_err = f"{type(exc).__name__}: {exc}"
+    check(not _s252_err and _s252_d2._slots[0]["delay"] == 0 and _s252_d2._slots[0]["captures"] == []
+          and _s252_d2._cascade_variables == [{"name": "C", "flag": "--target", "apply_to": "all"}],
+          f"252j: restoring a corrupt history entry doesn't crash ({_s252_err})")
+    _s252_w2.close()
+    _s252_w2.deleteLater()
+_s252_settings.remove("cascade")
+_s252_settings.sync()
+_, _s252_vars = _s252_dock._parse_cascade_data(_s252_cascade(
+    [({"--label": "s1"}, [])], variables=[{"name": "B", "flag": "--target", "apply_to": [True, 0]}]))
+check(_s252_vars[0]["apply_to"] == [0],
+      f"252j: an imported variable's apply_to drops true too ({_s252_vars[0]['apply_to']!r})")
+
 _s252_win.close()
 _s252_win.deleteLater()
 app.processEvents()
