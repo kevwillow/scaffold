@@ -37342,6 +37342,81 @@ scaffold._reset_regex_pool()  # 265e started the regex worker
 
 
 # =====================================================================
+# Section 266
+# =====================================================================
+print("\n=== SECTION 266: Step-through pauses before each step ===")
+
+_p2_win._load_tool_path(str(_p2_tool))  # _p2_gui reads the output panel
+_s266_data = _p2_cascade(
+    {"values": {"--label": "one"}},
+    {"values": {"--label": "two"}},
+    {"values": {"--label": "three"}},
+)
+
+
+def _s266_label_field():
+    return _p2_win.form.get_field_value((_p2_win.form.GLOBAL, "--label"))
+
+
+def _s266_resume():
+    _p2_dock._on_pause_chain()
+    _p2_wait(_p2_dock)
+
+
+_p2_dock._step_through = False
+_p2_dock.step_through_btn.click()
+check(_p2_dock._step_through, "266a: the Step button turns step-through on")
+
+# 266b: the cascade pauses before step 2, with step 2 loaded in the form
+_s266 = _p2_gui(_s266_data)
+check(_p2_labels(_s266["rows"]) == ["one"] and _s266["state"] == scaffold.CHAIN_PAUSED
+      and "step 2" in _s266["message"] and _s266_label_field() == "two",
+      f"266b: paused before step 2 with its values shown "
+      f"({_p2_labels(_s266['rows'])!r}, {_s266['state']!r}, {_s266['message']!r}, "
+      f"{_s266_label_field()!r})")
+
+# 266c: Resume runs exactly one more step
+_s266_resume()
+check(_p2_labels(_p2_rows()) == ["two"] and _p2_dock._chain_state == scaffold.CHAIN_PAUSED
+      and _s266_label_field() == "three",
+      f"266c: Resume runs step 2, then pauses before step 3 ({_p2_dock._chain_state!r})")
+_s266_resume()
+check(_p2_labels(_p2_rows()) == ["three"] and _p2_dock._chain_state == scaffold.CHAIN_IDLE
+      and _p2_dock._cascade_finish_status == "completed",
+      f"266c: Resume runs the last step and the cascade completes "
+      f"({_p2_dock._cascade_finish_status!r})")
+
+# 266d: the button stays usable during a run, and turning it off lets the
+# rest run straight through
+_s266 = _p2_gui(_s266_data)
+check(_p2_dock.step_through_btn.isEnabled(),
+      "266d: the Step button stays enabled while the cascade runs")
+_p2_dock.step_through_btn.click()
+_s266_resume()
+check(_p2_labels(_p2_rows()) == ["two", "three"]
+      and _p2_dock._cascade_finish_status == "completed",
+      f"266d: with step-through turned off mid-run the rest runs on "
+      f"({_p2_dock._cascade_finish_status!r})")
+
+# 266e: it's saved in settings, not in the cascade file
+_p2_dock.step_through_btn.click()
+_p2_dock._save_cascade()
+_p2_dock._step_through = False
+_p2_dock._load_cascade()
+check(_p2_dock._step_through and "step_through" not in json.dumps(
+          _p2_dock._export_cascade_data("p2")),
+      "266e: settings keep step-through; the exported cascade doesn't mention it")
+
+# 266f: headless ignores it
+_s266_h = _p2_headless(_s266_data)
+check(_s266_h["rc"] == 0 and _p2_labels(_s266_h["rows"]) == ["one", "two", "three"],
+      f"266f: headless runs every step without pausing ({_s266_h['rc']}, "
+      f"{_p2_labels(_s266_h['rows'])!r})")
+_p2_dock.step_through_btn.click()
+_p2_dock._save_cascade()
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
