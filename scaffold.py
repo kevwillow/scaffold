@@ -11451,7 +11451,18 @@ class CascadeSidebar(QDockWidget):
                         self._chain_note(
                             f"[cascade] {step_label} {why}: retry {self._chain_attempt} of "
                             f"{step_slot.get('retry_count', 1)}"
-                            + (f" in {delay}s" if delay else ""))
+                            + (f" in {delay}s" if delay and not self._chain_paused else ""))
+                        if self._chain_paused:
+                            # Pause holds the retry, step-through or not;
+                            # Resume runs it with the step still loaded
+                            self._chain_state = CHAIN_PAUSED
+                            self._chain_resume_executes = True
+                            self.pause_chain_btn.setEnabled(True)
+                            self.pause_chain_btn.setText("Resume")
+                            self._main_window.statusBar().showMessage(
+                                f"Cascade paused before retry {self._chain_attempt} of "
+                                f"{step_label}. Click Resume to retry it.")
+                            return
                         self._chain_state = CHAIN_LOADING
                         self._chain_schedule(max(delay * 1000, 300), self._chain_execute_current)
                         return
