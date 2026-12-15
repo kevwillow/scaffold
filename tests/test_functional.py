@@ -35626,6 +35626,299 @@ shutil.rmtree(_s252_dir, ignore_errors=True)
 
 
 # =====================================================================
+print("\n=== SECTION 253: Dangerous flags are shown and confirmed before they run ===")
+# =====================================================================
+import html as _s253_html
+import re as _s253_re
+
+_s253_dir = Path(tempfile.mkdtemp(prefix="scaffold_s253_"))
+_s253_log = _s253_dir / "argv.jsonl"
+_s253_script = _s253_dir / "s253_tool.py"
+_s253_script.write_text(
+    "import json, sys\n"
+    f"with open({str(_s253_log)!r}, 'a', encoding='utf-8') as f:\n"
+    "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n",
+    encoding="utf-8",
+)
+_s253_tool = _s253_dir / "s253t.json"
+_s253_tool.write_text(json.dumps({
+    "_format": "scaffold_schema",
+    "tool": "s253t",
+    "binary": sys.executable,
+    "description": "Section 253 test tool",
+    "elevated": "optional",
+    "arguments": [
+        {"name": "Launch", "flag": "-c", "type": "string",
+         "default": f"import runpy; runpy.run_path({str(_s253_script)!r}, run_name='__main__')"},
+        {"name": "Label", "flag": "--label", "type": "string"},
+        {"name": "Secret", "flag": "--secret", "type": "password"},
+        {"name": "Force", "flag": "--force", "type": "boolean", "dangerous": True},
+        {"name": "Wipe", "flag": "--wipe", "type": "string", "dangerous": True},
+        {"name": "Level", "flag": "--level", "type": "string", "separator": "equals",
+         "dangerous": True},
+        {"name": "Target", "flag": "TARGET", "type": "string", "positional": True,
+         "dangerous": True},
+    ],
+}), encoding="utf-8")
+_s253_n = [0]
+
+
+def _s253_next():
+    _s253_n[0] += 1
+    return _s253_n[0]
+
+
+def _s253_rows():
+    """The argv of every run since the last call, oldest first."""
+    if not _s253_log.exists():
+        return []
+    rows = [json.loads(line) for line in _s253_log.read_text(encoding="utf-8").splitlines()]
+    _s253_log.unlink()
+    return rows
+
+
+def _s253_token_colors(win):
+    """(text, color) for each coloured span in the command preview."""
+    out = []
+    for style, text in _s253_re.findall(r'<span style="([^"]*)">([^<]*)</span>', win.preview.toHtml()):
+        m = _s253_re.search(r"color:(#[0-9a-fA-F]{6})", style)
+        out.append((_s253_html.unescape(text), m.group(1).lower() if m else None))
+    return out
+
+
+def _s253_red():
+    colors = scaffold.DARK_PREVIEW if scaffold._dark_mode else scaffold.LIGHT_PREVIEW
+    return (colors.get("dangerous") or "<no dangerous colour>").lower()
+
+
+@contextlib.contextmanager
+def _s253_answer(button):
+    """Answer every QMessageBox.question with button; yields the (title, text) asked."""
+    asked = []
+    orig = QMessageBox.question
+
+    def _ask(*a, **kw):
+        asked.append((str(a[1]) if len(a) > 1 else "", str(a[2]) if len(a) > 2 else ""))
+        return button
+
+    QMessageBox.question = _ask
+    try:
+        yield asked
+    finally:
+        QMessageBox.question = orig
+
+
+def _s253_wait_process(win, timeout=30):
+    deadline = time.time() + timeout
+    while (win.process is not None
+           and win.process.state() != QProcess.ProcessState.NotRunning
+           and time.time() < deadline):
+        app.processEvents()
+        time.sleep(0.01)
+    for _ in range(20):
+        app.processEvents()
+
+
+def _s253_main(argv):
+    """Run scaffold.main() in-process; returns (exit code, stdout, stderr)."""
+    saved = sys.argv[:]
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    sys.argv = ["scaffold.py", *argv]
+    try:
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            try:
+                scaffold.main()
+                rc = 0
+            except SystemExit as exc:
+                rc = exc.code if isinstance(exc.code, int) else 1
+    finally:
+        sys.argv = saved
+    return rc, out_buf.getvalue(), err_buf.getvalue()
+
+
+_s253_YES = QMessageBox.StandardButton.Yes
+_s253_NO = QMessageBox.StandardButton.No
+_s253_win = scaffold.MainWindow(tool_path=str(_s253_tool))
+_s253_form = _s253_win.form
+_s253_G = _s253_form.GLOBAL
+
+
+def _s253_set(**values):
+    """Reset the form, then fill the given fields (keyword = flag without dashes)."""
+    _s253_form.reset_to_defaults()
+    for name, value in values.items():
+        flag = "TARGET" if name == "target" else f"--{name}"
+        _s253_form._set_field_value((_s253_G, flag), value)
+    _s253_win._update_preview()
+    app.processEvents()
+
+
+# ---------------------------------------------------------------------
+# 253a: the preview shows exactly the active dangerous arguments' tokens
+# in red: by position, so a safe value spelled like a dangerous flag stays
+# its normal colour, and a masked password beside them doesn't shift them.
+# ---------------------------------------------------------------------
+_s253_set(label="--force", secret="pw", force=True, wipe="/tmp/x", level="9", target="host1")
+_s253_tc = _s253_token_colors(_s253_win)
+_s253_red_tokens = [t for t, c in _s253_tc if c == _s253_red()]
+check(_s253_red_tokens == ["--force", "--wipe", "/tmp/x", "--level=9", "host1"],
+      f"253a: preview colours exactly the dangerous tokens ({_s253_tc!r})")
+check([c for t, c in _s253_tc if t == "--force"][:1] != [_s253_red()],
+      f"253a: --label's value '--force' isn't coloured as the dangerous flag ({_s253_tc!r})")
+
+# 253b: nothing dangerous on, nothing red
+_s253_set(label="safe")
+_s253_tc = _s253_token_colors(_s253_win)
+check(_s253_tc and not [t for t, c in _s253_tc if c == _s253_red()],
+      f"253b: no red token without an active dangerous field ({_s253_tc!r})")
+
+# 253c: an elevation prefix shifts the tokens; the red ones still line up
+_s253_orig_find = scaffold._find_elevation_tool
+scaffold._find_elevation_tool = lambda: "fake-elev"
+try:
+    if _s253_form.elevation_check is not None:
+        _s253_set(force=True, wipe="/tmp/x")
+        _s253_form.elevation_check.setChecked(True)
+        _s253_win._update_preview()
+        app.processEvents()
+        _s253_tc = _s253_token_colors(_s253_win)
+        check(_s253_tc[:1] and _s253_tc[0][0] == "fake-elev"
+              and [t for t, c in _s253_tc if c == _s253_red()] == ["--force", "--wipe", "/tmp/x"],
+              f"253c: with elevation on, the dangerous tokens are still the red ones ({_s253_tc!r})")
+        _s253_form.elevation_check.setChecked(False)
+    else:
+        check(True, "253c: skipped (Scaffold is already elevated, no elevation checkbox)")
+finally:
+    scaffold._find_elevation_tool = _s253_orig_find
+
+# 253d: dark mode has its own dangerous colour
+_s253_was_dark = scaffold._dark_mode
+scaffold.apply_theme(True)
+_s253_set(force=True)
+check(("--force", (scaffold.DARK_PREVIEW.get("dangerous") or "x").lower()) in _s253_token_colors(_s253_win),
+      f"253d: dark mode uses DARK_PREVIEW's dangerous colour ({_s253_token_colors(_s253_win)!r})")
+scaffold.apply_theme(_s253_was_dark)
+
+# ---------------------------------------------------------------------
+# 253e: a single Run with a dangerous flag on asks first; No runs nothing
+# ---------------------------------------------------------------------
+_s253_rows()
+_s253_set(label="one", force=True, wipe="/tmp/x")
+with _s253_answer(_s253_NO) as _s253_asked:
+    _s253_win._on_run_stop()
+    _s253_wait_process(_s253_win)
+check(len(_s253_asked) == 1 and "--force" in _s253_asked[0][1] and "--wipe" in _s253_asked[0][1]
+      and "--label" not in _s253_asked[0][1],
+      f"253e: Run asks once, naming the dangerous flags that are on ({_s253_asked!r})")
+check(_s253_win.process is None and _s253_rows() == [],
+      "253e: declining runs nothing")
+check("dangerous" in _s253_win.status.text().lower(),
+      f"253e: the status line says why nothing ran ({_s253_win.status.text()!r})")
+
+# 253f: Yes runs it, with the dangerous flags
+with _s253_answer(_s253_YES) as _s253_asked:
+    _s253_win._on_run_stop()
+    _s253_wait_process(_s253_win)
+_s253_r = _s253_rows()
+check(len(_s253_asked) == 1 and len(_s253_r) == 1 and "--force" in _s253_r[0],
+      f"253f: confirming runs the command ({_s253_asked!r}, {_s253_r!r})")
+
+# 253g: nothing dangerous on, no question
+_s253_set(label="two")
+with _s253_answer(_s253_NO) as _s253_asked:
+    _s253_win._on_run_stop()
+    _s253_wait_process(_s253_win)
+check(_s253_asked == [] and len(_s253_rows()) == 1,
+      f"253g: a run with no dangerous flag on doesn't ask ({_s253_asked!r})")
+
+
+# ---------------------------------------------------------------------
+# 253h: GUI cascade: ask before each step with a dangerous flag on
+# ---------------------------------------------------------------------
+def _s253_cascade(*step_values):
+    steps = []
+    for values in step_values:
+        p = _s253_dir / f"preset{_s253_next()}.json"
+        p.write_text(json.dumps({"_format": "scaffold_preset", "_tool": "s253t", **values}),
+                     encoding="utf-8")
+        steps.append({"tool": str(_s253_tool), "delay": 0, "captures": [], "preset": str(p)})
+    return {"_format": "scaffold_cascade", "name": "s253", "loop_mode": False,
+            "stop_on_error": False, "steps": steps, "variables": []}
+
+
+_s253_dock = _s253_win.cascade_dock
+
+
+def _s253_gui(data, button):
+    _s253_dock._import_cascade_data(json.loads(json.dumps(data)))
+    _s253_rows()
+    with _s253_answer(button) as asked, _patch_qmb("warning") as warns, \
+            _patch_qmb("critical") as crits:
+        _s253_dock._on_run_chain()
+        deadline = time.time() + 60
+        while _s253_dock._chain_state != scaffold.CHAIN_IDLE and time.time() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+    return {"asked": asked, "rows": _s253_rows(), "status": _s253_dock._cascade_finish_status,
+            "message": _s253_win.statusBar().currentMessage(), "boxes": warns + crits}
+
+
+_s253_c1 = _s253_cascade({"--label": "s1"}, {"--label": "s2", "--force": True}, {"--label": "s3"})
+_s253_r = _s253_gui(_s253_c1, _s253_NO)
+check(len(_s253_r["rows"]) == 1 and "--force" not in _s253_r["rows"][0],
+      f"253h: declining at step 2 runs step 1 only ({_s253_r['rows']!r})")
+check(len(_s253_r["asked"]) == 1 and "--force" in _s253_r["asked"][0][1],
+      f"253h: the cascade asks once, before step 2 ({_s253_r['asked']!r})")
+check(_s253_r["status"] == "stopped" and "step 2" in _s253_r["message"]
+      and "dangerous" in _s253_r["message"].lower() and not _s253_r["boxes"],
+      f"253h: declining stops the cascade cleanly with a status message "
+      f"({_s253_r['status']!r}, {_s253_r['message']!r}, {_s253_r['boxes']!r})")
+
+_s253_r = _s253_gui(_s253_c1, _s253_YES)
+check(len(_s253_r["rows"]) == 3 and len(_s253_r["asked"]) == 1 and _s253_r["status"] == "completed",
+      f"253h: confirming runs every step, asking once, not again inside Run "
+      f"({_s253_r['asked']!r}, {_s253_r['rows']!r}, {_s253_r['status']!r})")
+
+_s253_c2 = _s253_cascade({"--label": "s1", "--wipe": "a"}, {"--label": "s2", "--force": True})
+_s253_r = _s253_gui(_s253_c2, _s253_YES)
+check(len(_s253_r["rows"]) == 2 and len(_s253_r["asked"]) == 2
+      and "--wipe" in _s253_r["asked"][0][1] and "--force" in _s253_r["asked"][1][1],
+      f"253h: each dangerous step asks for itself ({_s253_r['asked']!r})")
+
+# ---------------------------------------------------------------------
+# 253i: headless refuses a dangerous step unless --allow-dangerous
+# ---------------------------------------------------------------------
+_s253_cpath = _s253_dir / "c1.json"
+_s253_cpath.write_text(json.dumps(_s253_c1), encoding="utf-8")
+_s253_rows()
+_s253_rc, _s253_out, _s253_err = _s253_main(["--run-cascade", str(_s253_cpath)])
+_s253_r = _s253_rows()
+check(_s253_rc == 2 and len(_s253_r) == 1 and _s253_r[0][-1] == "s1",
+      f"253i: headless stops before the dangerous step, non-zero exit ({_s253_rc}, {_s253_r!r})")
+check("--allow-dangerous" in _s253_err and "step 2" in _s253_err and "--force" in _s253_err
+      and "modal dialog" not in _s253_err,
+      f"253i: stderr names the step, the flag and --allow-dangerous ({_s253_err!r})")
+_s253_rc, _s253_out, _s253_err = _s253_main(["--run-cascade", str(_s253_cpath), "--allow-dangerous"])
+_s253_r = _s253_rows()
+check(_s253_rc == 0 and len(_s253_r) == 3 and "--force" in _s253_r[1],
+      f"253i: --allow-dangerous runs every step ({_s253_rc}, {_s253_err!r}, {_s253_r!r})")
+_s253_p, _s253_e = scaffold._parse_run_cascade_args(["--run-cascade", "f.json"])
+check(_s253_e is None and _s253_p.get("allow_dangerous") is False,
+      f"253i: --allow-dangerous defaults off ({_s253_p!r}, {_s253_e!r})")
+_s253_rc, _s253_out, _s253_err = _s253_main(["--help"])
+check(_s253_rc == 0 and "--allow-dangerous" in _s253_out,
+      "253i: --help documents --allow-dangerous")
+_s253_rc, _s253_out, _s253_err = _s253_main(["--run-cascade"])
+check(_s253_rc == 1 and "--allow-dangerous" in _s253_err,
+      f"253i: the usage error lists --allow-dangerous ({_s253_err!r})")
+
+_s253_win.close()
+_s253_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s253_dir, ignore_errors=True)
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
