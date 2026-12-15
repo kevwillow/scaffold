@@ -12965,12 +12965,13 @@ class MainWindow(QMainWindow):
         # Output filter: shows only one stream's lines and/or lines matching
         # text. It hides lines rather than removing them, so clearing it
         # shows them all again. Hidden until there is output.
-        self._output_filter_stream = QComboBox()
+        # Annotated: the preserve step above reads these before this rebuild assigns them
+        self._output_filter_stream: QComboBox = QComboBox()
         for label, stream in (("All output", ""), ("stdout", "stdout"), ("stderr", "stderr")):
             self._output_filter_stream.addItem(label, stream)
-        self._output_filter_text = QLineEdit()
+        self._output_filter_text: QLineEdit = QLineEdit()
         self._output_filter_text.setPlaceholderText("Filter lines...")
-        self._output_filter_regex = QCheckBox("Regex")
+        self._output_filter_regex: QCheckBox = QCheckBox("Regex")
         self._output_filter_label = QLabel("")
         self._output_filter_error = ""
         if _preserved_filter is not None:
