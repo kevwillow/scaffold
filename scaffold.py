@@ -7949,11 +7949,14 @@ class CascadeCaptureDefinitionDialog(QDialog):
         cascade_variables: list[dict] | None = None,
         slot_number: int = 1,
         parent=None,
+        other_names: set[str] | None = None,
     ):
         super().__init__(parent)
         self.setWindowTitle(f"Captures \u2014 Step {slot_number}")
         self.setMinimumWidth(560)
         self._cascade_variables = cascade_variables if cascade_variables is not None else []
+        # Capture names other steps define; names are unique in a cascade.
+        self._other_names = set(other_names or ())
         self._result_captures: list[dict] = []
 
         layout = QVBoxLayout(self)
@@ -8108,6 +8111,7 @@ class CascadeCaptureDefinitionDialog(QDialog):
         entries: list[dict] = []
         error_lines: list[str] = []
         error_rows: set[int] = set()
+        seen_names: set[str] = set()
         for row in range(self._table.rowCount()):
             name_item = self._table.item(row, 0)
             name = name_item.text().strip() if name_item else ""
@@ -8141,6 +8145,11 @@ class CascadeCaptureDefinitionDialog(QDialog):
             # Validate via schema validator
             try:
                 _validate_capture_entry(entry, self._cascade_variables)
+                if name in seen_names:
+                    raise ValueError(f"capture '{name}': name is used by another row")
+                if name in self._other_names:
+                    raise ValueError(f"capture '{name}': name is already a capture in another step")
+                seen_names.add(name)
             except ValueError as exc:
                 error_rows.add(row)
                 if name_item:
@@ -8432,6 +8441,28 @@ def _validate_capture_entry(entry: dict, cascade_variables: list) -> None:
         path = entry.get("path")
         if not path or not isinstance(path, str):
             raise ValueError(f"capture '{name}': path required for source 'file'")
+
+
+def _validate_cascade_captures(step_captures: list, cascade_variables: list) -> None:
+    """Validate every step's captures, and that no name is defined twice.
+
+    step_captures holds each step's capture list in step order. A step
+    defining a name again would leave the earlier step's value in place
+    whenever its own pattern missed, so names are unique in a cascade.
+    Raises ValueError naming the first problem.
+    """
+    first_step: dict[str, int] = {}
+    for step_no, captures in enumerate(step_captures, start=1):
+        if not isinstance(captures, list):
+            raise ValueError(f"step {step_no}: captures must be a list")
+        for cap in captures:
+            _validate_capture_entry(cap, cascade_variables)
+            name = cap["name"]
+            if name in first_step:
+                where = (f"step {step_no}" if first_step[name] == step_no
+                         else f"steps {first_step[name]} and {step_no}")
+                raise ValueError(f"capture '{name}' is defined more than once ({where})")
+            first_step[name] = step_no
 
 
 def extract_captures(
@@ -9190,9 +9221,7 @@ class CascadeSidebar(QDockWidget):
                     cap["source"] = _SOURCE_MIGRATION[cap["source"]]
 
         # Validate captures in all steps before making any changes
-        for step_idx, step in enumerate(steps):
-            for cap in step.get("captures", []):
-                _validate_capture_entry(cap, cascade_vars)
+        _validate_cascade_captures([step.get("captures", []) for step in steps], cascade_vars)
 
         user_base = _user_data_root()
 
@@ -9516,11 +9545,18 @@ class CascadeSidebar(QDockWidget):
         if slot_index < 0 or slot_index >= len(self._slots):
             return
         current = self._slots[slot_index].get("captures", [])
+        other_names = {
+            cap["name"]
+            for i, slot in enumerate(self._slots) if i != slot_index
+            for cap in slot.get("captures") or []
+            if isinstance(cap, dict) and isinstance(cap.get("name"), str)
+        }
         dlg = CascadeCaptureDefinitionDialog(
             captures=current,
             cascade_variables=self._cascade_variables,
             slot_number=slot_index + 1,
             parent=self,
+            other_names=other_names,
         )
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
@@ -9872,6 +9908,20 @@ class CascadeSidebar(QDockWidget):
 
         if not queue:
             self._main_window.statusBar().showMessage("No valid cascade steps to run")
+            return
+
+        # Import checks captures, but steps restored from settings or history
+        # and later edits (a variable named like a capture) don't pass it.
+        try:
+            _validate_cascade_captures(
+                [(slot.get("captures") or []) if i in queue else []
+                 for i, slot in enumerate(self._slots)],
+                self._cascade_variables,
+            )
+        except ValueError as exc:
+            QMessageBox.warning(self, "Cascade Not Started", _no_markup(
+                f"{exc}.\n\nFix the step's captures, then run the cascade again.",
+                limit=None))
             return
 
         # Prompt for cascade variable values if any are defined
