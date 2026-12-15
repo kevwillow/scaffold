@@ -36770,6 +36770,252 @@ finally:
 
 
 # =====================================================================
+# Section 262
+# =====================================================================
+print("\n=== SECTION 262: Cascade step options load, save and are checked ===")
+
+# Shared by the Phase 2 cascade sections (262 onwards): a test tool that logs
+# the argv it receives and can print, sleep, exit with a given code, or fail
+# a set number of times. The last of those sections removes _p2_dir.
+_p2_dir = Path(tempfile.mkdtemp(prefix="scaffold_p2_"))
+_p2_log = _p2_dir / "argv.jsonl"
+_p2_script = _p2_dir / "p2_tool.py"
+_p2_script.write_text(
+    "import json, os, sys, time\n"
+    "args = sys.argv[1:]\n"
+    f"with open({str(_p2_log)!r}, 'a', encoding='utf-8') as f:\n"
+    "    f.write(json.dumps(args) + '\\n')\n"
+    "def opt(flag):\n"
+    "    return args[args.index(flag) + 1] if flag in args[:-1] else None\n"
+    "if opt('--say') is not None:\n"
+    "    print(opt('--say'), flush=True)\n"
+    "if opt('--sleep') is not None:\n"
+    "    time.sleep(float(opt('--sleep')))\n"
+    "if opt('--counter') is not None:\n"
+    "    path = opt('--counter')\n"
+    "    n = int(open(path).read()) if os.path.exists(path) else 0\n"
+    "    open(path, 'w').write(str(n + 1))\n"
+    "    sys.exit(1 if n < int(opt('--fail-times') or 0) else 0)\n"
+    "sys.exit(int(opt('--exit') or 0))\n",
+    encoding="utf-8",
+)
+_p2_tool = _p2_dir / "p2t.json"
+_p2_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "p2t", "binary": sys.executable,
+    "description": "Phase 2 cascade test tool",
+    "arguments": [
+        {"name": "Launch", "flag": "-c", "type": "string",
+         "default": f"import runpy; runpy.run_path({str(_p2_script)!r}, run_name='__main__')"},
+        {"name": "Label", "flag": "--label", "type": "string"},
+        {"name": "Say", "flag": "--say", "type": "string"},
+        {"name": "Sleep", "flag": "--sleep", "type": "string"},
+        {"name": "Exit", "flag": "--exit", "type": "string"},
+        {"name": "Counter", "flag": "--counter", "type": "string"},
+        {"name": "Fail times", "flag": "--fail-times", "type": "string"},
+        {"name": "Secret", "flag": "--secret", "type": "password"},
+        {"name": "Force", "flag": "--force", "type": "boolean", "dangerous": True},
+    ],
+}), encoding="utf-8")
+_p2_n = [0]
+
+
+def _p2_next():
+    _p2_n[0] += 1
+    return _p2_n[0]
+
+
+def _p2_cascade(*steps, stop_on_error=False, loop_mode=False, variables=None):
+    """Each step is a dict: "values" (preset values), "captures", plus step options."""
+    out = []
+    for spec in steps:
+        spec = dict(spec)
+        values = spec.pop("values", None)
+        step = {"tool": str(_p2_tool), "delay": 0, "captures": spec.pop("captures", [])}
+        if values is not None:
+            p = _p2_dir / f"preset{_p2_next()}.json"
+            p.write_text(json.dumps({"_format": "scaffold_preset", "_tool": "p2t", **values}),
+                         encoding="utf-8")
+            step["preset"] = str(p)
+        step.update(spec)
+        out.append(step)
+    return {"_format": "scaffold_cascade", "name": "p2", "loop_mode": loop_mode,
+            "stop_on_error": stop_on_error, "steps": out, "variables": variables or []}
+
+
+def _p2_rows():
+    """The argv of every step run since the last call, oldest first."""
+    if not _p2_log.exists():
+        return []
+    rows = [json.loads(line) for line in _p2_log.read_text(encoding="utf-8").splitlines()]
+    _p2_log.unlink()
+    return rows
+
+
+def _p2_labels(rows):
+    return [r[r.index("--label") + 1] if "--label" in r[:-1] else None for r in rows]
+
+
+_p2_win = scaffold.MainWindow()
+_p2_dock = _p2_win.cascade_dock
+
+
+def _p2_wait(dock, timeout=60):
+    deadline = time.time() + timeout
+    while dock._chain_state not in (scaffold.CHAIN_IDLE, scaffold.CHAIN_PAUSED) \
+            and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+
+
+def _p2_gui(data, var_values=None, *, before=None, start=None, wait=True):
+    """Run a cascade through _p2_win's sidebar; returns what happened."""
+    dock = _p2_dock
+    dock._import_cascade_data(json.loads(json.dumps(data)))
+    if before is not None:
+        before()
+    orig_exec = scaffold.CascadeVariableDialog.exec
+    orig_get = scaffold.CascadeVariableDialog.get_values
+    scaffold.CascadeVariableDialog.exec = lambda self: QDialog.DialogCode.Accepted
+    scaffold.CascadeVariableDialog.get_values = lambda self: dict(var_values or {})
+    _p2_win.output.clear()
+    try:
+        with _patch_qmb("warning") as warns, _patch_qmb("critical") as crits:
+            (start or dock._on_run_chain)()
+            if wait:
+                _p2_wait(dock)
+    finally:
+        scaffold.CascadeVariableDialog.exec = orig_exec
+        scaffold.CascadeVariableDialog.get_values = orig_get
+    text = _p2_win.output.toPlainText()
+    return {
+        "rows": _p2_rows(),
+        "state": dock._chain_state,
+        "status": dock._cascade_finish_status,
+        "message": _p2_win.statusBar().currentMessage(),
+        "text": text,
+        "lines": [l for l in text.splitlines() if l.startswith("[cascade]")],
+        "boxes": warns + crits,
+    }
+
+
+def _p2_headless(data, variables=None, loop=1, **kwargs):
+    n = _p2_next()
+    path = _p2_dir / f"cascade{n}.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    summary = _p2_dir / f"summary{n}.json"
+    runner = scaffold.CascadeHeadlessRunner(str(path), dict(variables or {}), loop, str(summary),
+                                            **kwargs)
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+        rc = runner.run()
+    return {"rc": rc, "out": out_buf.getvalue(), "err": err_buf.getvalue(), "rows": _p2_rows(),
+            "summary": json.loads(summary.read_text(encoding="utf-8")) if summary.exists() else None}
+
+
+_s262_opts = {
+    "timeout": 600,
+    "on_error": "retry", "retry_count": 2, "retry_delay": 30,
+    "skip_if": {"capture": "status", "matches": "^up-to-date$"},
+}
+_s262_data = _p2_cascade(
+    {"values": {"--label": "a"}, "captures": [{"name": "status", "source": "stdout_tail"}]},
+    dict(_s262_opts, values={"--label": "b"}),
+    {"values": {"--label": "c"}, "run_if": {"exit_code": [0, 1]}, "on_error": "continue"},
+)
+
+
+def _s262_step_opts(steps):
+    return [{k: s[k] for k in scaffold.STEP_OPTION_KEYS if k in s} for s in steps]
+
+
+_s262_want = [{}, _s262_opts, {"run_if": {"exit_code": [0, 1]}, "on_error": "continue"}]
+
+# 262a: import, then export, keeps every step's options
+_p2_dock._import_cascade_data(json.loads(json.dumps(_s262_data)))
+_s262_exported = _p2_dock._export_cascade_data("p2")
+check(_s262_step_opts(_s262_exported["steps"]) == _s262_want,
+      f"262a: export keeps each step's options ({_s262_step_opts(_s262_exported['steps'])!r})")
+
+# 262b: settings save and load keep them
+_p2_dock._save_cascade()
+_p2_dock._slots = [_p2_dock._new_slot() for _ in range(3)]
+_p2_dock._load_cascade()
+check(_s262_step_opts(_p2_dock._slots[:3]) == _s262_want,
+      f"262b: saved settings bring the options back ({_s262_step_opts(_p2_dock._slots[:3])!r})")
+
+# 262c: a history snapshot restores them
+_s262_snap = json.loads(json.dumps(_p2_dock._build_cascade_config_snapshot()))
+_p2_dock._import_cascade_data(_p2_cascade({"values": {"--label": "x"}}))
+_p2_dock._restore_cascade_config(_s262_snap)
+check(_s262_step_opts(_p2_dock._slots[:3]) == _s262_want,
+      f"262c: restoring from history brings the options back ({_s262_step_opts(_p2_dock._slots[:3])!r})")
+
+# 262d: a cascade without options exports exactly the keys it always had
+_p2_dock._import_cascade_data(_p2_cascade({"values": {"--label": "x"}}))
+check(set(_p2_dock._export_cascade_data("p2")["steps"][0]) == {"tool", "preset", "delay", "captures"},
+      f"262d: no options means no new keys ({_p2_dock._export_cascade_data('p2')['steps'][0]!r})")
+
+# 262e: null is the same as leaving the key out
+_s262_null = _p2_cascade({"values": {"--label": "x"}, "timeout": None, "run_if": None})
+_s262_slots, _ = _p2_dock._parse_cascade_data(_s262_null)
+check(_s262_step_opts(_s262_slots[:1]) == [{}],
+      f"262e: null options are no options ({_s262_step_opts(_s262_slots[:1])!r})")
+
+
+def _s262_refused(*steps):
+    try:
+        _p2_dock._parse_cascade_data(_p2_cascade(*steps))
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+# 262f: a bad option is refused, naming the step and the key
+_s262_cap = {"captures": [{"name": "tok", "source": "stdout_tail"}]}
+for _s262_what, _s262_bad, _s262_key in [
+    ("timeout 0", {"timeout": 0}, "timeout"),
+    ("timeout as text", {"timeout": "5"}, "timeout"),
+    ("timeout true", {"timeout": True}, "timeout"),
+    ("on_error unknown", {"on_error": "ignore"}, "on_error"),
+    ("retry_count 11", {"on_error": "retry", "retry_count": 11}, "retry_count"),
+    ("retry_delay -1", {"on_error": "retry", "retry_delay": -1}, "retry_delay"),
+    ("retry_count without retry", {"on_error": "stop", "retry_count": 2}, "retry_count"),
+    ("run_if and skip_if", {"run_if": {"exit_code": 0}, "skip_if": {"exit_code": 1}}, "skip_if"),
+    ("empty exit code list", {"run_if": {"exit_code": []}}, "run_if"),
+    ("two kinds in one condition", {"run_if": {"exit_code": 0, "capture": "tok"}}, "run_if"),
+    ("bad regex", {"skip_if": {"capture": "tok", "matches": "("}}, "skip_if"),
+]:
+    _s262_msg = _s262_refused(dict(_s262_cap, values={"--label": "a"}),
+                              dict(_s262_bad, values={"--label": "b"}))
+    check(_s262_msg is not None and "step 2" in _s262_msg and _s262_key in _s262_msg,
+          f"262f: {_s262_what}: refused, naming step 2 and {_s262_key} ({_s262_msg!r})")
+
+# 262g: a condition needs something before it to look at
+_s262_msg = _s262_refused({"values": {"--label": "a"}, "run_if": {"exit_code": 0}})
+check(_s262_msg is not None and "step 1" in _s262_msg,
+      f"262g: an exit-code condition on the first step is refused ({_s262_msg!r})")
+_s262_msg = _s262_refused({"values": {"--label": "a"}},
+                          {"values": {"--label": "b"},
+                           "run_if": {"capture": "nope", "matches": "x"}})
+check(_s262_msg is not None and "nope" in _s262_msg,
+      f"262g: a condition on a capture no earlier step defines is refused ({_s262_msg!r})")
+_s262_msg = _s262_refused(dict(_s262_cap, values={"--label": "a"},
+                               run_if={"capture": "tok", "matches": "x"}))
+check(_s262_msg is not None and "tok" in _s262_msg,
+      f"262g: a step can't test its own capture ({_s262_msg!r})")
+
+# 262h: restoring saved state drops a bad option instead of failing, and
+# keeps the good ones
+_s262_slot = scaffold._restored_slot({
+    "tool_path": str(_p2_tool), "timeout": "soon", "on_error": "continue",
+    "retry_count": 3, "run_if": {"exit_code": 0}, "skip_if": {"exit_code": 1},
+})
+check({k: _s262_slot[k] for k in scaffold.STEP_OPTION_KEYS if k in _s262_slot}
+      == {"on_error": "continue"},
+      f"262h: restore keeps only the sound options ({_s262_slot!r})")
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
