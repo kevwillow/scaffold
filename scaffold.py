@@ -30,7 +30,8 @@ dark mode support.
 Usage:
     python scaffold.py                        Launch the tool picker GUI
     python scaffold.py tools/nmap.json        Open a specific tool directly
-    python scaffold.py --validate FILE        Validate a schema (no GUI)
+    python scaffold.py --validate FILE...     Validate schemas (no GUI); exit 1 if any fails
+    python scaffold.py --validate-schema FILE...  Same as --validate
     python scaffold.py --prompt               Print the LLM schema-generation prompt
     python scaffold.py --preset-prompt            Print the LLM preset-generation prompt
     python scaffold.py --version              Show version and exit
@@ -14195,6 +14196,33 @@ def print_preset_prompt() -> None:
         sys.stdout.buffer.write(b"\n")
 
 
+def _validate_schema_file(path: str) -> dict | None:
+    """Check one schema file for --validate, printing the result.
+
+    Returns the schema as read, or None if it can't be read or isn't valid.
+    """
+    try:
+        data = load_tool(path)
+    except RuntimeError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return None
+
+    errors = validate_tool(data)
+    if errors:
+        print(f"Validation failed for {path}:")
+        for err in errors:
+            print(f"  - {err}")
+        return None
+
+    tool = normalize_tool(data)
+    arg_count = len(tool.get("arguments", []))
+    sub_count = len(tool.get("subcommands") or [])
+    for sub in tool.get("subcommands") or []:
+        arg_count += len(sub.get("arguments", []))
+    print(f"Valid: {tool['tool']} ({arg_count} arguments, {sub_count} subcommands)")
+    return data
+
+
 def main() -> None:
     """Entry point: handle --help / --prompt / --validate CLI flags, then launch the GUI."""
     multiprocessing.freeze_support()
@@ -14210,7 +14238,11 @@ def main() -> None:
             "Usage:\n"
             "  python scaffold.py                        Launch the tool picker GUI\n"
             "  python scaffold.py <tool.json>            Open a specific tool directly\n"
-            "  python scaffold.py --validate <tool.json> Validate a schema (no GUI)\n"
+            "  python scaffold.py --validate <tool.json> [more.json ...]\n"
+            "                                            Validate schemas (no GUI); exits 1\n"
+            "                                            if any of them fails\n"
+            "  python scaffold.py --validate-schema <tool.json> [more.json ...]\n"
+            "                                            Same as --validate\n"
             "  python scaffold.py --prompt               Print the LLM schema-generation prompt\n"
             "  python scaffold.py --preset-prompt          Print the LLM preset-generation prompt\n"
             "  python scaffold.py --version              Show version and exit\n"
@@ -14241,33 +14273,16 @@ def main() -> None:
         print_preset_prompt()
         sys.exit(0)
 
-    if "--validate" in sys.argv:
-        idx = sys.argv.index("--validate")
-        if idx + 1 >= len(sys.argv):
-            print("Usage: python scaffold.py --validate <tool.json>", file=sys.stderr)
-            sys.exit(1)
-        path = sys.argv[idx + 1]
-
-        try:
-            data = load_tool(path)
-        except RuntimeError as e:
-            print(f"Error: {e}", file=sys.stderr)
+    validate_flag = next((f for f in ("--validate", "--validate-schema") if f in sys.argv), None)
+    if validate_flag:
+        paths = sys.argv[sys.argv.index(validate_flag) + 1:]
+        if not paths:
+            print(f"Usage: python scaffold.py {validate_flag} <tool.json> [more.json ...]",
+                  file=sys.stderr)
             sys.exit(1)
 
-        errors = validate_tool(data)
-        if errors:
-            print(f"Validation failed for {path}:")
-            for err in errors:
-                print(f"  - {err}")
-            sys.exit(1)
-        else:
-            data = normalize_tool(data)
-            arg_count = len(data.get("arguments", []))
-            sub_count = len(data.get("subcommands") or [])
-            for sub in data.get("subcommands") or []:
-                arg_count += len(sub.get("arguments", []))
-            print(f"Valid: {data['tool']} ({arg_count} arguments, {sub_count} subcommands)")
-            sys.exit(0)
+        results = [_validate_schema_file(path) for path in paths]
+        sys.exit(1 if None in results else 0)
 
     if "--run-cascade" in sys.argv:
         parsed, err = _parse_run_cascade_args(sys.argv[1:])
