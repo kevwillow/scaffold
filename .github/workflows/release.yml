@@ -260,7 +260,7 @@ jobs:
             exit 1
           fi
           listed=$(sed -E 's/^[0-9a-f]{64} [ *]//' dists.sha256 | sort)
-          present=$(ls -1 -- *.whl *.tar.gz | sort)
+          present=$(printf '%s\n' *.whl *.tar.gz | sort)
           if [ "$listed" != "$present" ]; then
             echo "::error::the release's wheel and sdist don't match the ones SHA256SUMS lists"
             printf 'listed:\n%s\non the release:\n%s\n' "$listed" "$present"
