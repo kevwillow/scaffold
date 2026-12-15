@@ -37417,6 +37417,173 @@ _p2_dock._save_cascade()
 
 
 # =====================================================================
+# Section 267
+# =====================================================================
+print("\n=== SECTION 267: Dry run shows each step's command without running it ===")
+
+_p2_win._load_tool_path(str(_p2_tool))  # _p2_gui reads the output panel
+
+
+def _s267_dry(data, var_values=None):
+    return _p2_gui(data, var_values, start=_p2_dock.dry_run_btn.click)
+
+
+def _s267_step_lines(result):
+    return [l for l in result["text"].splitlines() if l.startswith("[dry run] step ")]
+
+
+# 267a: the Dry run button lists every step's command and runs nothing
+_s267_hist_before = len(_p2_win._load_cascade_history())
+_s267 = _s267_dry(_p2_cascade(
+    {"values": {"--label": "one"}},
+    {"values": {"--label": "two"}},
+    {"values": {"--label": "three"}},
+))
+_s267_lines = _s267_step_lines(_s267)
+check(_p2_labels(_s267["rows"]) == [] and _s267["state"] == scaffold.CHAIN_IDLE
+      and "Dry run complete" in _s267["message"],
+      f"267a: nothing runs and the dry run completes ({_p2_labels(_s267['rows'])!r}, "
+      f"{_s267['message']!r})")
+check(len(_s267_lines) == 3
+      and all(l.startswith(f"[dry run] step {n} (p2t): ") and l.endswith(f"--label {w}")
+              for n, w, l in zip((1, 2, 3), ("one", "two", "three"), _s267_lines)),
+      f"267a: one line per step with its command ({_s267_lines!r})")
+check(len(_p2_win._load_cascade_history()) == _s267_hist_before,
+      "267a: a dry run adds no history entry")
+
+# 267b: a capture shows as {name}; variables use their values; passwords are masked
+_s267_hidden = "hunter2"
+_s267 = _s267_dry(_p2_cascade(
+    {"values": {"--label": "one"},
+     "captures": [{"name": "tok", "source": "stdout", "pattern": r"tok=(\S+)", "group": 1}]},
+    {"values": {"--label": "got-{tok}"}},
+    variables=[{"name": "Say", "flag": "--say"}, {"name": "Key", "flag": "--secret"}],
+), {"--say": "hello", "--secret": _s267_hidden})
+_s267_lines = _s267_step_lines(_s267)
+check(len(_s267_lines) == 2 and "--label got-{tok}" in _s267_lines[1],
+      f"267b: an unknown capture shows as {{tok}} ({_s267_lines!r})")
+check(all("--say hello" in l and "--secret ********" in l for l in _s267_lines)
+      and _s267_hidden not in _s267["text"],
+      f"267b: variables are filled in and the password is masked ({_s267_lines!r})")
+
+# 267c: each step's options are shown; conditions are left for the real run
+_s267_asked = []
+_s267_orig_q = QMessageBox.question
+
+
+def _s267_no(*a, **kw):
+    _s267_asked.append(a[1] if len(a) > 1 else "")
+    return QMessageBox.StandardButton.No
+
+
+QMessageBox.question = _s267_no
+try:
+    _s267 = _s267_dry(_p2_cascade(
+        {"values": {"--label": "one", "--exit": "3"}, "timeout": 30,
+         "on_error": "retry", "retry_count": 2, "retry_delay": 5},
+        {"values": {"--label": "two", "--force": True}, "run_if": {"exit_code": 0}},
+        {"values": {"--label": "three"}, "skip_if": {"exit_code": [0, 1]}},
+    ))
+finally:
+    QMessageBox.question = _s267_orig_q
+_s267_text = _s267["text"]
+check(len(_s267_step_lines(_s267)) == 3 and _p2_labels(_s267["rows"]) == [],
+      f"267c: all three steps are listed, none run, whatever the conditions "
+      f"({_s267_step_lines(_s267)!r})")
+check("timeout 30s" in _s267_text and "on_error retry (2 times, 5s apart)" in _s267_text,
+      f"267c: timeout and on_error are shown ({_s267_text!r})")
+check("run_if previous exit code is 0 (decided at run time)" in _s267_text
+      and "skip_if previous exit code is one of [0, 1] (decided at run time)" in _s267_text,
+      f"267c: conditions are shown as decided at run time ({_s267_text!r})")
+check("[dry run] step 2 (p2t) [dangerous]: " in _s267_text and _s267_asked == [],
+      f"267c: the dangerous step is marked and nothing is asked ({_s267_asked!r})")
+
+# 267d: loop mode and step-through don't apply to a dry run
+_p2_dock.step_through_btn.click()
+try:
+    _s267 = _s267_dry(_p2_cascade(
+        {"values": {"--label": "one"}}, {"values": {"--label": "two"}}, loop_mode=True))
+finally:
+    _p2_dock.step_through_btn.click()
+check(len(_s267_step_lines(_s267)) == 2 and _s267["state"] == scaffold.CHAIN_IDLE
+      and "Loop 2" not in _s267["text"],
+      f"267d: one pass, no pause ({_s267['state']!r}, {_s267_step_lines(_s267)!r})")
+
+# 267e: a step that couldn't run stops the dry run, as it would stop a run;
+# a validated field that holds a capture is left for the real run to check
+_s267_vtool = _p2_dir / "p2v.json"
+_s267_vtool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "p2v", "binary": sys.executable,
+    "description": "validated fields",
+    "arguments": [
+        {"name": "Name", "flag": "--name", "type": "string", "required": True},
+        {"name": "Port", "flag": "--port", "type": "string", "validation": r"^\d+$"},
+    ],
+}), encoding="utf-8")
+
+
+def _s267_vstep(values):
+    p = _p2_dir / f"preset{_p2_next()}.json"
+    p.write_text(json.dumps({"_format": "scaffold_preset", "_tool": "p2v", **values}),
+                 encoding="utf-8")
+    return {"tool": str(_s267_vtool), "preset": str(p), "delay": 0, "captures": []}
+
+
+def _s267_vcascade(values):
+    data = _p2_cascade({"values": {"--label": "one"},
+                        "captures": [{"name": "port", "source": "stdout_tail"}]})
+    data["steps"].append(_s267_vstep(values))
+    return data
+
+
+_s267 = _s267_dry(_s267_vcascade({"--name": "x", "--port": "{port}"}))
+check(_s267["status"] == "completed" and len(_s267_step_lines(_s267)) == 2,
+      f"267e: a capture in a validated field doesn't stop the dry run ({_s267['message']!r})")
+_s267 = _s267_dry(_s267_vcascade({"--name": "x", "--port": "abc"}))
+check(_s267["status"] == "error_halted" and "invalid input in Port" in _s267["message"],
+      f"267e: an invalid value stops it ({_s267['status']!r}, {_s267['message']!r})")
+_s267 = _s267_dry(_s267_vcascade({"--port": "80"}))
+check(_s267["status"] == "error_halted" and "required fields missing" in _s267["message"],
+      f"267e: a missing required field stops it ({_s267['message']!r})")
+
+# 267f: the Run button still runs for real afterwards
+_s267 = _p2_gui(_p2_cascade({"values": {"--label": "real"}}))
+check(_p2_labels(_s267["rows"]) == ["real"] and "[dry run]" not in _s267["text"],
+      f"267f: the next Run is a real run ({_p2_labels(_s267['rows'])!r})")
+
+# 267g: headless --dry-run prints to stdout, runs nothing, exits 0
+_s267_h = _p2_headless(_p2_cascade(
+    {"values": {"--label": "one"}}, {"values": {"--label": "two"}, "timeout": 9},
+), dry_run=True)
+check(_s267_h["rc"] == 0 and _p2_labels(_s267_h["rows"]) == []
+      and "[dry run] step 1 (p2t): " in _s267_h["out"] and "timeout 9s" in _s267_h["out"]
+      and (_s267_h["summary"] or {}).get("steps") == [],
+      f"267g: headless dry run ({_s267_h['rc']}, {_s267_h['out'][-300:]!r}, "
+      f"{_s267_h['err'][-300:]!r})")
+
+# 267h: headless --dry-run that hits a step that couldn't run exits 2
+_s267_h = _p2_headless(_s267_vcascade({"--port": "80"}), dry_run=True)
+check(_s267_h["rc"] == 2 and "required fields missing" in _s267_h["err"],
+      f"267h: headless dry run stops on a missing required field "
+      f"({_s267_h['rc']}, {_s267_h['err'][-300:]!r})")
+
+# 267i: the command line takes --dry-run, which doesn't need --loop for a
+# looping cascade, and --help lists it
+_s267_parsed, _s267_err = scaffold._parse_run_cascade_args(["--run-cascade", "c.json", "--dry-run"])
+check(_s267_err is None and _s267_parsed.get("dry_run") is True
+      and scaffold._parse_run_cascade_args(["--run-cascade", "c.json"])[0].get("dry_run") is False,
+      f"267i: --dry-run parses ({_s267_parsed!r}, {_s267_err!r})")
+_s267_loop_path = _p2_dir / "loop_dry.json"
+_s267_loop_path.write_text(json.dumps(_p2_cascade({"values": {"--label": "one"}}, loop_mode=True)),
+                           encoding="utf-8")
+_s267_rc, _s267_out, _s267_err = _s253_main(["--run-cascade", str(_s267_loop_path), "--dry-run"])
+check(_s267_rc == 0 and "[dry run] step 1 (p2t): " in _s267_out and _p2_labels(_p2_rows()) == [],
+      f"267i: a looping cascade dry-runs without --loop ({_s267_rc}, {_s267_err[-300:]!r})")
+_s267_rc, _s267_out, _s267_err = _s253_main(["--help"])
+check("--dry-run" in _s267_out, "267i: --help lists --dry-run")
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
