@@ -37750,6 +37750,78 @@ check(_s268_during == [False] and _p2_dock._slot_widgets[0]["options_btn"].isEna
 
 
 # =====================================================================
+# Section 269
+# =====================================================================
+print("\n=== SECTION 269: A retry asks again about dangerous arguments when its command changed ===")
+
+_p2_win._load_tool_path(str(_p2_tool))  # _p2_gui reads the output panel
+
+_s269_asked = []
+_s269_answers = []
+_s269_orig_q = QMessageBox.question
+
+
+def _s269_question(*a, **kw):
+    _s269_asked.append(a[2] if len(a) > 2 else "")
+    return _s269_answers.pop(0) if _s269_answers else QMessageBox.StandardButton.No
+
+
+def _s269_set(flag, value):
+    form = _p2_win.form
+    form._set_field_value(form._field_key("__global__", flag), value)
+
+
+def _s269_run(step, change):
+    """Run one retried step; change() edits the form while the retry waits."""
+    def note(text, *a, **kw):
+        type(_p2_dock)._chain_note(_p2_dock, text, *a, **kw)
+        if ": retry " in text:
+            change()
+    _s269_asked.clear()
+    _p2_dock._chain_note = note
+    QMessageBox.question = _s269_question
+    try:
+        return _p2_gui(_p2_cascade(step))
+    finally:
+        QMessageBox.question = _s269_orig_q
+        del _p2_dock._chain_note
+
+
+# 269a: a dangerous argument turned on during the retry wait is asked about,
+# and No stops the cascade before the retry runs
+_s269_answers[:] = [QMessageBox.StandardButton.No]
+_s269 = _s269_run(
+    {"values": {"--label": "safe", "--counter": str(_p2_dir / f"c{_p2_next()}.txt"),
+                "--fail-times": "1"},
+     "on_error": "retry", "retry_count": 1},
+    lambda: _s269_set("--force", True),
+)
+check(_p2_labels(_s269["rows"]) == ["safe"] and len(_s269_asked) == 1
+      and "--force" in _s269_asked[0] and _s269["status"] == "stopped"
+      and "weren't confirmed" in _s269["message"],
+      f"269a: the retry asks and No stops it ({_p2_labels(_s269['rows'])!r}, "
+      f"{_s269_asked!r}, {_s269['status']!r}, {_s269['message']!r})")
+
+# 269b: a step allowed with its dangerous argument on is asked about again when
+# another of its fields changed during the wait; Yes runs the changed command
+_s269_answers[:] = [QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.Yes]
+_s269 = _s269_run(
+    {"values": {"--label": "risky", "--force": True,
+                "--counter": str(_p2_dir / f"c{_p2_next()}.txt"), "--fail-times": "1"},
+     "on_error": "retry", "retry_count": 1},
+    lambda: _s269_set("--label", "changed"),
+)
+check(_p2_labels(_s269["rows"]) == ["risky", "changed"] and len(_s269_asked) == 2
+      and _s269["status"] == "completed",
+      f"269b: a changed command is asked about again ({_p2_labels(_s269['rows'])!r}, "
+      f"{len(_s269_asked)} questions, {_s269['status']!r})")
+
+# 269c: the command a step was allowed to run isn't kept after the cascade ends
+_s269_kept = getattr(_p2_dock, "_chain_allowed_cmd", "no such attribute")
+check(_s269_kept is None, f"269c: no command kept after the run ({_s269_kept!r})")
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
