@@ -6895,6 +6895,11 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
                         f"(must match [A-Za-z_][A-Za-z0-9_]* or be a cascade "
                         f"variable flag such as --input)"
                     )
+                if isinstance(v, (list, dict)):
+                    return {}, (f"--vars value for {k!r} must be text or a number "
+                                f"(got {type(v).__name__})")
+                if isinstance(v, str) and "\x00" in v:
+                    return {}, f"--vars value for {k!r} can't contain a NUL character"
                 file_vars[k] = "" if v is None else str(v)
             i += 2
         elif a == "--loop":
@@ -8441,6 +8446,8 @@ def _validate_capture_entry(entry: dict, cascade_variables: list) -> None:
         path = entry.get("path")
         if not path or not isinstance(path, str):
             raise ValueError(f"capture '{name}': path required for source 'file'")
+        if "\x00" in path:
+            raise ValueError(f"capture '{name}': path can't contain a NUL character")
 
 
 def _validate_cascade_captures(step_captures: list, cascade_variables: list) -> None:
@@ -8475,8 +8482,9 @@ def extract_captures(
 
     Returns (values, errors) where values maps capture name to extracted
     string and errors is a list of (name, error_message, err_type) tuples
-    for captures whose regex failed. err_type is one of: "re_error",
-    "timeout", "worker_error", "pool_error".
+    for captures whose regex failed or whose value can't be an argument.
+    err_type is one of: "re_error", "timeout", "worker_error",
+    "pool_error", "nul".
     """
     result: dict[str, str] = {}
     errors: list[tuple[str, str, str]] = []
@@ -8505,21 +8513,28 @@ def extract_captures(
                 continue
             if err_type == "no_match":
                 continue
-            result[name] = value
         elif source == "file":
             # Returns the literal path string from the capture definition,
             # not the contents of the file at that path. Intentional: file
             # captures are designed to hand a filename produced by one tool
             # (e.g. nmap -oX out.xml) to a downstream tool as an input arg.
-            path_val = entry.get("path")
-            if path_val and isinstance(path_val, str):
-                result[name] = path_val
+            value = entry.get("path")
+            if not value or not isinstance(value, str):
+                continue
         elif source == "exit_code":
-            result[name] = str(exit_code)
+            value = str(exit_code)
         elif source == "stdout_tail":
-            result[name] = stdout_tail
+            value = stdout_tail
         elif source == "stderr_tail":
-            result[name] = stderr_tail
+            value = stderr_tail
+        else:
+            continue
+        # An argument ends at a NUL, so the step would get a shortened value.
+        if "\x00" in value:
+            errors.append((name, "value contains a NUL character, which can't "
+                                 "be passed as an argument", "nul"))
+            continue
+        result[name] = value
     return result, errors
 
 
