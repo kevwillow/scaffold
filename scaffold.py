@@ -8492,6 +8492,32 @@ def extract_captures(
     return result, errors
 
 
+def _unapplied_choice(form, values: dict) -> tuple[str, object] | None:
+    """The first choice-field value in values that the form didn't take.
+
+    values maps preset keys (flag, or scope:flag) to values already applied
+    to form. An enum value that isn't one of its choices falls back to the
+    default, and a multi_enum item that isn't is left unchecked, so the
+    step would run a different command than the cascade says. Returns
+    (key, value) for the first such value, else None.
+    """
+    for key, field in form.fields.items():
+        scope, flag = key
+        pk = flag if scope == form.GLOBAL else f"{scope}:{flag}"
+        if pk not in values:
+            continue
+        want = values[pk]
+        if field["arg"]["type"] == "enum":
+            if want not in (None, "") and form._raw_field_value(key) != str(want):
+                return pk, want
+        elif field["arg"]["type"] == "multi_enum" and want is not None:
+            got = form._raw_field_value(key) or []
+            for item in (want if isinstance(want, list) else [want]):
+                if item not in got:
+                    return pk, item
+    return None
+
+
 def substitute_captures(text: str, values: dict,
                         names: set[str] | None = None) -> tuple[str, list[str]]:
     """Replace {name} tokens in text with values[name].
@@ -10436,6 +10462,22 @@ class CascadeSidebar(QDockWidget):
                 # Return value (had_passwords) intentionally unused — chain runs
                 # are automated and cannot prompt for password re-entry.
                 self._main_window.form.apply_values(preset_data)
+                unapplied = _unapplied_choice(self._main_window.form, preset_data)
+                if unapplied:
+                    pk, value = unapplied
+                    hint = " (a capture can't fill a choice field)" if "{" in str(value) else ""
+                    print(
+                        f"[cascade] preset rejected: {preset_path} \u2014 "
+                        f"{pk} value {value!r} is not one of its choices",
+                        file=sys.stderr,
+                    )
+                    self._cascade_finish_status = "error_halted"
+                    self._chain_cleanup(
+                        f"Cascade stopped: preset {Path(preset_path).name} has "
+                        f"{value!r} for {pk}, which is not one of its choices, "
+                        f"for step {self._chain_current + 1}{hint}"
+                    )
+                    return
             except RuntimeError as e:
                 preset_name = Path(preset_path).name
                 self._cascade_finish_status = "error_halted"
@@ -10524,6 +10566,17 @@ class CascadeSidebar(QDockWidget):
                                         )
                                         return
                                 form._set_field_value(key, value)
+                                if _unapplied_choice(form, {pk: value}):
+                                    var_name = var.get('name') or flag
+                                    self._cascade_finish_status = "error_halted"
+                                    if arg_type == "multi_enum":
+                                        reason = f"can't fill the multi-choice field {flag}"
+                                    else:
+                                        reason = f"value {value!r} is not one of the choices for {flag}"
+                                    self._chain_cleanup(
+                                        f"Cascade stopped: variable '{var_name}' {reason}"
+                                    )
+                                    return
                                 break
 
         # Substitution pass: replace {capture_name} tokens in all field values.
