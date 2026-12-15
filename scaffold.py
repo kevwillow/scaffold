@@ -8449,8 +8449,10 @@ def extract_captures(
     """
     result: dict[str, str] = {}
     errors: list[tuple[str, str, str]] = []
-    stdout_tail = stdout[-CAPTURE_STREAM_TAIL_BYTES:]
-    stderr_tail = stderr[-CAPTURE_STREAM_TAIL_BYTES:]
+    # Line endings as Python's text mode reads them: Windows tools end lines
+    # with \r\n, and a value like (.+) must not keep the \r.
+    stdout_tail = re.sub(r"\r\n?", "\n", stdout[-CAPTURE_STREAM_TAIL_BYTES:])
+    stderr_tail = re.sub(r"\r\n?", "\n", stderr[-CAPTURE_STREAM_TAIL_BYTES:])
     for entry in slot_captures:
         if not isinstance(entry, dict):
             continue
