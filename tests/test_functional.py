@@ -35362,6 +35362,36 @@ check(_s252_h["rc"] == 2 and "hunter2" not in _s252_h["err"]
       and "hunter2" not in json.dumps(_s252_h["summary"]),
       f"252c: headless stderr and --summary don't show the secret (rc {_s252_h['rc']}, {_s252_h['err']!r})")
 
+# ---------------------------------------------------------------------
+# 252d: a value that isn't one of a choice field's choices stops the run
+# instead of silently running with the default
+# ---------------------------------------------------------------------
+for _s252_values, _s252_bad in [({"--mode": "turbo"}, "turbo"), ({"--mode": "{tok}"}, "{tok}"),
+                                ({"--tags": ["a", "zzz"]}, "zzz")]:
+    _s252_r = _s252_gui(_s252_cascade([({"--label": "s1", **_s252_values}, [])]))
+    check(_s252_r["status"] == "error_halted" and not _s252_r["rows"]
+          and _s252_bad in _s252_r["message"] and "choice" in _s252_r["message"],
+          f"252d: preset {_s252_values!r} stops the run ({_s252_r['message']!r}, {_s252_r['rows']!r})")
+_s252_r = _s252_gui(_s252_cascade([({"--label": "s1", "--mode": "slow", "--tags": ["b"]}, [])]))
+check(_s252_r["status"] == "completed" and _s252_arg(_s252_r["rows"][0], "--mode") == "slow"
+      and "b" in (_s252_arg(_s252_r["rows"][0], "--tags") or ""),
+      f"252d: valid choices still run ({_s252_r['rows']!r})")
+_s252_mode_var = [{"name": "Mode", "flag": "--mode", "type_hint": "string", "apply_to": "all"}]
+_s252_r = _s252_gui(_s252_cascade([({"--label": "s1"}, [])], variables=_s252_mode_var), {"--mode": "turbo"})
+check(_s252_r["status"] == "error_halted" and not _s252_r["rows"] and "turbo" in _s252_r["message"],
+      f"252d: a variable value that isn't a choice stops the run ({_s252_r['message']!r})")
+_s252_r = _s252_gui(_s252_cascade([({"--label": "s1"}, [])], variables=_s252_mode_var), {"--mode": "slow"})
+check(_s252_r["rows"] and _s252_arg(_s252_r["rows"][0], "--mode") == "slow",
+      f"252d: a variable value that is a choice is used ({_s252_r['rows']!r})")
+_s252_tags_var = [{"name": "Tags", "flag": "--tags", "type_hint": "string", "apply_to": "all"}]
+_s252_r = _s252_gui(_s252_cascade([({"--label": "s1", "--tags": ["c"]}, [])], variables=_s252_tags_var),
+                    {"--tags": "a"})
+check(_s252_r["status"] == "error_halted" and not _s252_r["rows"] and "--tags" in _s252_r["message"],
+      f"252d: a variable can't silently clear a multi-choice field ({_s252_r['message']!r})")
+_s252_h = _s252_headless(_s252_cascade([({"--label": "s1", "--mode": "turbo"}, [])]))
+check(_s252_h["rc"] == 2 and "turbo" in _s252_h["err"] and not _s252_h["rows"],
+      f"252d: headless stops on it too (rc {_s252_h['rc']}, {_s252_h['err']!r})")
+
 _s252_win.close()
 _s252_win.deleteLater()
 app.processEvents()
