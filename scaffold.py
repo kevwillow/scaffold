@@ -6894,6 +6894,8 @@ class CascadeHeadlessRunner:
                     "captures": dict(step.get("captures", {}) or {}),
                     "error": step.get("error"),
                 }
+                if "attempts" in step:
+                    rec["attempts"] = step["attempts"]
                 self._step_records.append(rec)
                 ec = step.get("exit_code")
                 if ec is not None and ec != 0:
@@ -9086,6 +9088,8 @@ class CascadeSidebar(QDockWidget):
         self._chain_resume_executes = False
         self._unset_warned_captures: set[str] = set()
         self._chain_paused = False
+        # Retries made so far for the current step (on_error "retry")
+        self._chain_attempt = 0
         # The last form the sidebar loaded for a step: (form, slot index,
         # values it held when the sidebar was done with it). Those values are
         # the step's preset and captures; only later changes are user input.
@@ -10663,6 +10667,7 @@ class CascadeSidebar(QDockWidget):
         self._argv_warned_captures.clear()
         self._unset_warned_captures.clear()
         self._flag_pause_pending = None
+        self._chain_attempt = 0
         slot = self._slots[slot_index]
         tool_path = slot["tool_path"]
         preset_path = slot.get("preset_path")
@@ -11013,7 +11018,8 @@ class CascadeSidebar(QDockWidget):
             self._chain_cleanup(f"Cascade stopped: invalid input in {names}")
             return
 
-        dangerous = self._main_window.form.dangerous_summary()
+        # A retry runs the step that was already allowed: don't ask again
+        dangerous = self._main_window.form.dangerous_summary() if not self._chain_attempt else ""
         if dangerous:
             step = self._chain_current + 1
             tool_name = Path(self._slots[self._chain_queue[self._chain_current]]["tool_path"]).stem
@@ -11059,9 +11065,32 @@ class CascadeSidebar(QDockWidget):
                         return  # Chain was stopped externally; don't re-disable
                     # Re-disable run_btn (original handler re-enables it)
                     self._main_window.run_btn.setEnabled(False)
-                    # Extract captures from this step's output
                     slot_idx = self._chain_queue[self._chain_current]
-                    slot_captures = self._slots[slot_idx].get("captures", [])
+                    step_slot = self._slots[slot_idx]
+                    on_error = step_slot.get("on_error")
+                    timed_out = self._main_window._timed_out
+                    crashed = exit_status == QProcess.ExitStatus.CrashExit
+                    failed = timed_out or crashed or exit_code != 0
+                    why = ("timed out" if timed_out else "crashed" if crashed
+                           else f"exited with code {exit_code}")
+                    step_label = (f"step {self._chain_current + 1} "
+                                  f"({Path(step_slot['tool_path']).stem})")
+                    # A step the user stopped is not run again
+                    user_stopped = self._main_window._killed and not timed_out
+                    if (failed and on_error == "retry" and not user_stopped
+                            and self._chain_state == CHAIN_RUNNING
+                            and self._chain_attempt < step_slot.get("retry_count", 1)):
+                        self._chain_attempt += 1
+                        delay = step_slot.get("retry_delay", 0)
+                        self._chain_note(
+                            f"[cascade] {step_label} {why}: retry {self._chain_attempt} of "
+                            f"{step_slot.get('retry_count', 1)}"
+                            + (f" in {delay}s" if delay else ""))
+                        self._chain_state = CHAIN_LOADING
+                        self._chain_schedule(max(delay * 1000, 300), self._chain_execute_current)
+                        return
+                    # Extract captures from this step's output
+                    slot_captures = step_slot.get("captures", [])
                     captured = {}
                     capture_errors: list = []
                     if slot_captures:
@@ -11103,6 +11132,8 @@ class CascadeSidebar(QDockWidget):
                             self._chain_current, _cslot, exit_code, _err_tok,
                             captures=dict(captured),
                         )
+                        if self._chain_attempt:
+                            _step["attempts"] = self._chain_attempt + 1
                         self._cascade_steps.append(_step)
                         self._main_window._update_cascade_run(
                             self._cascade_run_id,
@@ -11127,16 +11158,23 @@ class CascadeSidebar(QDockWidget):
                             )
                             return
                     if self._chain_state == CHAIN_RUNNING:
-                        if self._stop_on_error and exit_code != 0:
-                            slot_idx = self._chain_queue[self._chain_current]
-                            step_num = self._chain_current + 1
-                            tool_name = Path(self._slots[slot_idx]["tool_path"]).stem
+                        # on_error decides for its step; without it the Err toggle does
+                        if failed and on_error == "retry":
                             self._cascade_finish_status = "error_halted"
                             self._chain_cleanup(
-                                f"Cascade stopped: step {step_num} ({tool_name}) "
-                                f"exited with code {exit_code}"
+                                f"Cascade stopped: {step_label} was stopped"
+                                if user_stopped else
+                                f"Cascade stopped: {step_label} failed after "
+                                f"{self._chain_attempt + 1} attempts ({why})"
                             )
                             return
+                        if (failed and on_error == "stop") or (
+                                on_error is None and self._stop_on_error and exit_code != 0):
+                            self._cascade_finish_status = "error_halted"
+                            self._chain_cleanup(f"Cascade stopped: {step_label} {why}")
+                            return
+                        if failed and on_error == "continue":
+                            self._chain_note(f"[cascade] {step_label} {why}; continuing")
                         if self._chain_paused:
                             self._chain_state = CHAIN_PAUSED
                             self.pause_chain_btn.setEnabled(True)
@@ -11259,6 +11297,13 @@ class CascadeSidebar(QDockWidget):
             else:
                 self._chain_schedule(100, self._chain_advance)
 
+    def _chain_note(self, text: str) -> None:
+        """A cascade message in the output panel; a headless run puts it on stderr."""
+        if hasattr(self._main_window, "output"):
+            self._main_window._append_output(text + "\n", COLOR_WARN)
+        if self._headless:
+            print(text, file=sys.stderr, flush=True)
+
     def _build_chain_step_record(
         self,
         step_index: int,
@@ -11340,6 +11385,7 @@ class CascadeSidebar(QDockWidget):
         self._chain_state = CHAIN_IDLE
         self._chain_gen += 1
         self._chain_paused = False
+        self._chain_attempt = 0
         self._chain_queue = []
         self._chain_current = -1
         self._chain_variable_values = {}
