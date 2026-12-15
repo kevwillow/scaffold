@@ -10538,7 +10538,7 @@ class CascadeSidebar(QDockWidget):
         # A dry run keeps no history: with no run id nothing is recorded
         self._cascade_run_id = None if dry_run else uuid.uuid4().hex
         if not dry_run:
-            run_entry = {
+            run_entry: dict = {
                 "id": self._cascade_run_id,
                 "name": self._current_cascade_name or "",
                 "status": "running",
