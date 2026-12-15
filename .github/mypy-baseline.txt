@@ -53,7 +53,6 @@ scaffold.py: [assignment] Incompatible types in assignment (expression has type 
 scaffold.py: [assignment] Incompatible types in assignment (expression has type "list[str] | None", variable has type "list[str]")
 scaffold.py: [assignment] Incompatible types in assignment (expression has type "object", variable has type "str")
 scaffold.py: [assignment] Incompatible types in assignment (expression has type "str | None", target has type "str")
-scaffold.py: [assignment] Incompatible types in assignment (expression has type "str | None", variable has type "str")
 scaffold.py: [attr-defined] "None" has no attribute "_append_cascade_run"
 scaffold.py: [attr-defined] "None" has no attribute "_autosave_timer"
 scaffold.py: [attr-defined] "None" has no attribute "_autosave_timer"
@@ -98,7 +97,6 @@ scaffold.py: [attr-defined] "QCheckBox" has no attribute "textChanged"; maybe "s
 scaffold.py: [attr-defined] "QDialog" has no attribute "_notes_editor"
 scaffold.py: [attr-defined] "QLineEdit" has no attribute "_is_fallback"
 scaffold.py: [attr-defined] "QSpinBox" has no attribute "setPlaceholderText"
-scaffold.py: [attr-defined] "QWidget" has no attribute "_line_edit"
 scaffold.py: [attr-defined] "QWidget" has no attribute "_line_edit"
 scaffold.py: [attr-defined] "QWidget" has no attribute "_show_toggle"
 scaffold.py: [attr-defined] "QWidget" has no attribute "currentText"
@@ -192,4 +190,3 @@ scaffold.py: [var-annotated] Need type annotation for "_output_search_matches" (
 scaffold.py: [var-annotated] Need type annotation for "_search_matches" (hint: "_search_matches: list[<type>] = ...")
 scaffold.py: [var-annotated] Need type annotation for "captured" (hint: "captured: dict[<type>, <type>] = ...")
 scaffold.py: [var-annotated] Need type annotation for "groups" (hint: "groups: dict[<type>, <type>] = ...")
-scaffold.py: [var-annotated] Need type annotation for "positional" (hint: "positional: list[<type>] = ...")
