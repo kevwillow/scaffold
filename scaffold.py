@@ -9292,6 +9292,9 @@ class CascadeSidebar(QDockWidget):
         self._chain_paused = False
         # Retries made so far for the current step (on_error "retry")
         self._chain_attempt = 0
+        # The command the current step's last attempt ran; a retry that would
+        # run a different one is asked about its dangerous arguments again
+        self._chain_allowed_cmd: list | None = None
         # Dry run: load each step and show its command instead of running it.
         # The Dry run button (or headless --dry-run) sets the request, which
         # the next _on_run_chain takes.
@@ -11348,8 +11351,12 @@ class CascadeSidebar(QDockWidget):
             self._chain_schedule(0, self._chain_advance)
             return
 
-        # A retry runs the step that was already allowed: don't ask again
-        dangerous = self._main_window.form.dangerous_summary() if not self._chain_attempt else ""
+        # A retry of the command already allowed isn't asked about again, but
+        # the form stays editable while a retry waits, so compare the command
+        cmd = self._main_window.form.build_command()[0]
+        dangerous = self._main_window.form.dangerous_summary()
+        if self._chain_attempt and cmd == self._chain_allowed_cmd:
+            dangerous = ""
         if dangerous:
             step = self._chain_current + 1
             tool_name = Path(self._slots[self._chain_queue[self._chain_current]]["tool_path"]).stem
@@ -11376,6 +11383,7 @@ class CascadeSidebar(QDockWidget):
                 return
             if self._chain_state != CHAIN_LOADING:
                 return  # Chain was stopped while the question was open
+        self._chain_allowed_cmd = cmd
 
         self._chain_state = CHAIN_RUNNING
 
@@ -11776,6 +11784,7 @@ class CascadeSidebar(QDockWidget):
         self._chain_gen += 1
         self._chain_paused = False
         self._chain_attempt = 0
+        self._chain_allowed_cmd = None
         self._chain_dry_run = False
         self._chain_queue = []
         self._chain_current = -1
