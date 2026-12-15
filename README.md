@@ -389,6 +389,8 @@ Open the cascade sidebar with Ctrl+G to chain tool runs into a sequence. A casca
 
 **Cascade captures** let later steps reuse values from earlier output. A capture can pull text out of stdout or stderr with a regex, read a file path, grab an exit code or take the tail of an output stream, and later steps use it as a `{name}` placeholder.
 
+A regex capture searches the last 64 KB of its stream. As in Python, `^` and `$` match at the start and end of the whole output, so start the pattern with `(?m)` to match them at each line. When a capture misses for either reason, the output panel says so. Each capture name can be used once per cascade. A capture can't fill a choice field, and a step whose preset or variable gives a choice field a value that isn't one of its choices stops the cascade. In Additional Flags, quote a capture that may be empty (`--out "{name}"`), because unquoted an empty value would drop the argument, so the cascade stops instead. A captured value that contains a NUL character counts as a failed capture.
+
 You can save, load, import, export and delete cascade files from the sidebar, and the sidebar remembers its state between sessions. Cascades run through the same list-based QProcess pipeline as single runs, with no shell involved and the same security guarantees. Six example cascades come in the repo's `cascades/` folder: `recon_basic`, `ping_then_nmap`, `cascade_archive_playlist`, `cascade_pandoc_dual_output`, `cascade_ssh_scp` and `cascade_nmap_ncat`.
 
 Saved cascades can also run without the GUI. See [Running cascades headless](#running-cascades-headless).

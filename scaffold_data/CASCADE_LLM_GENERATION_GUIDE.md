@@ -134,7 +134,7 @@ Each entry in `steps` must be a JSON object. `delay` is a whole number of second
 ```
 
 Source reference:
-- `stdout` / `stderr` — regex match against the step's output (last 64KB). Use `pattern` + `group`.
+- `stdout` / `stderr` — regex match against the step's output (last 64KB). Use `pattern` + `group`. Patterns are Python regexes: `^` and `$` match the start and end of the whole output, so start a line-anchored pattern with `(?m)`.
 - `file` — the literal filesystem path string from the capture's `path` key, passed through unchanged. Does NOT read the file's contents. Use when one tool writes a file (e.g. `nmap -oX out.xml`) and a later tool consumes that path as an argument.
 - `exit_code` — the step's exit code as a string.
 - `stdout_tail` / `stderr_tail` — last 64KB of the stream contents, no regex needed. Use these when you want the whole tail of output captured into a variable.
@@ -142,6 +142,8 @@ Source reference:
 ## Substitution Syntax
 
 Later steps reference captured values with `{name}` tokens inside preset field values. Example: step 1 captures `target_host`, step 2's preset sets `"TARGET": "{target_host}"`.
+
+A `{name}` token can't fill an `enum` or `multi_enum` field: the cascade stops on it.
 
 ## Generation Workflow
 
