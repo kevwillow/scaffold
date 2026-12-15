@@ -13752,8 +13752,9 @@ class MainWindow(QMainWindow):
             self._elevated_run = True
 
         # A cascade asks before each step itself (or, headless, refuses one)
-        # and then starts the step through this method.
-        if self.cascade_dock._chain_state == CHAIN_IDLE:
+        # and then starts the step through this method in CHAIN_RUNNING. Any
+        # other start asks here: Run, Ctrl+Enter or Enter, even between steps.
+        if self.cascade_dock._chain_state != CHAIN_RUNNING:
             dangerous = self.form.dangerous_summary()
             if dangerous and QMessageBox.question(
                 self, "Run Dangerous Flags?",
