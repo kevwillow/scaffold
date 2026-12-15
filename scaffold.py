@@ -1499,6 +1499,7 @@ LIGHT_PREVIEW = {
     "value": "#1f2328",        # default text
     "subcommand": "#1d4ed8",   # blue, bold
     "extra": "#636c76",        # dimmed gray
+    "dangerous": "#cf222e",    # red, bold: an argument marked "dangerous"
 }
 
 # Preview syntax coloring — dark mode
@@ -1508,6 +1509,7 @@ DARK_PREVIEW = {
     "value": "#e4e6ea",        # default text
     "subcommand": "#5c9dff",   # blue, bold
     "extra": "#9ba1aa",        # dimmed
+    "dangerous": "#f2777a",    # red, bold: an argument marked "dangerous"
 }
 
 
@@ -3148,26 +3150,35 @@ class ToolForm(QWidget):
             return self.elevation_check.isChecked()
         return False
 
-    def build_command(self, *, mask_passwords: bool = False) -> tuple[list[str], str]:
+    def build_command(self, *, mask_passwords: bool = False,
+                      dangerous: list | None = None) -> tuple[list[str], str]:
         """Build the CLI command. Returns (cmd_list, display_string).
 
         With mask_passwords, each password value is ******** in the result.
+        With a dangerous list, appends (arg, token indices in cmd_list) for
+        each active argument marked "dangerous".
         """
         cmd = [self.data["binary"]]
-        positional = []
+        positional: list = []
+        marks: list | None = None if dangerous is None else []
 
         sub = self.get_current_subcommand()
 
         # Process global args before inserting subcommand name
         self._assemble_args(self.data["arguments"], self.GLOBAL, cmd, positional,
-                            mask_passwords=mask_passwords)
+                            mask_passwords=mask_passwords, dangerous=marks)
 
         # Insert subcommand name and its args
         if sub:
             sub_data = next(s for s in self.data["subcommands"] if s["name"] == sub)
             cmd.extend(sub.split())
             self._assemble_args(sub_data["arguments"], sub, cmd, positional,
-                                mask_passwords=mask_passwords)
+                                mask_passwords=mask_passwords, dangerous=marks)
+
+        if dangerous is not None and marks:
+            for arg, start, stop, in_positional in marks:
+                offset = len(cmd) if in_positional else 0
+                dangerous.append((arg, range(start + offset, stop + offset)))
 
         # Positional args at end
         cmd.extend(positional)
@@ -3219,9 +3230,23 @@ class ToolForm(QWidget):
                 values.append(value)
         return values
 
+    def dangerous_summary(self) -> str:
+        """Name the active arguments marked "dangerous", or "" when there are none."""
+        dangerous: list = []
+        self.build_command(dangerous=dangerous)
+        return ", ".join(
+            arg["name"] if arg["positional"] else f"{arg['name']} ({arg['flag']})"
+            for arg, _ in dangerous
+        )
+
     def _assemble_args(self, args: list, scope: str, cmd: list, positional: list,
-                       *, mask_passwords: bool = False) -> None:
-        """Append active flag tokens to cmd and active positional tokens to positional."""
+                       *, mask_passwords: bool = False, dangerous: list | None = None) -> None:
+        """Append active flag tokens to cmd and active positional tokens to positional.
+
+        With a dangerous list, appends (arg, start, stop, in_positional) for
+        each active dangerous argument: its tokens are cmd[start:stop], or
+        positional[start:stop] when in_positional.
+        """
         for arg in args:
             flag = arg["flag"]
             key = self._field_key(scope, flag)
@@ -3235,12 +3260,16 @@ class ToolForm(QWidget):
             sep = arg["separator"]
 
             if arg["positional"]:
+                start = len(positional)
                 if t == "multi_enum":
                     positional.extend(value)
                 else:
                     positional.append(str(value))
+                if dangerous is not None and arg.get("dangerous"):
+                    dangerous.append((arg, start, len(positional), True))
                 continue
 
+            start = len(cmd)
             if t == "boolean":
                 count = value if isinstance(value, int) else 1
                 for _ in range(count):
@@ -3263,6 +3292,8 @@ class ToolForm(QWidget):
                     cmd.append(f"{flag}={sv}")
                 else:
                     cmd.append(f"{flag}{sv}")
+            if dangerous is not None and arg.get("dangerous"):
+                dangerous.append((arg, start, len(cmd), False))
 
     def update_theme(self) -> None:
         """Update theme-sensitive widget styles (required labels, validation borders)."""
@@ -3480,13 +3511,16 @@ _COPY_FORMATS = {
 }
 
 
-def _colored_preview_html(cmd: list[str], extra_count: int, subcommand: str | None = None) -> str:
+def _colored_preview_html(cmd: list[str], extra_count: int, subcommand: str | None = None,
+                          dangerous: set[int] | frozenset[int] = frozenset()) -> str:
     """Build an HTML string with syntax-colored command tokens.
 
     Args:
         cmd: The full command list from build_command().
         extra_count: Number of tokens at the end that are extra flags.
         subcommand: The active subcommand name, if any, for distinct coloring.
+        dangerous: Indices in cmd of tokens from arguments marked "dangerous",
+            shown in red.
     """
     colors = DARK_PREVIEW if _dark_mode else LIGHT_PREVIEW
     parts = []
@@ -3514,6 +3548,8 @@ def _colored_preview_html(cmd: list[str], extra_count: int, subcommand: str | No
         elif i >= core_len:
             # Extra flags section
             parts.append(_span(display_token, colors["extra"], italic=True))
+        elif i in dangerous:
+            parts.append(_span(display_token, colors["dangerous"], bold=True))
         elif sub_idx < len(sub_parts) and token == sub_parts[sub_idx]:
             # Subcommand part
             parts.append(_span(display_token, colors["subcommand"], bold=True))
@@ -3531,7 +3567,8 @@ def _colored_preview_html(cmd: list[str], extra_count: int, subcommand: str | No
             else:
                 parts.append(_span(display_token, colors["flag"]))
                 # Next token is the value if it doesn't start with - (or is a negative number) and exists
-                if i + 1 < core_len and not (sub_idx < len(sub_parts) and cmd[i + 1] == sub_parts[sub_idx]):
+                if i + 1 < core_len and i + 1 not in dangerous and not (
+                        sub_idx < len(sub_parts) and cmd[i + 1] == sub_parts[sub_idx]):
                     next_tok = cmd[i + 1]
                     is_value = not next_tok.startswith("-") or (
                         len(next_tok) > 1 and next_tok[1:].replace(".", "", 1).isdigit()
@@ -6284,11 +6321,13 @@ class CascadeHeadlessRunner:
         variables: dict | None = None,
         loop_count: int = 1,
         summary_path: str | None = None,
+        allow_dangerous: bool = False,
     ) -> None:
         self.cascade_path = str(cascade_path)
         self.variables: dict = dict(variables or {})
         self.loop_count = max(1, int(loop_count))
         self.summary_path = str(summary_path) if summary_path else None
+        self.allow_dangerous = allow_dangerous
 
         self._main_window = None
         self._aborted = False
@@ -6618,6 +6657,7 @@ class CascadeHeadlessRunner:
         dock._save_cascade = lambda: None
         # No one can resume a paused run: a flag-like capture halts instead.
         dock._headless = True
+        dock._allow_dangerous = self.allow_dangerous
         # Leave the GUI's crash-recovery files alone: autosave would overwrite
         # them with headless values, and step loads and closeEvent delete them.
         mw._autosave_timer.stop()
@@ -6839,7 +6879,8 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
     ``cascade_path`` (str), ``variables`` (dict), ``loop_count`` (int | None),
     ``summary_path`` (str | None); ``error`` is ``None``. On failure
     ``parsed`` is ``{}`` and ``error`` is a usage message suitable for
-    printing to stderr.
+    printing to stderr. ``allow_dangerous`` (bool) is True when
+    ``--allow-dangerous`` was passed.
 
     ``loop_count`` is ``None`` when ``--loop`` was not on the command line, so
     callers can distinguish "user didn't pass --loop" from "user passed
@@ -6851,11 +6892,15 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
     file_vars: dict[str, str] = {}
     loop_count: int | None = None
     summary_path: str | None = None
+    allow_dangerous = False
 
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a == "--run-cascade":
+        if a == "--allow-dangerous":
+            allow_dangerous = True
+            i += 1
+        elif a == "--run-cascade":
             if i + 1 >= len(argv):
                 return {}, "--run-cascade requires a path argument"
             cascade_path = argv[i + 1]
@@ -6938,6 +6983,7 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
             "variables": merged,
             "loop_count": loop_count,
             "summary_path": summary_path,
+            "allow_dangerous": allow_dangerous,
         },
         None,
     )
@@ -8725,8 +8771,11 @@ def _looks_like_argv_flag(value: str, *, as_argument: bool = False) -> bool:
 class CascadeSidebar(QDockWidget):
     """Collapsible right-side dock with dynamic cascade step slots."""
 
-    # Set by CascadeHeadlessRunner: no one can resume a paused run there.
+    # Set by CascadeHeadlessRunner: no one can resume a paused run there,
+    # or answer a question, so a step with dangerous arguments on halts
+    # the run unless --allow-dangerous was passed.
     _headless = False
+    _allow_dangerous = False
 
     def __init__(self, main_window, parent=None):
         super().__init__("Cascade", parent or main_window)
@@ -10783,6 +10832,34 @@ class CascadeSidebar(QDockWidget):
             self._cascade_finish_status = "error_halted"
             self._chain_cleanup(f"Cascade stopped: invalid input in {names}")
             return
+
+        dangerous = self._main_window.form.dangerous_summary()
+        if dangerous:
+            step = self._chain_current + 1
+            tool_name = Path(self._slots[self._chain_queue[self._chain_current]]["tool_path"]).stem
+            if self._headless:
+                if not self._allow_dangerous:
+                    self._cascade_finish_status = "error_halted"
+                    self._chain_cleanup(
+                        f"Cascade stopped: step {step} ({tool_name}) has dangerous "
+                        f"arguments on: {dangerous}. Pass --allow-dangerous to run it."
+                    )
+                    return
+            elif QMessageBox.question(
+                self._main_window, "Run Dangerous Flags?",
+                f"Cascade step {step} ({tool_name}) uses arguments marked dangerous:\n"
+                f"{dangerous}\n\nRun it?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                self._cascade_finish_status = "stopped"
+                self._chain_cleanup(
+                    f"Cascade stopped before step {step} ({tool_name}): "
+                    f"its dangerous arguments weren't confirmed"
+                )
+                return
+            if self._chain_state != CHAIN_LOADING:
+                return  # Chain was stopped while the question was open
 
         self._chain_state = CHAIN_RUNNING
 
@@ -13241,14 +13318,18 @@ class MainWindow(QMainWindow):
     def _update_preview(self) -> None:
         """Rebuild the command preview and toggle Run button availability."""
         missing = self.form.validate_required()
-        cmd, _ = self.form.build_command()
+        dangerous: list = []
+        cmd, _ = self.form.build_command(dangerous=dangerous)
+        marks = {i for _, indices in dangerous for i in indices}
         extra_count = len(self.form.get_extra_flags())
         if self.form.is_elevation_checked():
             elev_cmd, _ = get_elevation_command(cmd)
+            # The elevation tool is a prefix; move the marks past it.
+            marks = {i + len(elev_cmd) - len(cmd) for i in marks}
             cmd = elev_cmd
         sub = self.form.sub_combo.currentData() if self.form.sub_combo else None
         masked_cmd = self.form._mask_passwords_for_display(cmd)
-        html = _colored_preview_html(masked_cmd, extra_count, subcommand=sub)
+        html = _colored_preview_html(masked_cmd, extra_count, subcommand=sub, dangerous=marks)
         self.preview.setHtml(html)
         process_running = (
             self.process is not None
@@ -13555,6 +13636,20 @@ class MainWindow(QMainWindow):
                 return
             cmd = elev_cmd
             self._elevated_run = True
+
+        # A cascade asks before each step itself (or, headless, refuses one)
+        # and then starts the step through this method.
+        if self.cascade_dock._chain_state == CHAIN_IDLE:
+            dangerous = self.form.dangerous_summary()
+            if dangerous and QMessageBox.question(
+                self, "Run Dangerous Flags?",
+                f"This command uses arguments marked dangerous:\n{dangerous}\n\nRun it?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                self._show_status("Not run: the dangerous arguments weren't confirmed",
+                                  _c("error"))
+                return
 
         program = cmd[0]
         arguments = cmd[1:]
@@ -14129,6 +14224,9 @@ def main() -> None:
             "                                                     when the cascade's saved loop_mode is on,\n"
             "                                                     otherwise defaults to 1\n"
             "                     [--summary path]                Write JSON summary to path\n"
+            "                     [--allow-dangerous]             Run steps with arguments marked\n"
+            "                                                     dangerous; without it such a step\n"
+            "                                                     stops the run (exit code 2)\n"
 "                     Options may appear in any order.\n"
             "\n"
             "Portable mode:  Place portable.txt next to scaffold.py to store settings locally\n"
@@ -14178,7 +14276,7 @@ def main() -> None:
             print(
                 "  python scaffold.py --run-cascade <cascade.json>\n"
                 "                     [--var name=value] [--vars file.json]\n"
-                "                     [--loop N] [--summary path]",
+                "                     [--loop N] [--summary path] [--allow-dangerous]",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -14216,6 +14314,7 @@ def main() -> None:
             variables=parsed["variables"],
             loop_count=loop_count,
             summary_path=parsed["summary_path"],
+            allow_dangerous=parsed["allow_dangerous"],
         )
         sys.exit(runner.run())
 
