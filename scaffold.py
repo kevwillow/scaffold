@@ -1524,6 +1524,17 @@ COLOR_DIM = "#8b929c"      # dimmed text (unavailable tools in picker)
 OUTPUT_BG = LIGHT_COLORS["output_bg"]    # output panel background (light theme)
 OUTPUT_FG = LIGHT_COLORS["output_text"]  # output panel default foreground
 
+# Each output panel line records the streams that wrote to it as bits in its
+# QTextBlock user state. Scaffold's own lines keep Qt's default, -1.
+_OUTPUT_STREAM_BITS = {"stdout": 1, "stderr": 2}
+
+
+def _blocks_from(block):
+    """Yield block and every block after it in its document."""
+    while block.isValid():
+        yield block
+        block = block.next()
+
 
 def _detect_system_dark() -> bool:
     """Return True if the OS is currently using a dark color scheme."""
@@ -8468,6 +8479,28 @@ def _bounded_regex_search(pattern: str, stream: str, group: int,
     the GIL), not CPU-bound. A fully-async QTimer-polled design would
     eliminate it; deferred as future work.
     """
+    return _run_regex_worker(_regex_worker_entry, (pattern, stream, group), timeout)
+
+
+def _regex_lines_worker_entry(pattern: str, lines: list[str]) -> tuple[bool, list[int] | str, str]:
+    """Worker entry for the output filter: the indices of the lines pattern matches.
+
+    Returns (True, indices, "") or (False, error_msg, "re_error").
+    """
+    import re as _re  # local import — worker process
+    try:
+        rx = _re.compile(pattern)
+    except _re.error as exc:
+        return (False, str(exc), "re_error")
+    return (True, [i for i, line in enumerate(lines) if rx.search(line)], "")
+
+
+def _run_regex_worker(entry, args: tuple, timeout: float) -> tuple:
+    """Run a regex worker entry in the worker process, within timeout seconds.
+
+    Returns the entry's own result, or (False, message, error_type) with
+    error_type "pool_error" or "timeout"; a timeout replaces the worker.
+    """
     pool = _get_regex_pool()
     if pool is None:
         return (
@@ -8475,9 +8508,7 @@ def _bounded_regex_search(pattern: str, stream: str, group: int,
             "regex pool unavailable (worker process could not start)",
             "pool_error",
         )
-    async_result = pool.apply_async(
-        _regex_worker_entry, (pattern, stream, group)
-    )
+    async_result = pool.apply_async(entry, args)
     try:
         return async_result.get(timeout=timeout)
     except multiprocessing.TimeoutError:
@@ -12092,10 +12123,13 @@ class MainWindow(QMainWindow):
         """Show the output search bar when output has content, hide when empty.
 
         Called after output changes, so an open search is recomputed here:
-        new lines add matches and trimmed lines shift every position.
+        new lines add matches and trimmed lines shift every position. The
+        filter row shows too, and stays while a filter is on so it can be
+        cleared.
         """
         has_content = not self.output.document().isEmpty()
         self._output_search_widget.setVisible(has_content)
+        self._output_filter_widget.setVisible(has_content or self._output_filter_active())
         if not has_content:
             self._close_output_search()
         elif self._output_search_bar.text().strip():
@@ -12157,6 +12191,8 @@ class MainWindow(QMainWindow):
             if cursor.isNull():
                 break
             start = cursor.selectionStart()
+            if not doc.findBlock(start).isVisible():
+                continue  # a line the output filter hides
             length = cursor.selectionEnd() - start
             self._output_search_matches.append((start, length))
 
@@ -12704,8 +12740,12 @@ class MainWindow(QMainWindow):
 
         # Preserve output content during chain execution
         _preserved_output = None
+        _preserved_streams: list[int] = []
         if self._chain_preserve_output and hasattr(self, 'output'):
             _preserved_output = self.output.document().toHtml()
+            # HTML keeps each line's colour but not which stream wrote it
+            _preserved_streams = [block.userState()
+                                  for block in _blocks_from(self.output.document().firstBlock())]
 
         # Clear old contents (hide + detach synchronously to prevent
         # ghost widgets on Linux where deleteLater timing differs)
@@ -12910,6 +12950,31 @@ class MainWindow(QMainWindow):
         self._output_search_widget.setVisible(False)
         layout.addWidget(self._output_search_widget)
 
+        # Output filter: shows only one stream's lines and/or lines matching
+        # text. It hides lines rather than removing them, so clearing it
+        # shows them all again. Hidden until there is output.
+        self._output_filter_stream = QComboBox()
+        for label, stream in (("All output", ""), ("stdout", "stdout"), ("stderr", "stderr")):
+            self._output_filter_stream.addItem(label, stream)
+        self._output_filter_text = QLineEdit()
+        self._output_filter_text.setPlaceholderText("Filter lines...")
+        self._output_filter_regex = QCheckBox("Regex")
+        self._output_filter_label = QLabel("")
+        self._output_filter_error = ""
+        self._output_filter_stream.currentIndexChanged.connect(self._on_output_filter_changed)
+        self._output_filter_text.textChanged.connect(self._on_output_filter_changed)
+        self._output_filter_regex.toggled.connect(self._on_output_filter_changed)
+        output_filter_row = QHBoxLayout()
+        output_filter_row.setContentsMargins(0, 0, 0, 0)
+        output_filter_row.addWidget(self._output_filter_stream)
+        output_filter_row.addWidget(self._output_filter_text, 1)
+        output_filter_row.addWidget(self._output_filter_regex)
+        output_filter_row.addWidget(self._output_filter_label)
+        self._output_filter_widget = QWidget()
+        self._output_filter_widget.setLayout(output_filter_row)
+        self._output_filter_widget.setVisible(False)
+        layout.addWidget(self._output_filter_widget)
+
         # Output panel (create first so DragHandle can reference it)
         saved_height = _settings_int(self.settings, "output/height", OUTPUT_DEFAULT_HEIGHT)
         saved_height = max(OUTPUT_MIN_HEIGHT, saved_height)
@@ -12928,6 +12993,10 @@ class MainWindow(QMainWindow):
         # Restore preserved output from previous chain step
         if _preserved_output is not None:
             self.output.document().setHtml(_preserved_output)
+            doc = self.output.document()
+            if doc.blockCount() == len(_preserved_streams):
+                for block, state in zip(_blocks_from(doc.firstBlock()), _preserved_streams):
+                    block.setUserState(state)
 
         # Output batching buffer — collect readyRead data and flush on a timer
         self._output_buffer: list[tuple[str, str]] = []
@@ -13791,15 +13860,96 @@ class MainWindow(QMainWindow):
             return
         cursor = self.output.textCursor()
         cursor.movePosition(cursor.MoveOperation.End)
+        # _on_stdout_ready and _on_stderr_ready buffer each stream in its own colour
+        stream_bits = {OUTPUT_FG: _OUTPUT_STREAM_BITS["stdout"],
+                       COLOR_WARN: _OUTPUT_STREAM_BITS["stderr"]}
+        first = self._output_end_mark()
         for text, color in self._output_buffer:
             text = _ANSI_RE.sub('', text)
             fmt = QTextCharFormat()
             fmt.setForeground(QColor(color))
+            start = self._output_end_mark()
             cursor.insertText(text, fmt)
+            if text and color in stream_bits:
+                self._tag_output_lines(start, cursor.position(), stream_bits[color])
         self._output_buffer.clear()
         self.output.setTextCursor(cursor)
+        if self._output_filter_active():
+            self._filter_output_lines(self.output.document().findBlock(first.position()))
         self.output.ensureCursorVisible()
         self._update_output_search_visibility()
+
+    def _output_end_mark(self) -> QTextCursor:
+        """A cursor at the end of the output that marks where text added next starts.
+
+        It keeps its place when text is added there and, unlike a saved
+        position, moves with the text when the panel trims its oldest lines.
+        """
+        mark = QTextCursor(self.output.document())
+        mark.movePosition(QTextCursor.MoveOperation.End)
+        mark.setKeepPositionOnInsert(True)
+        return mark
+
+    def _tag_output_lines(self, start: QTextCursor, end: int, bit: int) -> None:
+        """Record a stream's bit on each line that has text between start and end."""
+        for block in _blocks_from(self.output.document().findBlock(start.position())):
+            if block.position() >= end:
+                break  # the empty line after a final newline holds none of this text
+            block.setUserState(max(block.userState(), 0) | bit)
+
+    def _output_filter_active(self) -> bool:
+        """True while the output filter hides lines by stream or by text."""
+        return bool(self._output_filter_stream.currentData() or self._output_filter_text.text())
+
+    def _on_output_filter_changed(self, *_args) -> None:
+        """Filter every output line again after the filter itself changed."""
+        self._output_filter_error = ""
+        self._output_filter_label.setText("")
+        self._filter_output_lines(self.output.document().firstBlock())
+        self._update_output_search_visibility()
+
+    def _filter_output_lines(self, block) -> None:
+        """Show or hide each output line from block on, by the output filter.
+
+        Lines are hidden, never removed: Save Output still writes them all
+        and clearing the filter shows them again.
+        """
+        blocks = list(_blocks_from(block))
+        if not blocks:
+            return
+        bit = _OUTPUT_STREAM_BITS.get(self._output_filter_stream.currentData(), 0)
+        matches = self._output_filter_matches([b.text() for b in blocks])
+        for i, b in enumerate(blocks):
+            b.setVisible((not bit or (max(b.userState(), 0) & bit) != 0)
+                         and (matches is None or i in matches))
+        doc = self.output.document()
+        doc.markContentsDirty(blocks[0].position(), doc.characterCount() - blocks[0].position())
+        self.output.viewport().update()
+
+    def _output_filter_matches(self, lines: list[str]) -> set[int] | None:
+        """Indices of the lines the filter text matches, or None to keep every line.
+
+        Plain text matches case-insensitively, like the output search. A
+        regex gets the same guard as captures: the ReDoS check, then the
+        bounded worker. One that is refused or fails keeps every line, says
+        why, and isn't tried again until the filter changes.
+        """
+        query = self._output_filter_text.text()
+        if not query or self._output_filter_error:
+            return None
+        if not self._output_filter_regex.isChecked():
+            folded = query.casefold()
+            return {i for i, line in enumerate(lines) if folded in line.casefold()}
+        prone, error = _pattern_is_redos_prone(query)
+        if not prone:
+            ok, result, _kind = _run_regex_worker(
+                _regex_lines_worker_entry, (query, lines), MAX_REGEX_SECONDS)
+            if ok:
+                return set(result)
+            error = result
+        self._output_filter_error = f"Regex not used: {error}"
+        self._output_filter_label.setText(self._output_filter_error)
+        return None
 
     def _update_elapsed(self) -> None:
         """Tick the status bar with elapsed seconds while a process is running."""
@@ -14159,8 +14309,11 @@ class MainWindow(QMainWindow):
         fmt.setForeground(QColor(color))
         cursor = self.output.textCursor()
         cursor.movePosition(cursor.MoveOperation.End)
+        start = self._output_end_mark()
         cursor.insertText(text, fmt)
         self.output.setTextCursor(cursor)
+        if self._output_filter_active():
+            self._filter_output_lines(self.output.document().findBlock(start.position()))
         self.output.ensureCursorVisible()
 
     def _clear_output(self) -> None:
