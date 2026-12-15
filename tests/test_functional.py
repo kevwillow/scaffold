@@ -36124,6 +36124,133 @@ finally:
 
 
 # =====================================================================
+print("\n=== SECTION 256: Dropping a path onto a file or folder field fills it ===")
+# =====================================================================
+from PySide6.QtCore import QMimeData as _S256MimeData, QPointF as _S256PointF, QUrl as _S256Url
+from PySide6.QtGui import QDragEnterEvent as _S256DragEnter, QDropEvent as _S256Drop
+
+_s256_dir = Path(tempfile.mkdtemp(prefix="scaffold_s256_"))
+_s256_tool = _s256_dir / "s256t.json"
+_s256_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s256t", "binary": "echo",
+    "description": "Section 256 test tool",
+    "arguments": [
+        {"name": "Input", "flag": "--in", "type": "file"},
+        {"name": "Out dir", "flag": "--out-dir", "type": "directory"},
+        {"name": "Name", "flag": "--name", "type": "string"},
+    ],
+}), encoding="utf-8")
+_s256_txt = _s256_dir / "data.txt"
+_s256_txt.write_text("data", encoding="utf-8")
+_s256_other = _s256_dir / "other.json"
+_s256_other.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s256other", "binary": "echo",
+    "description": "A schema dropped in section 256",
+    "arguments": [{"name": "X", "flag": "--x", "type": "string"}],
+}), encoding="utf-8")
+_s256_folder = _s256_dir / "folder"
+_s256_folder.mkdir()
+
+_s256_win = scaffold.MainWindow(tool_path=str(_s256_tool))
+_s256_win.show()
+app.processEvents()
+
+
+def _s256_drop(widget, *paths):
+    """Drag local paths onto widget and drop them, through Qt's own event dispatch."""
+    mime = _S256MimeData()
+    mime.setUrls([_S256Url.fromLocalFile(str(p)) for p in paths])
+    pos = widget.rect().center()
+    enter = _S256DragEnter(pos, Qt.DropAction.CopyAction, mime,
+                           Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(widget, enter)
+    drop = _S256Drop(_S256PointF(pos), Qt.DropAction.CopyAction, mime,
+                     Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(widget, drop)
+    app.processEvents()
+
+
+def _s256_field(flag):
+    return _s256_win.form.fields[(_s256_win.form.GLOBAL, flag)]["widget"]
+
+
+def _s256_value(flag):
+    """The field's text, or "" when the form no longer has that field."""
+    field = _s256_win.form.fields.get((_s256_win.form.GLOBAL, flag))
+    return field["widget"]._line_edit.text() if field else ""
+
+
+def _s256_same(text, path):
+    return bool(text) and os.path.normcase(os.path.normpath(text)) == os.path.normcase(str(path))
+
+
+def _s256_reset():
+    _s256_win.form.reset_to_defaults()
+    app.processEvents()
+
+
+# 256a: a file dropped on a file field's text box fills it
+_s256_reset()
+_s256_drop(_s256_field("--in")._line_edit, _s256_txt)
+_s256_text = _s256_value("--in")
+check(_s256_same(_s256_text, _s256_txt),
+      f"256a: a dropped file fills the file field ({_s256_text!r})")
+check("--in" in _s256_win.form.build_command()[0],
+      f"256a: the command picks it up ({_s256_win.form.build_command()[0]!r})")
+
+# 256b: a .json dropped on a file field fills it too; it isn't opened as a schema
+_s256_reset()
+_s256_drop(_s256_field("--in")._line_edit, _s256_other)
+_s256_text = _s256_value("--in")
+check(_s256_same(_s256_text, _s256_other) and _s256_win.data["tool"] == "s256t",
+      f"256b: a .json dropped on a file field fills it ({_s256_text!r}, tool {_s256_win.data['tool']!r})")
+if _s256_win.data["tool"] != "s256t":
+    _s256_win._load_tool_path(str(_s256_tool))
+
+# 256c: the Browse button is part of the field
+_s256_reset()
+_s256_btn = _s256_field("--in").findChild(QPushButton)
+_s256_drop(_s256_btn, _s256_txt)
+_s256_text = _s256_value("--in")
+check(_s256_same(_s256_text, _s256_txt),
+      f"256c: a file dropped on the Browse button fills the field ({_s256_text!r})")
+
+# 256d: a folder dropped on a directory field fills it
+_s256_reset()
+_s256_drop(_s256_field("--out-dir")._line_edit, _s256_folder)
+_s256_text = _s256_value("--out-dir")
+check(_s256_same(_s256_text, _s256_folder),
+      f"256d: a dropped folder fills the directory field ({_s256_text!r})")
+
+# 256e: the wrong kind of path doesn't fill a field
+_s256_reset()
+_s256_drop(_s256_field("--in")._line_edit, _s256_folder)
+_s256_drop(_s256_field("--out-dir")._line_edit, _s256_txt)
+check(_s256_value("--in") == "" and _s256_value("--out-dir") == "",
+      "256e: a folder doesn't fill a file field, nor a file a directory field")
+
+# 256f: of several dropped paths, the first of the right kind is used
+_s256_reset()
+_s256_drop(_s256_field("--in")._line_edit, _s256_folder, _s256_txt, _s256_other)
+_s256_text = _s256_value("--in")
+check(_s256_same(_s256_text, _s256_txt),
+      f"256f: the first file among the dropped paths fills the field ({_s256_text!r})")
+
+# 256g: a drop anywhere else keeps today's behaviour: a schema opens
+if _s256_win.data["tool"] != "s256t":
+    _s256_win._load_tool_path(str(_s256_tool))
+_s256_drop(_s256_field("--name"), _s256_other)
+check(_s256_win.data is not None and _s256_win.data["tool"] == "s256other",
+      f"256g: a .json dropped on another field still opens it "
+      f"({_s256_win.data and _s256_win.data['tool']!r})")
+
+_s256_win.close()
+_s256_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s256_dir, ignore_errors=True)
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
