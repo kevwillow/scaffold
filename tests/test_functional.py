@@ -35327,18 +35327,18 @@ check(_s252_vals == {"p": "10%"},
 # 252c: a capture that fills a password field stays masked, also when
 # the flag guard stops or pauses the run
 # ---------------------------------------------------------------------
-_s252_secret_vars = [{"name": "Pass", "flag": "--secret", "type_hint": "string", "apply_to": [1]}]
+_s252_masked_vars = [{"name": "Pass", "flag": "--secret", "type_hint": "string", "apply_to": [1]}]
 
 
-def _s252_secret_cascade(stop):
+def _s252_masked_cascade(stop):
     return _s252_cascade([
         ({"--label": "s1", "--out-file": _s252_out(b"TOKEN=--hunter2\n")},
          [_s252_cap("tok", r"TOKEN=(\S+)")]),
         ({"--label": "s2"}, []),
-    ], variables=_s252_secret_vars, stop_on_error=stop)
+    ], variables=_s252_masked_vars, stop_on_error=stop)
 
 
-_s252_r = _s252_gui(_s252_secret_cascade(True), {"--secret": "{tok}"})
+_s252_r = _s252_gui(_s252_masked_cascade(True), {"--secret": "{tok}"})
 _s252_hist = json.dumps(_s252_win._load_cascade_history()[0])
 check(_s252_r["status"] == "error_halted" and len(_s252_r["rows"]) == 1,
       f"252c: a flag-like secret still stops the run ({_s252_r['message']!r})")
@@ -35346,7 +35346,7 @@ check("hunter2" not in _s252_r["message"] and not any("hunter2" in l for l in _s
       f"252c: the stop message and warning don't show the secret ({_s252_r['message']!r}, {_s252_r['lines']!r})")
 check("hunter2" not in _s252_hist and "********" in _s252_hist,
       "252c: the stopped run's history masks the captured secret")
-_s252_r = _s252_gui(_s252_secret_cascade(False), {"--secret": "{tok}"})
+_s252_r = _s252_gui(_s252_masked_cascade(False), {"--secret": "{tok}"})
 check(_s252_r["state"] == scaffold.CHAIN_PAUSED and "hunter2" not in _s252_r["message"]
       and not any("hunter2" in l for l in _s252_r["lines"]),
       f"252c: the pause before a flag-like secret doesn't show it ({_s252_r['message']!r}, {_s252_r['lines']!r})")
@@ -35357,7 +35357,7 @@ check(_s252_rows2 and _s252_arg(_s252_rows2[-1], "--secret") == "--hunter2",
       f"252c: Resume runs the step with the real value ({_s252_rows2!r})")
 check("hunter2" not in json.dumps(_s252_win._load_cascade_history()[0]),
       "252c: the resumed run's history masks the captured secret")
-_s252_h = _s252_headless(_s252_secret_cascade(True), {"--secret": "{tok}"})
+_s252_h = _s252_headless(_s252_masked_cascade(True), {"--secret": "{tok}"})
 check(_s252_h["rc"] == 2 and "hunter2" not in _s252_h["err"]
       and "hunter2" not in json.dumps(_s252_h["summary"]),
       f"252c: headless stderr and --summary don't show the secret (rc {_s252_h['rc']}, {_s252_h['err']!r})")
