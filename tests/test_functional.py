@@ -37323,20 +37323,21 @@ check(_p2_labels(_s265_h["rows"]) == ["one"] and "step 2 (p2t) skipped" in _s265
       f"265i: headless skips, says so, records it "
       f"({_p2_labels(_s265_h['rows'])!r}, {_s265_steps!r})")
 
-# 265j: an exit-code condition restored onto the first step skips it, as
-# nothing ran before it (import refuses this; saved state can still hold it)
+# 265j: an exit-code condition restored onto the first step stops the run
+# before it starts, as import would (saved state can still hold it)
 _p2_dock._import_cascade_data(_p2_cascade({"values": {"--label": "one"}},
                                           {"values": {"--label": "two"}}))
 _s265_snap = json.loads(json.dumps(_p2_dock._build_cascade_config_snapshot()))
 _s265_snap["slots"][0]["run_if"] = {"exit_code": 0}
 _p2_dock._restore_cascade_config(_s265_snap)
 _p2_win.output.clear()
-with _patch_qmb("warning"), _patch_qmb("critical"):
+with _patch_qmb("warning") as _s265_warns, _patch_qmb("critical"):
     _p2_dock._on_run_chain()
     _p2_wait(_p2_dock)
-check(_p2_labels(_p2_rows()) == ["two"] and _p2_dock._cascade_finish_status == "completed",
-      f"265j: a first-step exit-code condition skips that step "
-      f"({_p2_dock._cascade_finish_status!r})")
+check(_p2_rows() == [] and len(_s265_warns) == 1
+      and "first step has none" in _s265_warns[0][1],
+      f"265j: a first-step exit-code condition stops the run before it starts "
+      f"({_s265_warns!r})")
 
 scaffold._reset_regex_pool()  # 265e started the regex worker
 

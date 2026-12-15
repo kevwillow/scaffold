@@ -8809,6 +8809,31 @@ def _restored_step_options(item: dict) -> dict:
     return opts
 
 
+def _check_condition_order(steps) -> None:
+    """Raise ValueError when a step's run_if / skip_if can't work where it is.
+
+    steps: (number, step) pairs in run order, each step holding its options
+    and "captures". An exit-code condition needs a step before it; a capture
+    condition needs that capture from an earlier step.
+    """
+    earlier_captures: set = set()
+    for position, (number, step) in enumerate(steps):
+        for key in ("run_if", "skip_if"):
+            cond = step.get(key)
+            if not isinstance(cond, dict):
+                continue
+            if "exit_code" in cond and position == 0:
+                raise ValueError(
+                    f"Cascade step {number}: '{key}' tests the previous step's exit code, "
+                    f"and the first step has none")
+            if "capture" in cond and cond["capture"] not in earlier_captures:
+                raise ValueError(
+                    f"Cascade step {number}: '{key}' tests capture "
+                    f"'{cond['capture']}', which no earlier step defines")
+        earlier_captures.update(cap["name"] for cap in step.get("captures") or []
+                                if isinstance(cap, dict) and isinstance(cap.get("name"), str))
+
+
 def _condition_text(cond: dict) -> str:
     """A run_if / skip_if condition in words."""
     if "exit_code" in cond:
@@ -9760,29 +9785,15 @@ class CascadeSidebar(QDockWidget):
         # Validate captures in all steps before making any changes
         _validate_cascade_captures([step.get("captures", []) for step in steps], cascade_vars)
 
-        # Step options, and what a condition can look at: an exit code needs
-        # a step before it, a capture must come from an earlier step.
         step_options = []
-        earlier_captures: set = set()
         for step_idx, step in enumerate(steps, start=1):
             try:
-                opts = _parse_step_options(step)
+                step_options.append(_parse_step_options(step))
             except ValueError as exc:
                 raise ValueError(f"Cascade step {step_idx}: {exc}") from None
-            for key in ("run_if", "skip_if"):
-                cond = opts.get(key)
-                if cond is None:
-                    continue
-                if "exit_code" in cond and step_idx == 1:
-                    raise ValueError(
-                        f"Cascade step 1: '{key}' tests the previous step's exit code, "
-                        f"and the first step has none")
-                if "capture" in cond and cond["capture"] not in earlier_captures:
-                    raise ValueError(
-                        f"Cascade step {step_idx}: '{key}' tests capture "
-                        f"'{cond['capture']}', which no earlier step defines")
-            earlier_captures.update(cap["name"] for cap in step.get("captures", []))
-            step_options.append(opts)
+        _check_condition_order(
+            (step_idx, {**opts, "captures": step.get("captures", [])})
+            for step_idx, (opts, step) in enumerate(zip(step_options, steps), start=1))
 
         user_base = _user_data_root()
 
@@ -9935,6 +9946,16 @@ class CascadeSidebar(QDockWidget):
         has_any = any(s.get("tool_path") for s in self._slots)
         if not has_any:
             self._main_window.statusBar().showMessage("No cascade steps to save")
+            return
+        # Removing a step, clearing its tool or editing captures can leave a
+        # condition the saved file would then fail to load with
+        try:
+            _check_condition_order(
+                (i + 1, slot) for i, slot in enumerate(self._slots) if slot.get("tool_path"))
+        except ValueError as exc:
+            QMessageBox.warning(self, "Cascade Not Saved", _no_markup(
+                f"{exc}.\n\nFix the step's options, then save the cascade again.",
+                limit=None))
             return
 
         name, ok = QInputDialog.getText(self, "Save Cascade", "Cascade name:")
@@ -10502,6 +10523,13 @@ class CascadeSidebar(QDockWidget):
         except ValueError as exc:
             QMessageBox.warning(self, "Cascade Not Started", _no_markup(
                 f"{exc}.\n\nFix the step's captures, then run the cascade again.",
+                limit=None))
+            return
+        try:
+            _check_condition_order((i + 1, self._slots[i]) for i in queue)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Cascade Not Started", _no_markup(
+                f"{exc}.\n\nFix the step's options, then run the cascade again.",
                 limit=None))
             return
 
