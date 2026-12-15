@@ -8448,6 +8448,9 @@ class CascadeStepOptionsDialog(QDialog):
 # ---------------------------------------------------------------------------
 
 CASCADE_MAX_SLOTS = 20
+# Width of the cascade panel's content. A step's second row (Delay, its
+# spinner, Captures... and the options button) needs about 220px of it.
+CASCADE_PANEL_WIDTH = 246
 CASCADE_INITIAL_SLOTS = 2
 
 # Chain runner states
@@ -9262,7 +9265,7 @@ class CascadeSidebar(QDockWidget):
         self._loaded_label.setWordWrap(True)
         content_layout.addWidget(self._loaded_label)
 
-        content.setFixedWidth(220)
+        content.setFixedWidth(CASCADE_PANEL_WIDTH)
         self.setWidget(content)
 
         # Chain state
@@ -9341,7 +9344,7 @@ class CascadeSidebar(QDockWidget):
         slot_layout.setContentsMargins(0, 0, 0, 2)
         slot_layout.setSpacing(2)
 
-        # Row 1: number label + main button + arrow, options and remove buttons
+        # Row 1: number label + main button + arrow button + remove button
         row1 = QHBoxLayout()
         row1.setSpacing(2)
 
@@ -9371,16 +9374,9 @@ class CascadeSidebar(QDockWidget):
         remove_btn.clicked.connect(lambda checked=False, b=remove_btn: self._on_remove_slot(self._find_slot_by_remove_btn(b)))
         remove_btn.setStyleSheet(f"color: {_c('text_dim')}; padding: 0px;")
 
-        # Row 2 has no room for it on the 220px dock
-        options_btn = QPushButton("\u2699")
-        options_btn.setFixedSize(24, 28)
-        options_btn.clicked.connect(lambda checked=False, b=options_btn: self._on_edit_step_options(
-            next((i for i, info in enumerate(self._slot_widgets) if info["options_btn"] is b), -1)))
-
         row1.addWidget(num_label)
         row1.addWidget(main_btn, 1)
         row1.addWidget(arrow_btn)
-        row1.addWidget(options_btn)
         row1.addWidget(remove_btn)
         slot_layout.addLayout(row1)
 
@@ -9408,6 +9404,11 @@ class CascadeSidebar(QDockWidget):
             lambda checked=False, b=captures_btn: self._on_edit_captures(self._find_slot_by_captures_btn(b))
         )
         delay_row.addWidget(captures_btn)
+        options_btn = QPushButton("\u2699")
+        options_btn.setFixedSize(24, 22)
+        options_btn.clicked.connect(lambda checked=False, b=options_btn: self._on_edit_step_options(
+            next((i for i, info in enumerate(self._slot_widgets) if info["options_btn"] is b), -1)))
+        delay_row.addWidget(options_btn)
         delay_row.addStretch()
         slot_layout.addLayout(delay_row)
 
@@ -10222,10 +10223,10 @@ class CascadeSidebar(QDockWidget):
                     preset_name = None
                     label = tool_name
                 fm = btn.fontMetrics()
-                # Available width for text: 220 (content) - 12 (margins) - 16 (num) - 24 (arrow)
-                # - 24 (options) - 24 (remove) - 8 (spacing) - ~24 (dark mode button padding)
-                # ≈ 88px; use 94 (the old 120 less the options button and its spacing).
-                max_text_width = 220 - 126
+                # Available width for text: content - 12 (margins) - 16 (num) - 24 (arrow)
+                # - 24 (remove) - 6 (spacing) - ~24 (dark mode button padding), about
+                # content - 106; use content - 100.
+                max_text_width = CASCADE_PANEL_WIDTH - 100
                 elided = fm.elidedText(label, Qt.TextElideMode.ElideRight, max_text_width)
                 btn.setText(elided)
                 # Build tooltip

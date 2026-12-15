@@ -7123,11 +7123,11 @@ check("not found" in _s62_win.statusBar().currentMessage().lower() or
       "Preset" in _s62_win.statusBar().currentMessage(),
       "62o: status message mentions missing preset")
 
-# 62p: Sidebar content widget has fixed width of 220
+# 62p: Sidebar content widget has fixed width of 246 (220 before the step
+# options button joined each step's second row)
 _s62_content_widget = _s62_dock.widget()
-check(_s62_content_widget.fixedWidth() if hasattr(_s62_content_widget, 'fixedWidth') else
-      _s62_content_widget.maximumWidth() == 220,
-      f"62p: sidebar content fixed width is 220 (got {_s62_content_widget.maximumWidth()})")
+check(_s62_content_widget.minimumWidth() == _s62_content_widget.maximumWidth() == 246,
+      f"62p: sidebar content fixed width is 246 (got {_s62_content_widget.maximumWidth()})")
 
 # 62q: Sidebar survives theme toggle (no crash, dock still visible)
 _s62_win.cascade_dock.show()
