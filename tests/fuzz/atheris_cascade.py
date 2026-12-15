@@ -19,7 +19,8 @@ The cascade is read with _read_user_json, which may refuse it. The
 dependency and outside-path checks run on it first, as Load, drag-and-drop
 and --run-cascade do, and must not raise. Then _parse_cascade_data, the
 validation every loader goes through, may refuse it only with ValueError:
-Load and drag-and-drop catch nothing else.
+Load and drag-and-drop catch nothing else. What it accepts has string
+variable names and flags, and no capture name twice.
 
 _parse_cascade_data is a CascadeSidebar method but uses the sidebar only to
 make an empty slot and, for an over-long cascade, to show a status message,
@@ -56,9 +57,12 @@ def TestOneInput(data: bytes) -> None:
     if not (isinstance(missing, tuple) and isinstance(outside, list)):
         raise AssertionError("cascade checks returned the wrong type")
     try:
-        _, variables = scaffold.CascadeSidebar._parse_cascade_data(_SIDEBAR, cascade)
+        slots, variables = scaffold.CascadeSidebar._parse_cascade_data(_SIDEBAR, cascade)
     except ValueError:
         return
+    names = [cap["name"] for slot in slots for cap in slot["captures"]]
+    if len(names) != len(set(names)):
+        raise AssertionError(f"accepted a capture name defined twice: {names!r}")
     for var in variables:
         if not (isinstance(var["name"], str) and isinstance(var["flag"], str)):
             raise AssertionError(f"accepted a variable without string name and flag: {var!r}")

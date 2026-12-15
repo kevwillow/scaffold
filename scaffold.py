@@ -71,6 +71,8 @@ VALID_SEPARATORS = {"space", "equals", "none"}
 VALID_ELEVATED = {"never", "optional", "always"}
 CAPTURE_RESERVED_NAMES = frozenset({"exit_code", "stdout", "stderr", "stdout_tail", "stderr_tail", "file"})
 CAPTURE_STREAM_TAIL_BYTES = 64 * 1024  # 64KB slice for regex + full-stream captures
+# Capture sources renamed since cascades were first saved
+_CAPTURE_SOURCE_MIGRATION = {"stdout_full": "stdout_tail", "stderr_full": "stderr_tail"}
 
 
 def _split_extra_flags(text: str, windows: bool = sys.platform == "win32") -> list[str]:
@@ -6895,6 +6897,11 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
                         f"(must match [A-Za-z_][A-Za-z0-9_]* or be a cascade "
                         f"variable flag such as --input)"
                     )
+                if isinstance(v, (list, dict)):
+                    return {}, (f"--vars value for {k!r} must be text or a number "
+                                f"(got {type(v).__name__})")
+                if isinstance(v, str) and "\x00" in v:
+                    return {}, f"--vars value for {k!r} can't contain a NUL character"
                 file_vars[k] = "" if v is None else str(v)
             i += 2
         elif a == "--loop":
@@ -7949,11 +7956,14 @@ class CascadeCaptureDefinitionDialog(QDialog):
         cascade_variables: list[dict] | None = None,
         slot_number: int = 1,
         parent=None,
+        other_names: set[str] | None = None,
     ):
         super().__init__(parent)
         self.setWindowTitle(f"Captures \u2014 Step {slot_number}")
         self.setMinimumWidth(560)
         self._cascade_variables = cascade_variables if cascade_variables is not None else []
+        # Capture names other steps define; names are unique in a cascade.
+        self._other_names = set(other_names or ())
         self._result_captures: list[dict] = []
 
         layout = QVBoxLayout(self)
@@ -8108,6 +8118,7 @@ class CascadeCaptureDefinitionDialog(QDialog):
         entries: list[dict] = []
         error_lines: list[str] = []
         error_rows: set[int] = set()
+        seen_names: set[str] = set()
         for row in range(self._table.rowCount()):
             name_item = self._table.item(row, 0)
             name = name_item.text().strip() if name_item else ""
@@ -8141,6 +8152,11 @@ class CascadeCaptureDefinitionDialog(QDialog):
             # Validate via schema validator
             try:
                 _validate_capture_entry(entry, self._cascade_variables)
+                if name in seen_names:
+                    raise ValueError(f"capture '{name}': name is used by another row")
+                if name in self._other_names:
+                    raise ValueError(f"capture '{name}': name is already a capture in another step")
+                seen_names.add(name)
             except ValueError as exc:
                 error_rows.add(row)
                 if name_item:
@@ -8426,12 +8442,104 @@ def _validate_capture_entry(entry: dict, cascade_variables: list) -> None:
                 f"capture '{name}': regex has {reason}"
             )
         group = entry.get("group")
-        if group is not None and (not isinstance(group, int) or group < 0):
+        if group is not None and (not isinstance(group, int) or isinstance(group, bool)
+                                  or group < 0):
             raise ValueError(f"capture '{name}': group must be int >= 0")
     elif source == "file":
         path = entry.get("path")
         if not path or not isinstance(path, str):
             raise ValueError(f"capture '{name}': path required for source 'file'")
+        if "\x00" in path:
+            raise ValueError(f"capture '{name}': path can't contain a NUL character")
+
+
+def _coerce_cascade_delay(value) -> int:
+    """A step delay the spinbox can show: an int in 0..3600, anything else 0."""
+    if not isinstance(value, int) or isinstance(value, bool):
+        return 0
+    return max(0, min(value, 3600))
+
+
+def _sanitize_apply_to(value):
+    """A cascade variable's apply_to: "all", "none" or a list of step indexes."""
+    if value in ("all", "none"):
+        return value
+    if isinstance(value, list):
+        steps = [x for x in value if isinstance(x, int) and not isinstance(x, bool)]
+        return steps or "all"
+    return "all"
+
+
+def _restored_slot(item) -> dict:
+    """A cascade slot rebuilt from saved sidebar state or a history snapshot.
+
+    Settings and history are written by Scaffold but can be corrupt or from
+    another version; a bad delay or captures value would otherwise raise
+    while the sidebar is built, which at startup stops Scaffold from opening.
+    Only captures without a string name are dropped. Run validates the rest
+    as a whole cascade, so one this version rejects (a pattern a newer ReDoS
+    check refuses, say) is reported there and can be fixed in the capture
+    editor, not lost.
+    """
+    if not isinstance(item, dict):
+        item = {}
+    captures = []
+    saved = item.get("captures")
+    for cap in saved if isinstance(saved, list) else []:
+        if not (isinstance(cap, dict) and isinstance(cap.get("name"), str)):
+            continue
+        if cap.get("source") in _CAPTURE_SOURCE_MIGRATION:
+            cap = dict(cap, source=_CAPTURE_SOURCE_MIGRATION[cap["source"]])
+        captures.append(cap)
+    tool, preset = item.get("tool_path"), item.get("preset_path")
+    return {
+        "tool_path": tool if isinstance(tool, str) and tool else None,
+        "preset_path": preset if isinstance(preset, str) and preset else None,
+        "delay": _coerce_cascade_delay(item.get("delay", 0)),
+        "captures": captures,
+    }
+
+
+def _restored_variables(variables) -> list[dict]:
+    """Cascade variables from saved state: dicts with a string name and flag.
+
+    Kept as saved, except that an apply_to that is there is cleaned as on
+    import; a missing one already means all steps.
+    """
+    if not isinstance(variables, list):
+        return []
+    restored = []
+    for var in variables:
+        if not (isinstance(var, dict) and isinstance(var.get("name"), str)
+                and isinstance(var.get("flag"), str)):
+            continue
+        var = dict(var)
+        if "apply_to" in var:
+            var["apply_to"] = _sanitize_apply_to(var["apply_to"])
+        restored.append(var)
+    return restored
+
+
+def _validate_cascade_captures(step_captures: list, cascade_variables: list) -> None:
+    """Validate every step's captures, and that no name is defined twice.
+
+    step_captures holds each step's capture list in step order. A step
+    defining a name again would leave the earlier step's value in place
+    whenever its own pattern missed, so names are unique in a cascade.
+    Raises ValueError naming the first problem.
+    """
+    first_step: dict[str, int] = {}
+    for step_no, captures in enumerate(step_captures, start=1):
+        if not isinstance(captures, list):
+            raise ValueError(f"step {step_no}: captures must be a list")
+        for cap in captures:
+            _validate_capture_entry(cap, cascade_variables)
+            name = cap["name"]
+            if name in first_step:
+                where = (f"step {step_no}" if first_step[name] == step_no
+                         else f"steps {first_step[name]} and {step_no}")
+                raise ValueError(f"capture '{name}' is defined more than once ({where})")
+            first_step[name] = step_no
 
 
 def extract_captures(
@@ -8444,13 +8552,16 @@ def extract_captures(
 
     Returns (values, errors) where values maps capture name to extracted
     string and errors is a list of (name, error_message, err_type) tuples
-    for captures whose regex failed. err_type is one of: "re_error",
-    "timeout", "worker_error", "pool_error".
+    for captures whose regex failed or whose value can't be an argument.
+    err_type is one of: "re_error", "timeout", "worker_error",
+    "pool_error", "nul".
     """
     result: dict[str, str] = {}
     errors: list[tuple[str, str, str]] = []
-    stdout_tail = stdout[-CAPTURE_STREAM_TAIL_BYTES:]
-    stderr_tail = stderr[-CAPTURE_STREAM_TAIL_BYTES:]
+    # Line endings as Python's text mode reads them: Windows tools end lines
+    # with \r\n, and a value like (.+) must not keep the \r.
+    stdout_tail = re.sub(r"\r\n?", "\n", stdout[-CAPTURE_STREAM_TAIL_BYTES:])
+    stderr_tail = re.sub(r"\r\n?", "\n", stderr[-CAPTURE_STREAM_TAIL_BYTES:])
     for entry in slot_captures:
         if not isinstance(entry, dict):
             continue
@@ -8472,22 +8583,76 @@ def extract_captures(
                 continue
             if err_type == "no_match":
                 continue
-            result[name] = value
         elif source == "file":
             # Returns the literal path string from the capture definition,
             # not the contents of the file at that path. Intentional: file
             # captures are designed to hand a filename produced by one tool
             # (e.g. nmap -oX out.xml) to a downstream tool as an input arg.
             path_val = entry.get("path")
-            if path_val and isinstance(path_val, str):
-                result[name] = path_val
+            if not path_val or not isinstance(path_val, str):
+                continue
+            value = path_val
         elif source == "exit_code":
-            result[name] = str(exit_code)
+            value = str(exit_code)
         elif source == "stdout_tail":
-            result[name] = stdout_tail
+            value = stdout_tail
         elif source == "stderr_tail":
-            result[name] = stderr_tail
+            value = stderr_tail
+        else:
+            continue
+        # An argument ends at a NUL, so the step would get a shortened value.
+        if "\x00" in value:
+            errors.append((name, "value contains a NUL character, which can't "
+                                 "be passed as an argument", "nul"))
+            continue
+        result[name] = value
     return result, errors
+
+
+def _capture_miss_hint(entry: dict, stdout: str, stderr: str) -> str | None:
+    """Why a regex capture that didn't match may have missed, if it's a common reason.
+
+    Captures search only the last CAPTURE_STREAM_TAIL_BYTES of a stream, and
+    Python's ^ and $ match at the start and end of the whole output unless
+    the pattern turns on (?m). Both read as "did not match" otherwise.
+    """
+    source, pattern = entry.get("source"), entry.get("pattern")
+    if source not in ("stdout", "stderr") or not isinstance(pattern, str):
+        return None
+    stream = stdout if source == "stdout" else stderr
+    if len(stream) >= CAPTURE_STREAM_TAIL_BYTES:
+        return f"only the last {CAPTURE_STREAM_TAIL_BYTES // 1024} KB of {source} is searched"
+    anchored = pattern.startswith("^") or (pattern.endswith("$") and not pattern.endswith("\\$"))
+    if anchored and not re.match(r"\(\?[aiLmsux]*m", pattern) and "\n" in stream.rstrip("\n"):
+        return ("^ and $ match only at the start and end of the whole output; "
+                "start the pattern with (?m) to match them at each line")
+    return None
+
+
+def _unapplied_choice(form, values: dict) -> tuple[str, object] | None:
+    """The first choice-field value in values that the form didn't take.
+
+    values maps preset keys (flag, or scope:flag) to values already applied
+    to form. An enum value that isn't one of its choices falls back to the
+    default, and a multi_enum item that isn't is left unchecked, so the
+    step would run a different command than the cascade says. Returns
+    (key, value) for the first such value, else None.
+    """
+    for key, field in form.fields.items():
+        scope, flag = key
+        pk = flag if scope == form.GLOBAL else f"{scope}:{flag}"
+        if pk not in values:
+            continue
+        want = values[pk]
+        if field["arg"]["type"] == "enum":
+            if want not in (None, "") and form._raw_field_value(key) != str(want):
+                return pk, want
+        elif field["arg"]["type"] == "multi_enum" and want is not None:
+            got = form._raw_field_value(key) or []
+            for item in (want if isinstance(want, list) else [want]):
+                if item not in got:
+                    return pk, item
+    return None
 
 
 def substitute_captures(text: str, values: dict,
@@ -8709,6 +8874,8 @@ class CascadeSidebar(QDockWidget):
         # {name} tokens are substituted. None outside a run (direct calls
         # then treat every {name} as a capture).
         self._chain_capture_names: set[str] | None = None
+        # Queue position of the step that defines each capture, this run.
+        self._chain_capture_step: dict[str, int] = {}
         # Captures that filled a password field this run; masked in history
         self._chain_secret_captures: set[str] = set()
         self._argv_warned_captures: set[str] = set()
@@ -8718,6 +8885,10 @@ class CascadeSidebar(QDockWidget):
         self._chain_resume_executes = False
         self._unset_warned_captures: set[str] = set()
         self._chain_paused = False
+        # The last form the sidebar loaded for a step: (form, slot index,
+        # values it held when the sidebar was done with it). Those values are
+        # the step's preset and captures; only later changes are user input.
+        self._form_slot: tuple | None = None
         # Bumped on every run start and cleanup so step timers scheduled by
         # a stopped run can't fire into the next one (see _chain_schedule).
         self._chain_gen = 0
@@ -8995,14 +9166,7 @@ class CascadeSidebar(QDockWidget):
             try:
                 data = json.loads(raw)
                 if isinstance(data, list) and data:
-                    loaded_slots = []
-                    for item in data:
-                        loaded_slots.append({
-                            "tool_path": item.get("tool_path") if isinstance(item, dict) else None,
-                            "preset_path": item.get("preset_path") if isinstance(item, dict) else None,
-                            "delay": item.get("delay", 0) if isinstance(item, dict) else 0,
-                            "captures": item.get("captures", []) if isinstance(item, dict) else [],
-                        })
+                    loaded_slots = [_restored_slot(item) for item in data]
             except (json.JSONDecodeError, TypeError, ValueError) as exc:
                 print(
                     f"[scaffold] cascade slots settings unreadable: {exc}",
@@ -9014,14 +9178,6 @@ class CascadeSidebar(QDockWidget):
                         5000,
                     )
                 loaded_slots = None
-
-        # Migrate renamed capture sources (stdout_full → stdout_tail, etc.)
-        _SOURCE_MIGRATION = {"stdout_full": "stdout_tail", "stderr_full": "stderr_tail"}
-        if loaded_slots:
-            for slot in loaded_slots:
-                for cap in slot.get("captures", []):
-                    if isinstance(cap, dict) and cap.get("source") in _SOURCE_MIGRATION:
-                        cap["source"] = _SOURCE_MIGRATION[cap["source"]]
 
         if loaded_slots is None:
             loaded_slots = [self._new_slot()
@@ -9055,7 +9211,7 @@ class CascadeSidebar(QDockWidget):
             try:
                 loaded_vars = json.loads(raw_vars)
                 if isinstance(loaded_vars, list):
-                    self._cascade_variables = loaded_vars
+                    self._cascade_variables = _restored_variables(loaded_vars)
             except (json.JSONDecodeError, TypeError, ValueError) as exc:
                 print(
                     f"[scaffold] cascade variables settings unreadable: {exc}",
@@ -9151,16 +9307,13 @@ class CascadeSidebar(QDockWidget):
             raise ValueError("Cascade 'variables' must be a list")
 
         # Migrate renamed capture sources before validation
-        _SOURCE_MIGRATION = {"stdout_full": "stdout_tail", "stderr_full": "stderr_tail"}
         for step in steps:
             for cap in step.get("captures", []):
-                if isinstance(cap, dict) and cap.get("source") in _SOURCE_MIGRATION:
-                    cap["source"] = _SOURCE_MIGRATION[cap["source"]]
+                if isinstance(cap, dict) and cap.get("source") in _CAPTURE_SOURCE_MIGRATION:
+                    cap["source"] = _CAPTURE_SOURCE_MIGRATION[cap["source"]]
 
         # Validate captures in all steps before making any changes
-        for step_idx, step in enumerate(steps):
-            for cap in step.get("captures", []):
-                _validate_capture_entry(cap, cascade_vars)
+        _validate_cascade_captures([step.get("captures", []) for step in steps], cascade_vars)
 
         user_base = _user_data_root()
 
@@ -9192,14 +9345,10 @@ class CascadeSidebar(QDockWidget):
             # Coerce to the spinbox's int range: a non-int would make
             # setValue raise mid-rebuild, and an out-of-range value would
             # differ from what the spinbox shows.
-            delay = step.get("delay", 0)
-            if not isinstance(delay, int) or isinstance(delay, bool):
-                delay = 0
-            delay = max(0, min(delay, 3600))
             new_slots.append({
                 "tool_path": tool_path,
                 "preset_path": preset_path,
-                "delay": delay,
+                "delay": _coerce_cascade_delay(step.get("delay", 0)),
                 "captures": step.get("captures", []),
             })
 
@@ -9218,16 +9367,7 @@ class CascadeSidebar(QDockWidget):
                 )
             if not isinstance(var["name"], str) or not isinstance(var["flag"], str):
                 raise ValueError("A cascade variable's 'name' and 'flag' must be strings")
-            # Sanitize apply_to
-            at = var.get("apply_to", "all")
-            if at in ("all", "none"):
-                var["apply_to"] = at
-            elif isinstance(at, list):
-                var["apply_to"] = [x for x in at if isinstance(x, int)]
-                if not var["apply_to"]:
-                    var["apply_to"] = "all"
-            else:
-                var["apply_to"] = "all"
+            var["apply_to"] = _sanitize_apply_to(var.get("apply_to", "all"))
             variables.append(var)
         return new_slots, variables
 
@@ -9272,6 +9412,16 @@ class CascadeSidebar(QDockWidget):
         format (absolute paths, no _format marker, flat slot dicts).
         Missing tool/preset files are silently nulled out (shown as empty slots).
         """
+        # Build new slots from config snapshot
+        new_slots: list[dict] = []
+        saved_slots = config.get("slots")
+        for saved in saved_slots if isinstance(saved_slots, list) else []:
+            slot = _restored_slot(saved)
+            for key in ("tool_path", "preset_path"):
+                if slot[key] and not Path(slot[key]).exists():
+                    slot[key] = None
+            new_slots.append(slot)
+
         # Tear down existing slot widgets
         for info in self._slot_widgets:
             info["widget"].hide()
@@ -9280,27 +9430,6 @@ class CascadeSidebar(QDockWidget):
         self._slot_widgets.clear()
         self._slot_buttons.clear()
         self._arrow_buttons.clear()
-
-        # Build new slots from config snapshot
-        _SOURCE_MIGRATION = {"stdout_full": "stdout_tail", "stderr_full": "stderr_tail"}
-        new_slots: list[dict] = []
-        for slot in config.get("slots", []):
-            tp = slot.get("tool_path")
-            if tp and not Path(tp).exists():
-                tp = None
-            pp = slot.get("preset_path")
-            if pp and not Path(pp).exists():
-                pp = None
-            captures = slot.get("captures", [])
-            for cap in captures:
-                if isinstance(cap, dict) and cap.get("source") in _SOURCE_MIGRATION:
-                    cap["source"] = _SOURCE_MIGRATION[cap["source"]]
-            new_slots.append({
-                "tool_path": tp,
-                "preset_path": pp,
-                "delay": slot.get("delay", 0),
-                "captures": captures,
-            })
 
         # Pad to minimum slot count
         while len(new_slots) < CASCADE_INITIAL_SLOTS:
@@ -9319,7 +9448,7 @@ class CascadeSidebar(QDockWidget):
         self._style_stop_on_error_btn()
 
         # Restore variables
-        self._cascade_variables = [dict(v) for v in config.get("variables", [])]
+        self._cascade_variables = _restored_variables(config.get("variables"))
 
         # Restore cascade name
         name = config.get("cascade_name", "")
@@ -9484,11 +9613,18 @@ class CascadeSidebar(QDockWidget):
         if slot_index < 0 or slot_index >= len(self._slots):
             return
         current = self._slots[slot_index].get("captures", [])
+        other_names = {
+            cap["name"]
+            for i, slot in enumerate(self._slots) if i != slot_index
+            for cap in slot.get("captures") or []
+            if isinstance(cap, dict) and isinstance(cap.get("name"), str)
+        }
         dlg = CascadeCaptureDefinitionDialog(
             captures=current,
             cascade_variables=self._cascade_variables,
             slot_number=slot_index + 1,
             parent=self,
+            other_names=other_names,
         )
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
@@ -9659,6 +9795,7 @@ class CascadeSidebar(QDockWidget):
             return
 
         self._main_window._load_tool_path(tool_path)
+        self._form_slot = None
 
         if preset_path and Path(preset_path).exists():
             try:
@@ -9760,6 +9897,9 @@ class CascadeSidebar(QDockWidget):
             self._main_window.statusBar().showMessage(
                 f"Preset not found: {Path(preset_path).name} \u2014 tool loaded without preset"
             )
+        if self._main_window.tool_path == tool_path and self._main_window.form is not None:
+            self._form_slot = (self._main_window.form, slot_index,
+                               self._main_window.form.serialize_values())
 
     def _on_slot_right_click(self, slot_index: int) -> None:
         """Right-click: open picker dialog to assign/change/clear the slot."""
@@ -9838,6 +9978,20 @@ class CascadeSidebar(QDockWidget):
             self._main_window.statusBar().showMessage("No valid cascade steps to run")
             return
 
+        # Import checks captures, but steps restored from settings or history
+        # and later edits (a variable named like a capture) don't pass it.
+        try:
+            _validate_cascade_captures(
+                [(slot.get("captures") or []) if i in queue else []
+                 for i, slot in enumerate(self._slots)],
+                self._cascade_variables,
+            )
+        except ValueError as exc:
+            QMessageBox.warning(self, "Cascade Not Started", _no_markup(
+                f"{exc}.\n\nFix the step's captures, then run the cascade again.",
+                limit=None))
+            return
+
         # Prompt for cascade variable values if any are defined
         if self._cascade_variables:
             dlg = CascadeVariableDialog(self._cascade_variables, parent=self)
@@ -9847,12 +10001,13 @@ class CascadeSidebar(QDockWidget):
 
         self._chain_queue = queue
         self._chain_secret_captures = set()
-        self._chain_capture_names = {
-            cap["name"]
-            for i in queue
+        self._chain_capture_step = {
+            cap["name"]: pos
+            for pos, i in enumerate(queue)
             for cap in (self._slots[i].get("captures") or [])
             if isinstance(cap, dict) and isinstance(cap.get("name"), str)
         }
+        self._chain_capture_names = set(self._chain_capture_step)
         self._chain_current = -1
         self._chain_loop_count = 0
         self._chain_state = CHAIN_LOADING
@@ -9899,7 +10054,8 @@ class CascadeSidebar(QDockWidget):
         # Start first step
         self._chain_advance()
 
-    def _flag_capture_halts(self, name: str, value, *, as_argument: bool = False) -> bool:
+    def _flag_capture_halts(self, name: str, value, *, as_argument: bool = False,
+                            secret: bool = False) -> bool:
         """Warn when an argument that starts with a capture looks like a flag.
 
         value is what reaches argv (the field value or the split token), and
@@ -9907,6 +10063,8 @@ class CascadeSidebar(QDockWidget):
         Under stop-on-error, or in a headless run (no one to resume), the
         chain halts and this returns True. Otherwise the chain pauses before
         the step runs (see _chain_advance) so the user can check it.
+        With secret (the value fills a password field) the messages show
+        ******** instead of the value.
         """
         if (
             not isinstance(value, str)
@@ -9916,10 +10074,11 @@ class CascadeSidebar(QDockWidget):
             return False
         self._argv_warned_captures.add(name)
         halt = self._stop_on_error or self._headless
+        shown = "********" if secret else value
         if hasattr(self._main_window, "output"):
             self._main_window._append_output(
                 f"[cascade] capture '{name}' resolved to argv-flag-like value "
-                f"'{value}'; "
+                f"'{shown}'; "
                 + ("stopping\n" if halt else "paused before this step runs: check it, then Resume\n"),
                 COLOR_WARN,
             )
@@ -9929,7 +10088,7 @@ class CascadeSidebar(QDockWidget):
             self._cascade_finish_status = "error_halted"
             self._chain_cleanup(
                 f"Cascade stopped: capture '{name}' resolved to "
-                f"argv-flag-like value '{value}'"
+                f"argv-flag-like value '{shown}'"
             )
             return True
         return False
@@ -9962,8 +10121,17 @@ class CascadeSidebar(QDockWidget):
                 return name
             pos = m.end()
 
-    def _substitute_captures(self, text: str, values: dict, *,
-                             as_argument: bool = False, guard: bool = True) -> str:
+    def _unset_reason(self, name: str) -> str:
+        """Why capture name has no value at the current step."""
+        pos = self._chain_capture_step.get(name)
+        if pos is None or pos < self._chain_current:
+            return "did not match"
+        if pos == self._chain_current:
+            return "comes from this step's own output, so it isn't set until the step finishes"
+        return f"comes from step {pos + 1}, which hasn't run yet"
+
+    def _substitute_captures(self, text: str, values: dict, *, as_argument: bool = False,
+                             guard: bool = True, secret: bool = False) -> str:
         """Replace {name} tokens in text using values dict.
 
         Emits a warning line to the output panel for each unset capture name.
@@ -9977,7 +10145,8 @@ class CascadeSidebar(QDockWidget):
         # Argv-flag injection guard: check what the field will hold, not the
         # template, so {prefix}{val} with an empty prefix is caught too.
         lead = self._leading_capture(text, values) if guard else None
-        if lead is not None and self._flag_capture_halts(lead, result, as_argument=as_argument):
+        if lead is not None and self._flag_capture_halts(
+                lead, result, as_argument=as_argument, secret=secret):
             return text  # halt — return original, cleanup already ran
         for name in unset_names:
             if name in self._unset_warned_captures:
@@ -9985,14 +10154,17 @@ class CascadeSidebar(QDockWidget):
             self._unset_warned_captures.add(name)
             if hasattr(self._main_window, 'output'):
                 self._main_window._append_output(
-                    f"[cascade] capture '{name}' did not match; substituting empty string\n",
+                    f"[cascade] capture '{name}' {self._unset_reason(name)}; "
+                    f"substituting empty string\n",
                     COLOR_WARN,
                 )
         if unset_names and self._stop_on_error:
             first = unset_names[0]
+            reason = self._unset_reason(first)
             self._cascade_finish_status = "error_halted"
             self._chain_cleanup(
                 f"Cascade stopped: capture '{first}' was not set"
+                + ("" if reason == "did not match" else f" (it {reason})")
             )
             return text  # halt — return original, cleanup already ran
         return result
@@ -10033,17 +10205,21 @@ class CascadeSidebar(QDockWidget):
             if isinstance(current, str):
                 if "{" not in current:
                     continue
+                # Marked before substituting, so a run the flag guard stops
+                # here still masks the value in history and --summary.
+                secret = form.fields[key]["arg"]["type"] == "password"
+                if secret:
+                    self._chain_secret_captures.update(
+                        n for n in self._chain_capture_names or ()
+                        if "{" + n + "}" in current
+                    )
                 new_value = self._substitute_captures(
-                    current, self._chain_variable_values, as_argument=positional)
+                    current, self._chain_variable_values, as_argument=positional,
+                    secret=secret)
                 if self._chain_state == CHAIN_IDLE:
                     return  # guard or unset halt fired — discard all pending writes
                 if new_value != current:
                     pending.append((key, new_value))
-                    if form.fields[key]["arg"]["type"] == "password":
-                        self._chain_secret_captures.update(
-                            n for n in self._chain_capture_names or ()
-                            if "{" + n + "}" in current
-                        )
             elif isinstance(current, list):
                 changed = False
                 new_list = []
@@ -10074,8 +10250,9 @@ class CascadeSidebar(QDockWidget):
         its resolved value.
 
         Leaves the buffer unchanged if there are no {name} tokens
-        that match defined captures. Unset captures fall through
-        to substitute_captures' existing empty-string behavior.
+        that match defined captures. An empty or unset capture is
+        substituted as empty text: quoted ("{name}") it passes an
+        empty argument, unquoted it would remove one, so that halts.
         """
         if not self._chain_variable_values and not self._chain_capture_names:
             return
@@ -10096,6 +10273,8 @@ class CascadeSidebar(QDockWidget):
             if name not in self._chain_variable_values:
                 continue  # unset — let _substitute_captures handle (becomes empty)
             value = str(self._chain_variable_values[name])
+            if not value.strip():
+                continue  # empty — the in-context check below decides
             try:
                 tokens = _split_extra_flags(value)
             except ValueError as exc:
@@ -10130,7 +10309,9 @@ class CascadeSidebar(QDockWidget):
         # placeholder for every capture shows how many tokens the user's
         # text should produce; the real substitution must produce the same.
         placeholder_text, _ = substitute_captures(
-            original, {name: "x" for name in self._chain_variable_values}, names
+            original,
+            dict.fromkeys(self._chain_variable_values if names is None else names, "x"),
+            names,
         )
         try:
             expected = len(_split_extra_flags(placeholder_text))
@@ -10142,7 +10323,19 @@ class CascadeSidebar(QDockWidget):
             except ValueError:
                 actual = None
             if actual != expected:
+                blank = next((m.group(1) for m in pattern.finditer(original)
+                              if (names is None or m.group(1) in names)
+                              and not str(self._chain_variable_values.get(m.group(1), "")).strip()),
+                             None)
                 self._cascade_finish_status = "error_halted"
+                if blank is not None and actual is not None and actual < expected:
+                    state = "is empty" if blank in self._chain_variable_values else "was not set"
+                    self._chain_cleanup(
+                        f"Cascade stopped: capture '{blank}' {state}, which removes an "
+                        f"argument from the extra flags (quote it, as \"{{{blank}}}\", "
+                        f"to pass an empty value)"
+                    )
+                    return
                 self._chain_cleanup(
                     "Cascade stopped: a capture changed how the extra flags "
                     f"split into arguments ({expected} expected, got "
@@ -10276,6 +10469,9 @@ class CascadeSidebar(QDockWidget):
         # currently loaded — preserves required fields the user typed before
         # clicking Run. Only for the first step of the run: later, the form
         # holds the previous step's preset and captures, not user input.
+        # A form the sidebar loaded (a previous run, a slot button click)
+        # holds a step's values too: keep only what the user changed since,
+        # and nothing if it was another step's form.
         snapshot = None
         try:
             current_path = self._main_window.tool_path
@@ -10287,6 +10483,14 @@ class CascadeSidebar(QDockWidget):
                 and Path(current_path).resolve() == Path(tool_path).resolve()
             ):
                 snapshot = self._main_window.form.serialize_values()
+                form_slot = self._form_slot
+                if form_slot and form_slot[0] is self._main_window.form:
+                    baseline = form_slot[2]
+                    if form_slot[1] != slot_index or baseline is None:
+                        snapshot = None
+                    else:
+                        snapshot = {k: v for k, v in snapshot.items()
+                                    if k not in baseline or baseline[k] != v}
         # broadly defensive — cascade advance touches schema/preset/Qt state; narrowing would risk aborting a cascade on an unanticipated error class.
         except Exception:
             snapshot = None
@@ -10308,6 +10512,7 @@ class CascadeSidebar(QDockWidget):
                 f"Cascade failed loading tool: {Path(tool_path).stem}"
             )
             return
+        self._form_slot = (self._main_window.form, slot_index, None)
 
         # Disable main window controls (_load_tool_path re-enables them)
         self._main_window.run_btn.setEnabled(False)
@@ -10405,6 +10610,22 @@ class CascadeSidebar(QDockWidget):
                 # Return value (had_passwords) intentionally unused — chain runs
                 # are automated and cannot prompt for password re-entry.
                 self._main_window.form.apply_values(preset_data)
+                unapplied = _unapplied_choice(self._main_window.form, preset_data)
+                if unapplied:
+                    pk, value = unapplied
+                    hint = " (a capture can't fill a choice field)" if "{" in str(value) else ""
+                    print(
+                        f"[cascade] preset rejected: {preset_path} \u2014 "
+                        f"{pk} value {value!r} is not one of its choices",
+                        file=sys.stderr,
+                    )
+                    self._cascade_finish_status = "error_halted"
+                    self._chain_cleanup(
+                        f"Cascade stopped: preset {Path(preset_path).name} has "
+                        f"{value!r} for {pk}, which is not one of its choices, "
+                        f"for step {self._chain_current + 1}{hint}"
+                    )
+                    return
             except RuntimeError as e:
                 preset_name = Path(preset_path).name
                 self._cascade_finish_status = "error_halted"
@@ -10493,6 +10714,17 @@ class CascadeSidebar(QDockWidget):
                                         )
                                         return
                                 form._set_field_value(key, value)
+                                if _unapplied_choice(form, {pk: value}):
+                                    var_name = var.get('name') or flag
+                                    self._cascade_finish_status = "error_halted"
+                                    if arg_type == "multi_enum":
+                                        reason = f"can't fill the multi-choice field {flag}"
+                                    else:
+                                        reason = f"value {value!r} is not one of the choices for {flag}"
+                                    self._chain_cleanup(
+                                        f"Cascade stopped: variable '{var_name}' {reason}"
+                                    )
+                                    return
                                 break
 
         # Substitution pass: replace {capture_name} tokens in all field values.
@@ -10586,6 +10818,19 @@ class CascadeSidebar(QDockWidget):
                             if hasattr(self._main_window, "output"):
                                 self._main_window._append_output(
                                     f"[cascade] capture '{_cap_name}' failed ({_cap_type}): {_cap_err}\n",
+                                    COLOR_WARN,
+                                )
+                        _failed = {e[0] for e in capture_errors}
+                        for _cap in slot_captures:
+                            if not isinstance(_cap, dict) or _cap.get("name") in captured \
+                                    or _cap.get("name") in _failed:
+                                continue
+                            _hint = _capture_miss_hint(
+                                _cap, self._main_window._last_run_stdout,
+                                self._main_window._last_run_stderr)
+                            if _hint and hasattr(self._main_window, "output"):
+                                self._main_window._append_output(
+                                    f"[cascade] capture '{_cap['name']}' did not match: {_hint}\n",
                                     COLOR_WARN,
                                 )
                         self._chain_variable_values.update(captured)
@@ -10810,6 +11055,9 @@ class CascadeSidebar(QDockWidget):
 
     def _chain_cleanup(self, message: str, silent: bool = False) -> None:
         """Reset chain state and re-enable UI."""
+        form_slot = self._form_slot
+        if form_slot and form_slot[0] is self._main_window.form and form_slot[2] is None:
+            self._form_slot = (form_slot[0], form_slot[1], form_slot[0].serialize_values())
         # Record terminal cascade history transition
         if self._cascade_run_id is not None and self._cascade_finish_status:
             self._main_window._update_cascade_run(self._cascade_run_id, {
@@ -10834,6 +11082,7 @@ class CascadeSidebar(QDockWidget):
         self._chain_current = -1
         self._chain_variable_values = {}
         self._chain_capture_names = None
+        self._chain_capture_step = {}
         self._main_window._chain_preserve_output = False
         self._main_window._autosave_timer.stop()
 
