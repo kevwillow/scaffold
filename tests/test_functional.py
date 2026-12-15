@@ -37952,6 +37952,56 @@ scaffold.apply_theme(False)
 
 
 # =====================================================================
+# Section 272
+# =====================================================================
+print("\n=== SECTION 272: Pause holds a step's retry until Resume ===")
+
+_p2_win._load_tool_path(str(_p2_tool))  # _p2_gui reads the output panel
+
+
+def _s272_until(states, timeout=30):
+    deadline = time.time() + timeout
+    while _p2_dock._chain_state not in states and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+
+
+for _s272_step_through in (False, True):
+    _s272_where = "step-through " + ("on" if _s272_step_through else "off")
+    _p2_dock._step_through = _s272_step_through
+    try:
+        # 272a: Pause pressed while the first attempt runs pauses before the
+        # retry, with Resume offered, instead of retrying
+        _p2_gui(_p2_cascade(
+            {"values": {"--label": "flaky", "--sleep": "0.5",
+                        "--counter": str(_p2_dir / f"c{_p2_next()}.txt"), "--fail-times": "1"},
+             "on_error": "retry", "retry_count": 3},
+        ), wait=False)
+        _s272_until((scaffold.CHAIN_RUNNING,))
+        _p2_dock._on_pause_chain()
+        _p2_wait(_p2_dock)
+        _s272_rows = _p2_rows()
+        check(_p2_dock._chain_state == scaffold.CHAIN_PAUSED and _p2_labels(_s272_rows) == ["flaky"]
+              and _p2_dock.pause_chain_btn.isEnabled() and _p2_dock.pause_chain_btn.text() == "Resume",
+              f"272a: {_s272_where}: paused before the retry ({_p2_dock._chain_state!r}, "
+              f"{_p2_labels(_s272_rows)!r}, {_p2_dock.pause_chain_btn.text()!r})")
+
+        # 272b: Resume runs the retry, and the cascade finishes
+        if _p2_dock._chain_state == scaffold.CHAIN_PAUSED:
+            _p2_dock._on_pause_chain()
+            _p2_wait(_p2_dock)
+        _s272_rows = _p2_rows()
+        check(_p2_labels(_s272_rows) == ["flaky"] and _p2_dock._cascade_finish_status == "completed",
+              f"272b: {_s272_where}: Resume runs the retry ({_p2_labels(_s272_rows)!r}, "
+              f"{_p2_dock._cascade_finish_status!r})")
+    finally:
+        _p2_dock._step_through = False
+        if _p2_dock._chain_state != scaffold.CHAIN_IDLE:
+            _p2_dock._on_stop_chain()
+            app.processEvents()
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
