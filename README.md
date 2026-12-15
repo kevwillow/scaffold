@@ -44,20 +44,32 @@ It's a single Python file with one dependency (PySide6). There's no telemetry an
 
 ### Quick install
 
+Scaffold is on [PyPI](https://pypi.org/project/scaffold-gui/) as `scaffold-gui`.
+[pipx](https://pypa.github.io/pipx/) is the easiest way to install it. It puts
+Python apps in their own isolated environment so they don't conflict with your
+system Python:
+
 ```bash
-pip install git+https://github.com/kevwillow/scaffold.git@v2.15.1
+pipx install scaffold-gui
 ```
 
-This installs `scaffold` as a shell command. Launch the GUI with:
+Or with pip:
+
+```bash
+pip install scaffold-gui
+```
+
+Either one installs `scaffold` as a shell command. Launch the GUI with:
 
 ```bash
 scaffold
 ```
 
-### Recommended for non-developers
+To upgrade later, run `pipx upgrade scaffold-gui` or `pip install --upgrade scaffold-gui`.
 
-[pipx](https://pypa.github.io/pipx/) installs Python apps in their own isolated
-environment so they don't conflict with your system Python:
+### From GitHub
+
+To install a tagged release straight from GitHub instead:
 
 ```bash
 pipx install git+https://github.com/kevwillow/scaffold.git@v2.15.1
