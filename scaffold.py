@@ -8442,7 +8442,8 @@ def _validate_capture_entry(entry: dict, cascade_variables: list) -> None:
                 f"capture '{name}': regex has {reason}"
             )
         group = entry.get("group")
-        if group is not None and (not isinstance(group, int) or group < 0):
+        if group is not None and (not isinstance(group, int) or isinstance(group, bool)
+                                  or group < 0):
             raise ValueError(f"capture '{name}': group must be int >= 0")
     elif source == "file":
         path = entry.get("path")
