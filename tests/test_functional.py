@@ -35446,6 +35446,38 @@ _s252_r = _s252_gui(_s252_ok, before=_s252_var_collides)
 check(not _s252_r["rows"] and _s252_r["boxes"] and "collides" in _s252_r["boxes"][0][1],
       f"252e: Run refuses a variable added later with a capture's name ({_s252_r['boxes']!r})")
 
+# ---------------------------------------------------------------------
+# 252f: an empty or unset capture in Additional Flags
+# ---------------------------------------------------------------------
+
+
+def _s252_extra(extra, output, stop=False):
+    return _s252_gui(_s252_cascade([
+        ({"--label": "s1", "--out-file": _s252_out(output)}, [_s252_cap("tok", r"TOKEN=(.*)")]),
+        ({"--label": "s2", "_extra_flags": extra}, []),
+    ], stop_on_error=stop))
+
+
+_s252_r = _s252_extra('--x "{tok}"', b"TOKEN=\n")
+check(_s252_r["status"] == "completed" and _s252_r["rows"][-1][-2:] == ["--x", ""],
+      f"252f: a quoted empty capture passes an empty argument ({_s252_r['message']!r}, {_s252_r['rows'][1:]!r})")
+_s252_r = _s252_extra("--x {tok} --y 5", b"TOKEN=\n")
+check(_s252_r["status"] == "error_halted" and len(_s252_r["rows"]) == 1
+      and "'tok'" in _s252_r["message"] and "empty" in _s252_r["message"]
+      and "multi-token" not in _s252_r["message"],
+      f"252f: an unquoted empty capture that drops an argument stops, saying why ({_s252_r['message']!r})")
+_s252_r = _s252_extra("--x {tok} --y 5", b"nothing\n")
+check(_s252_r["status"] == "error_halted" and len(_s252_r["rows"]) == 1
+      and "'tok'" in _s252_r["message"] and "not set" in _s252_r["message"],
+      f"252f: an unset capture that drops an argument stops too ({_s252_r['message']!r}, {_s252_r['rows']!r})")
+_s252_r = _s252_extra('--x "{tok}"', b"nothing\n")
+check(_s252_r["status"] == "completed" and _s252_r["rows"][-1][-2:] == ["--x", ""]
+      and any("did not match" in l for l in _s252_r["lines"]),
+      f"252f: a quoted unset capture passes an empty argument with a warning ({_s252_r['rows'][1:]!r})")
+_s252_r = _s252_extra('--x "{tok}"', b"TOKEN=  \n")
+check(_s252_r["status"] == "completed" and _s252_r["rows"][-1][-2:] == ["--x", "  "],
+      f"252f: a quoted all-space capture stays one argument ({_s252_r['message']!r}, {_s252_r['rows'][1:]!r})")
+
 _s252_win.close()
 _s252_win.deleteLater()
 app.processEvents()
