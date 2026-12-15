@@ -9909,7 +9909,8 @@ class CascadeSidebar(QDockWidget):
         # Start first step
         self._chain_advance()
 
-    def _flag_capture_halts(self, name: str, value, *, as_argument: bool = False) -> bool:
+    def _flag_capture_halts(self, name: str, value, *, as_argument: bool = False,
+                            secret: bool = False) -> bool:
         """Warn when an argument that starts with a capture looks like a flag.
 
         value is what reaches argv (the field value or the split token), and
@@ -9917,6 +9918,8 @@ class CascadeSidebar(QDockWidget):
         Under stop-on-error, or in a headless run (no one to resume), the
         chain halts and this returns True. Otherwise the chain pauses before
         the step runs (see _chain_advance) so the user can check it.
+        With secret (the value fills a password field) the messages show
+        ******** instead of the value.
         """
         if (
             not isinstance(value, str)
@@ -9926,10 +9929,11 @@ class CascadeSidebar(QDockWidget):
             return False
         self._argv_warned_captures.add(name)
         halt = self._stop_on_error or self._headless
+        shown = "********" if secret else value
         if hasattr(self._main_window, "output"):
             self._main_window._append_output(
                 f"[cascade] capture '{name}' resolved to argv-flag-like value "
-                f"'{value}'; "
+                f"'{shown}'; "
                 + ("stopping\n" if halt else "paused before this step runs: check it, then Resume\n"),
                 COLOR_WARN,
             )
@@ -9939,7 +9943,7 @@ class CascadeSidebar(QDockWidget):
             self._cascade_finish_status = "error_halted"
             self._chain_cleanup(
                 f"Cascade stopped: capture '{name}' resolved to "
-                f"argv-flag-like value '{value}'"
+                f"argv-flag-like value '{shown}'"
             )
             return True
         return False
@@ -9972,8 +9976,8 @@ class CascadeSidebar(QDockWidget):
                 return name
             pos = m.end()
 
-    def _substitute_captures(self, text: str, values: dict, *,
-                             as_argument: bool = False, guard: bool = True) -> str:
+    def _substitute_captures(self, text: str, values: dict, *, as_argument: bool = False,
+                             guard: bool = True, secret: bool = False) -> str:
         """Replace {name} tokens in text using values dict.
 
         Emits a warning line to the output panel for each unset capture name.
@@ -9987,7 +9991,8 @@ class CascadeSidebar(QDockWidget):
         # Argv-flag injection guard: check what the field will hold, not the
         # template, so {prefix}{val} with an empty prefix is caught too.
         lead = self._leading_capture(text, values) if guard else None
-        if lead is not None and self._flag_capture_halts(lead, result, as_argument=as_argument):
+        if lead is not None and self._flag_capture_halts(
+                lead, result, as_argument=as_argument, secret=secret):
             return text  # halt — return original, cleanup already ran
         for name in unset_names:
             if name in self._unset_warned_captures:
@@ -10043,17 +10048,21 @@ class CascadeSidebar(QDockWidget):
             if isinstance(current, str):
                 if "{" not in current:
                     continue
+                # Marked before substituting, so a run the flag guard stops
+                # here still masks the value in history and --summary.
+                secret = form.fields[key]["arg"]["type"] == "password"
+                if secret:
+                    self._chain_secret_captures.update(
+                        n for n in self._chain_capture_names or ()
+                        if "{" + n + "}" in current
+                    )
                 new_value = self._substitute_captures(
-                    current, self._chain_variable_values, as_argument=positional)
+                    current, self._chain_variable_values, as_argument=positional,
+                    secret=secret)
                 if self._chain_state == CHAIN_IDLE:
                     return  # guard or unset halt fired — discard all pending writes
                 if new_value != current:
                     pending.append((key, new_value))
-                    if form.fields[key]["arg"]["type"] == "password":
-                        self._chain_secret_captures.update(
-                            n for n in self._chain_capture_names or ()
-                            if "{" + n + "}" in current
-                        )
             elif isinstance(current, list):
                 changed = False
                 new_list = []
