@@ -36568,6 +36568,62 @@ shutil.rmtree(_s258_dir, ignore_errors=True)
 
 
 # =====================================================================
+print("\n=== SECTION 259: Escape in the output filter box doesn't stop the run ===")
+# =====================================================================
+_s259_dir = Path(tempfile.mkdtemp(prefix="scaffold_s259_"))
+_s259_tool = _s259_dir / "s259t.json"
+_s259_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s259t", "binary": sys.executable,
+    "description": "Section 259 test tool",
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string",
+                   "default": "import time; print('waiting', flush=True); time.sleep(20)"}],
+}), encoding="utf-8")
+_s259_win = scaffold.MainWindow(tool_path=str(_s259_tool))
+_s259_win.show()
+_s259_win.activateWindow()
+app.processEvents()
+
+
+def _s259_running():
+    return (_s259_win.process is not None
+            and _s259_win.process.state() != QProcess.ProcessState.NotRunning
+            and _s259_win.run_btn.text() == "Stop")
+
+
+_s259_win._on_run_stop()
+_s259_started = _s259_win.process is not None and _s259_win.process.waitForStarted(5000)
+app.processEvents()
+_s259_box = getattr(_s259_win, "_output_filter_text", None)
+if _s259_box is not None:
+    _s259_box.setText("abc")
+    _s259_box.setFocus()
+    app.processEvents()
+check(_s259_started and _s259_box is not None and _s259_box.hasFocus(),
+      "259: precondition: a run is going and the filter box has focus")
+
+# 259a: the first Escape clears the box and leaves the run alone
+_s259_win._shortcut_stop()
+app.processEvents()
+check(_s259_running() and _s259_box is not None and _s259_box.text() == "" and not _s259_box.hasFocus(),
+      f"259a: Escape in the filter box clears it and doesn't stop the run "
+      f"(running {_s259_running()}, text {_s259_box.text() if _s259_box else None!r})")
+
+# 259b: once focus has left the box, Escape stops the run as before
+_s259_win._shortcut_stop()
+app.processEvents()
+check(not _s259_running(), f"259b: the next Escape stops the run (button {_s259_win.run_btn.text()!r})")
+
+if _s259_win.process:
+    _s259_win.process.kill()
+    _s259_win.process.waitForFinished(5000)
+app.processEvents()
+_s259_win.close()
+_s259_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s259_dir, ignore_errors=True)
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
