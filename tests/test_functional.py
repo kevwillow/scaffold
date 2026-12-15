@@ -37584,6 +37584,172 @@ check("--dry-run" in _s267_out, "267i: --help lists --dry-run")
 
 
 # =====================================================================
+# Section 268
+# =====================================================================
+print("\n=== SECTION 268: The step options dialog and its button ===")
+
+_p2_win._load_tool_path(str(_p2_tool))
+_s268_dlg_cls = scaffold.CascadeStepOptionsDialog
+
+
+def _s268_accept(dlg):
+    """Press OK; returns (accepted, warnings shown)."""
+    with _patch_qmb("warning") as warns:
+        dlg._on_accept()
+    return dlg.result() == QDialog.DialogCode.Accepted, list(warns)
+
+
+def _s268_pick(combo, data):
+    combo.setCurrentIndex(combo.findData(data))
+
+
+# 268a: each option kind is built from the dialog's fields
+_s268 = _s268_dlg_cls({}, ["tok"], slot_number=2)
+_s268.timeout_spin.setValue(30)
+_s268_pick(_s268.on_error_combo, "retry")
+_s268.retry_count_spin.setValue(3)
+_s268.retry_delay_spin.setValue(5)
+_s268_pick(_s268.condition_combo, "run_if")
+_s268_pick(_s268.test_combo, "exit_code")
+_s268.exit_codes_edit.setText("0, 1")
+_s268_ok, _s268_warns = _s268_accept(_s268)
+check(_s268_ok and _s268.get_options() == {
+          "timeout": 30, "on_error": "retry", "retry_count": 3, "retry_delay": 5,
+          "run_if": {"exit_code": [0, 1]}},
+      f"268a: timeout, retry and an exit-code condition ({_s268.get_options()!r}, {_s268_warns!r})")
+
+_s268 = _s268_dlg_cls({}, ["tok", "other"], slot_number=3)
+_s268_pick(_s268.on_error_combo, "continue")
+_s268_pick(_s268.condition_combo, "skip_if")
+_s268_pick(_s268.test_combo, "capture")
+_s268.capture_combo.setCurrentText("other")
+_s268.matches_edit.setText("^done$")
+_s268_ok, _ = _s268_accept(_s268)
+check(_s268_ok and _s268.get_options() == {
+          "on_error": "continue", "skip_if": {"capture": "other", "matches": "^done$"}},
+      f"268a: continue and a capture condition ({_s268.get_options()!r})")
+
+# 268b: defaults leave nothing set, and one exit code is stored as a number
+_s268 = _s268_dlg_cls({}, [], slot_number=2)
+_s268_ok, _ = _s268_accept(_s268)
+check(_s268_ok and _s268.get_options() == {}, f"268b: an untouched dialog sets nothing "
+      f"({_s268.get_options()!r})")
+_s268 = _s268_dlg_cls({}, [], slot_number=2)
+_s268_pick(_s268.on_error_combo, "retry")
+_s268_pick(_s268.condition_combo, "skip_if")
+_s268.exit_codes_edit.setText(" 0 ")
+_s268_ok, _ = _s268_accept(_s268)
+check(_s268_ok and _s268.get_options() == {"on_error": "retry", "skip_if": {"exit_code": 0}},
+      f"268b: default retry count and delay aren't stored; one code is a number "
+      f"({_s268.get_options()!r})")
+
+# 268c: opening the dialog on a step's options shows them, and OK keeps them
+for _s268_opts in (
+    {"timeout": 9, "on_error": "retry", "retry_count": 2, "retry_delay": 4,
+     "skip_if": {"exit_code": [1, 2]}},
+    {"on_error": "stop", "run_if": {"capture": "tok", "matches": "x+"}},
+    {"run_if": {"exit_code": 3}},
+):
+    _s268 = _s268_dlg_cls(_s268_opts, ["tok"], slot_number=2)
+    _s268_ok, _ = _s268_accept(_s268)
+    check(_s268_ok and _s268.get_options() == _s268_opts,
+          f"268c: {_s268_opts!r} survives the dialog ({_s268.get_options()!r})")
+
+# 268d: retry fields are only usable with retry; condition fields with their test
+_s268 = _s268_dlg_cls({}, ["tok"], slot_number=2)
+_s268_states = [(_s268.retry_count_spin.isEnabled(), _s268.exit_codes_edit.isEnabled(),
+                 _s268.matches_edit.isEnabled())]
+_s268_pick(_s268.on_error_combo, "retry")
+_s268_pick(_s268.condition_combo, "run_if")
+_s268_pick(_s268.test_combo, "capture")
+_s268_states.append((_s268.retry_count_spin.isEnabled(), _s268.exit_codes_edit.isEnabled(),
+                     _s268.matches_edit.isEnabled()))
+check(_s268_states == [(False, False, False), (True, False, True)],
+      f"268d: fields follow the choices ({_s268_states!r})")
+
+# 268e: bad input is refused with a message and the dialog stays open
+_s268_bad = {
+    "exit codes that aren't numbers": ("exit_code", "0, x", 2, ["tok"]),
+    "no exit code": ("exit_code", "", 2, ["tok"]),
+    "an exit code on the first step": ("exit_code", "0", 1, ["tok"]),
+    "a ReDoS regex": ("capture", "(a+)+$", 2, ["tok"]),
+    "an empty regex": ("capture", "", 2, ["tok"]),
+    "no earlier capture": ("capture", "x", 2, []),
+}
+for _s268_what, (_s268_test, _s268_text, _s268_num, _s268_caps) in _s268_bad.items():
+    _s268 = _s268_dlg_cls({}, _s268_caps, slot_number=_s268_num)
+    _s268_pick(_s268.condition_combo, "run_if")
+    _s268_pick(_s268.test_combo, _s268_test)
+    (_s268.exit_codes_edit if _s268_test == "exit_code" else _s268.matches_edit).setText(_s268_text)
+    _s268_ok, _s268_warns = _s268_accept(_s268)
+    check(not _s268_ok and len(_s268_warns) == 1,
+          f"268e: {_s268_what} is refused with one message ({_s268_ok}, {_s268_warns!r})")
+
+# 268f: the ⚙ button opens the dialog for its step; OK stores and saves the
+# options and the button shows them; Cancel changes nothing
+_p2_dock._import_cascade_data(_p2_cascade(
+    {"values": {"--label": "one"}, "captures": [{"name": "tok", "source": "stdout_tail"}]},
+    {"values": {"--label": "two"}},
+))
+_s268_btn = _p2_dock._slot_widgets[1]["options_btn"]
+check(_s268_btn.text() == "⚙" and "border" not in _s268_btn.styleSheet(),
+      f"268f: each step has a plain options button ({_s268_btn.styleSheet()!r})")
+_s268_seen = {}
+_s268_orig_exec = _s268_dlg_cls.exec
+
+
+def _s268_exec_ok(dlg):
+    _s268_seen.update(slot=dlg.windowTitle(), captures=[dlg.capture_combo.itemText(i)
+                                                        for i in range(dlg.capture_combo.count())])
+    dlg.timeout_spin.setValue(12)
+    _s268_pick(dlg.condition_combo, "skip_if")
+    _s268_pick(dlg.test_combo, "capture")
+    dlg.matches_edit.setText("^no$")
+    dlg._on_accept()
+    return dlg.result()
+
+
+_s268_dlg_cls.exec = _s268_exec_ok
+try:
+    _s268_btn.click()
+finally:
+    _s268_dlg_cls.exec = _s268_orig_exec
+_s268_saved = json.loads(_p2_win.settings.value("cascade/slots"))[1]
+check(_s268_seen == {"slot": "Step Options — Step 2", "captures": ["tok"]}
+      and scaffold._step_options_of(_p2_dock._slots[1]) == {
+          "timeout": 12, "skip_if": {"capture": "tok", "matches": "^no$"}}
+      and scaffold._step_options_of(_s268_saved) == scaffold._step_options_of(_p2_dock._slots[1]),
+      f"268f: OK stores and saves the options ({_s268_seen!r}, {_p2_dock._slots[1]!r})")
+check("timeout 12s" in _s268_btn.toolTip() and "skip_if" in _s268_btn.toolTip()
+      and _s268_btn.styleSheet() != _p2_dock._slot_widgets[0]["options_btn"].styleSheet(),
+      f"268f: the button shows the step has options ({_s268_btn.toolTip()!r})")
+_s268_dlg_cls.exec = lambda dlg: QDialog.DialogCode.Rejected
+try:
+    _p2_dock._slot_widgets[1]["options_btn"].click()
+finally:
+    _s268_dlg_cls.exec = _s268_orig_exec
+check(scaffold._step_options_of(_p2_dock._slots[1]) == {
+          "timeout": 12, "skip_if": {"capture": "tok", "matches": "^no$"}},
+      "268f: Cancel leaves the options as they were")
+
+# 268g: an imported cascade's options show on its buttons
+_p2_dock._import_cascade_data(_p2_cascade(
+    {"values": {"--label": "one"}}, {"values": {"--label": "two"}, "on_error": "continue"}))
+check("on_error continue" in _p2_dock._slot_widgets[1]["options_btn"].toolTip()
+      and "on_error" not in _p2_dock._slot_widgets[0]["options_btn"].toolTip(),
+      "268g: imported options show on the right step's button")
+
+# 268h: the button is disabled while a cascade runs, then enabled again
+_s268_during = []
+_s268 = _p2_gui(_p2_cascade({"values": {"--label": "slow", "--sleep": "1"}}), wait=False)
+_s268_during.append(_p2_dock._slot_widgets[0]["options_btn"].isEnabled())
+_p2_wait(_p2_dock)
+_p2_rows()
+check(_s268_during == [False] and _p2_dock._slot_widgets[0]["options_btn"].isEnabled(),
+      f"268h: disabled during the run, enabled after ({_s268_during!r})")
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
