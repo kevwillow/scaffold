@@ -12072,9 +12072,15 @@ class MainWindow(QMainWindow):
                 self._on_run_stop()
 
     def _shortcut_stop(self) -> None:
-        """Trigger Stop via Escape — close output search first, then field search, then stop process."""
+        """Trigger Stop via Escape — close output search or clear the output filter first, then field search, then stop process."""
         if hasattr(self, '_output_search_widget') and self._output_search_widget.isVisible() and self._output_search_bar.hasFocus():
             self._close_output_search()
+            return
+        # People type a filter while output streams in; Escape there clears
+        # the filter, it doesn't kill the run.
+        if hasattr(self, '_output_filter_text') and self._output_filter_text.hasFocus():
+            self._output_filter_text.clear()
+            self._output_filter_text.clearFocus()
             return
         # The field search row is always visible (and often focused), so it
         # only takes Escape ahead of a running process when it holds text.
