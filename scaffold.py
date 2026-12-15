@@ -8580,9 +8580,10 @@ def extract_captures(
             # not the contents of the file at that path. Intentional: file
             # captures are designed to hand a filename produced by one tool
             # (e.g. nmap -oX out.xml) to a downstream tool as an input arg.
-            value = entry.get("path")
-            if not value or not isinstance(value, str):
+            path_val = entry.get("path")
+            if not path_val or not isinstance(path_val, str):
                 continue
+            value = path_val
         elif source == "exit_code":
             value = str(exit_code)
         elif source == "stdout_tail":
