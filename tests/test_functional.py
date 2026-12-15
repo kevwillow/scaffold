@@ -35919,6 +35919,80 @@ shutil.rmtree(_s253_dir, ignore_errors=True)
 
 
 # =====================================================================
+print("\n=== SECTION 254: --validate-schema checks several schemas for CI ===")
+# =====================================================================
+
+
+def _s254_main(argv):
+    """Run scaffold.main() in-process; returns (exit code, stdout, stderr)."""
+    saved = sys.argv[:]
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    sys.argv = ["scaffold.py", *argv]
+    try:
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            try:
+                scaffold.main()
+                rc = 0
+            except SystemExit as exc:
+                rc = exc.code if isinstance(exc.code, int) else 1
+            except Exception as exc:  # e.g. fell through to the GUI launch
+                rc = -1
+                err_buf.write(f"{type(exc).__name__}: {exc}")
+    finally:
+        sys.argv = saved
+    return rc, out_buf.getvalue(), err_buf.getvalue()
+
+
+_s254_good = str(_ROOT / "tests" / "test_minimal.json")
+_s254_good2 = str(_ROOT / "scaffold_data" / "tools" / "ping.json")
+_s254_bad = str(_ROOT / "tests" / "test_bad_types.json")
+_s254_missing = str(_ROOT / "tests" / "s254_no_such_schema.json")
+
+# 254a: --validate keeps its output and exit codes for one file
+_s254_rc, _s254_out, _s254_err = _s254_main(["--validate", _s254_good])
+check(_s254_rc == 0 and _s254_out == "Valid: minimal (1 arguments, 0 subcommands)\n" and not _s254_err,
+      f"254a: --validate on a valid schema is unchanged ({_s254_rc}, {_s254_out!r}, {_s254_err!r})")
+_s254_rc, _s254_out, _s254_err = _s254_main(["--validate", _s254_bad])
+check(_s254_rc == 1 and _s254_out.startswith(f"Validation failed for {_s254_bad}:\n  - ")
+      and _s254_out.count("\n  - ") == 3,
+      f"254a: --validate on an invalid schema is unchanged ({_s254_rc}, {_s254_out!r})")
+_s254_rc, _s254_out, _s254_err = _s254_main(["--validate", _s254_missing])
+check(_s254_rc == 1 and _s254_err.startswith("Error: File not found:") and not _s254_out,
+      f"254a: --validate on a missing file is unchanged ({_s254_rc}, {_s254_err!r})")
+
+# 254b: --validate-schema is the same check
+for _s254_path in (_s254_good, _s254_bad, _s254_missing):
+    check(_s254_main(["--validate-schema", _s254_path]) == _s254_main(["--validate", _s254_path]),
+          f"254b: --validate-schema matches --validate for {Path(_s254_path).name}")
+
+# 254c: several files: each is checked and reported; any failure fails the run
+_s254_rc, _s254_out, _s254_err = _s254_main(
+    ["--validate-schema", _s254_good, _s254_bad, _s254_missing, _s254_good2])
+check(_s254_rc == 1, f"254c: one bad file fails the run ({_s254_rc})")
+check("Valid: minimal" in _s254_out and "Valid: ping" in _s254_out
+      and f"Validation failed for {_s254_bad}:" in _s254_out
+      and "Error: File not found:" in _s254_err,
+      f"254c: every file is reported, after a failure too ({_s254_out!r}, {_s254_err!r})")
+_s254_rc, _s254_out, _s254_err = _s254_main(["--validate-schema", _s254_good, _s254_good2])
+check(_s254_rc == 0 and _s254_out.count("Valid: ") == 2,
+      f"254c: all valid passes ({_s254_rc}, {_s254_out!r})")
+_s254_rc, _s254_out, _s254_err = _s254_main(["--validate", _s254_good, _s254_bad])
+check(_s254_rc == 1 and "Valid: minimal" in _s254_out and "Validation failed" in _s254_out,
+      f"254c: --validate takes several files too ({_s254_rc}, {_s254_out!r})")
+
+# 254d: no file is a usage error
+_s254_rc, _s254_out, _s254_err = _s254_main(["--validate-schema"])
+check(_s254_rc == 1 and "--validate-schema" in _s254_err,
+      f"254d: --validate-schema with no file prints usage ({_s254_rc}, {_s254_err!r})")
+
+# 254e: documented
+_s254_rc, _s254_out, _s254_err = _s254_main(["--help"])
+check("--validate-schema" in _s254_out, "254e: --help documents --validate-schema")
+check("--validate-schema" in (scaffold.__doc__ or ""),
+      "254e: the module docstring's usage block lists --validate-schema")
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
