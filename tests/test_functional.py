@@ -37223,6 +37223,125 @@ check(_s264_h["rc"] == 0 and [s.get("attempts") for s in _s264_steps] == [2, Non
 
 
 # =====================================================================
+# Section 265
+# =====================================================================
+print("\n=== SECTION 265: run_if and skip_if decide whether a step runs ===")
+
+_p2_win._load_tool_path(str(_p2_tool))  # _p2_gui reads the output panel
+
+
+def _s265_after(first_exit, cond_key, cond, *, first=None):
+    """Three steps: one exiting first_exit (continue), one with the condition, one plain."""
+    return _p2_gui(_p2_cascade(
+        first or {"values": {"--label": "one", "--exit": str(first_exit)}, "on_error": "continue"},
+        {"values": {"--label": "two"}, cond_key: cond},
+        {"values": {"--label": "three"}},
+    ))
+
+
+# 265a: run_if on the exit code
+_s265 = _s265_after(0, "run_if", {"exit_code": 0})
+check(_p2_labels(_s265["rows"]) == ["one", "two", "three"],
+      f"265a: run_if exit 0 runs after success ({_p2_labels(_s265['rows'])!r})")
+_s265 = _s265_after(3, "run_if", {"exit_code": 0})
+check(_p2_labels(_s265["rows"]) == ["one", "three"] and _s265["status"] == "completed"
+      and any("step 2 (p2t) skipped" in l for l in _s265["lines"]),
+      f"265a: run_if exit 0 skips after a failure, and says so "
+      f"({_p2_labels(_s265['rows'])!r}, {_s265['lines']!r})")
+
+# 265b: skip_if exit 0 runs a step only after a failure
+_s265 = _s265_after(3, "skip_if", {"exit_code": 0})
+check(_p2_labels(_s265["rows"]) == ["one", "two", "three"],
+      f"265b: skip_if exit 0 runs after a failure ({_p2_labels(_s265['rows'])!r})")
+_s265 = _s265_after(0, "skip_if", {"exit_code": 0})
+check(_p2_labels(_s265["rows"]) == ["one", "three"],
+      f"265b: skip_if exit 0 skips after success ({_p2_labels(_s265['rows'])!r})")
+
+# 265c: a list of exit codes
+_s265 = _s265_after(1, "run_if", {"exit_code": [0, 1]})
+check(_p2_labels(_s265["rows"]) == ["one", "two", "three"],
+      f"265c: run_if [0, 1] runs after exit 1 ({_p2_labels(_s265['rows'])!r})")
+
+# 265d: "previous" is the last step that ran, not a skipped one
+_s265 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "one", "--exit": "3"}, "on_error": "continue"},
+    {"values": {"--label": "two"}, "run_if": {"exit_code": 0}},
+    {"values": {"--label": "three"}, "skip_if": {"exit_code": 0}},
+))
+check(_p2_labels(_s265["rows"]) == ["one", "three"],
+      f"265d: step 3 looks past skipped step 2 to step 1's exit 3 "
+      f"({_p2_labels(_s265['rows'])!r})")
+
+# 265e: a capture matching a regex
+_s265_status = {"captures": [{"name": "status", "source": "stdout",
+                              "pattern": r"state=(\S+)", "group": 1}]}
+for _s265_said, _s265_want in (("state=up-to-date", ["one", "three"]),
+                               ("state=stale", ["one", "two", "three"])):
+    _s265 = _s265_after(0, "skip_if", {"capture": "status", "matches": "^up-to-date$"},
+                        first=dict(_s265_status, values={"--label": "one", "--say": _s265_said}))
+    check(_p2_labels(_s265["rows"]) == _s265_want,
+          f"265e: skip_if on a capture, after {_s265_said!r} ({_p2_labels(_s265['rows'])!r})")
+
+# 265f: a capture that wasn't set never matches
+_s265_miss = {"captures": [{"name": "tok", "source": "stdout",
+                            "pattern": r"never-(\d+)", "group": 1}]}
+_s265 = _s265_after(0, "run_if", {"capture": "tok", "matches": "."},
+                    first=dict(_s265_miss, values={"--label": "one", "--say": "nothing"}))
+check(_p2_labels(_s265["rows"]) == ["one", "three"],
+      f"265f: run_if on an unset capture skips ({_p2_labels(_s265['rows'])!r})")
+_s265 = _s265_after(0, "skip_if", {"capture": "tok", "matches": "."},
+                    first=dict(_s265_miss, values={"--label": "one", "--say": "nothing"}))
+check(_p2_labels(_s265["rows"]) == ["one", "two", "three"],
+      f"265f: skip_if on an unset capture runs ({_p2_labels(_s265['rows'])!r})")
+
+# 265g: a skipped step sets no captures and doesn't wait its delay
+_s265_t0 = time.time()
+_s265 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "one", "--exit": "3"}, "on_error": "continue"},
+    {"values": {"--label": "two", "--say": "v=filled"}, "run_if": {"exit_code": 0}, "delay": 8,
+     "captures": [{"name": "v", "source": "stdout", "pattern": r"v=(\S+)", "group": 1}]},
+    {"values": {"--label": "three-{v}"}},
+))
+check(_p2_labels(_s265["rows"]) == ["one", "three-"] and time.time() - _s265_t0 < 8,
+      f"265g: no capture and no delay from a skipped step "
+      f"({_p2_labels(_s265['rows'])!r}, {time.time() - _s265_t0:.1f}s)")
+
+# 265h: history records the skipped step as skipped, not as run
+_s265_hist = _p2_win._load_cascade_history()[0]["steps"]
+check([(s.get("skipped"), s.get("exit_code"), s.get("command")) for s in _s265_hist][1]
+      == (True, None, ""),
+      f"265h: the skipped step's record ({_s265_hist[1] if len(_s265_hist) > 1 else None!r})")
+
+# 265i: headless skips too, notes it on stderr and in the summary
+_s265_h = _p2_headless(_p2_cascade(
+    {"values": {"--label": "one", "--exit": "3"}, "on_error": "continue"},
+    {"values": {"--label": "two"}, "run_if": {"exit_code": 0}},
+))
+_s265_steps = (_s265_h["summary"] or {}).get("steps", [])
+check(_p2_labels(_s265_h["rows"]) == ["one"] and "step 2 (p2t) skipped" in _s265_h["err"]
+      and [s.get("skipped") for s in _s265_steps] == [None, True],
+      f"265i: headless skips, says so, records it "
+      f"({_p2_labels(_s265_h['rows'])!r}, {_s265_steps!r})")
+
+# 265j: an exit-code condition restored onto the first step skips it, as
+# nothing ran before it (import refuses this; saved state can still hold it)
+_p2_dock._import_cascade_data(_p2_cascade({"values": {"--label": "one"}},
+                                          {"values": {"--label": "two"}}))
+_s265_snap = json.loads(json.dumps(_p2_dock._build_cascade_config_snapshot()))
+_s265_snap["slots"][0]["run_if"] = {"exit_code": 0}
+_p2_dock._restore_cascade_config(_s265_snap)
+_p2_win.output.clear()
+with _patch_qmb("warning"), _patch_qmb("critical"):
+    _p2_dock._on_run_chain()
+    _p2_wait(_p2_dock)
+check(_p2_labels(_p2_rows()) == ["two"] and _p2_dock._cascade_finish_status == "completed",
+      f"265j: a first-step exit-code condition skips that step "
+      f"({_p2_dock._cascade_finish_status!r})")
+
+scaffold._reset_regex_pool()  # 265e started the regex worker
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
