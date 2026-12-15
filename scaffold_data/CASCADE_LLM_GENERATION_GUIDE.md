@@ -139,6 +139,29 @@ Source reference:
 - `exit_code` — the step's exit code as a string.
 - `stdout_tail` / `stderr_tail` — last 64KB of the stream contents, no regex needed. Use these when you want the whole tail of output captured into a variable.
 
+## Step Options (optional)
+
+Each step may also carry these keys. Leave them out unless the user asks for that behavior. They need Scaffold 2.16 or later; older versions ignore them.
+
+- `timeout`: whole seconds, 1 to 99999. Kills the step after that long, in place of the tool's own Timeout setting. A timeout counts as a failure.
+- `on_error`: `"stop"`, `"continue"` or `"retry"`. What a failure (a non-zero exit, a crash or a timeout) does at this step. Without it, the cascade's `stop_on_error` decides.
+- `retry_count` (1 to 10, default 1) and `retry_delay` (seconds, 0 to 3600, default 0): only on a step with `"on_error": "retry"`. When the last retry still fails, the cascade stops.
+- `run_if` or `skip_if`, at most one per step. `{"exit_code": 0}` or `{"exit_code": [0, 1]}` tests the exit code of the last step that ran; never put one on the first step. `{"capture": "name", "matches": "<regex, max 200 chars>"}` searches the value of a capture from an earlier step; a capture that isn't set never matches. A skipped step sets no captures.
+
+```json
+{
+  "tool": "tools/nmap.json",
+  "preset": "presets/nmap/quick.json",
+  "delay": 0,
+  "captures": [],
+  "timeout": 600,
+  "on_error": "retry",
+  "retry_count": 2,
+  "retry_delay": 30,
+  "skip_if": {"capture": "status", "matches": "^up-to-date$"}
+}
+```
+
 ## Substitution Syntax
 
 Later steps reference captured values with `{name}` tokens inside preset field values. Example: step 1 captures `target_host`, step 2's preset sets `"TARGET": "{target_host}"`.
@@ -162,6 +185,8 @@ A `{name}` token can't fill an `enum` or `multi_enum` field: the cascade stops o
 - Does every flag key exist in the referenced schema?
 - Are all capture names unique within the cascade and within each step?
 - Do all `{name}` substitution tokens reference captures defined in earlier steps?
+- Does each step have at most one of `run_if` / `skip_if`, with no exit-code condition on the first step and capture conditions naming captures from earlier steps?
+- Do `retry_count` and `retry_delay` appear only on steps with `"on_error": "retry"`?
 - Are enum/multi_enum values from the schema's `choices` array?
 - Is the output valid JSON — no trailing commas, no comments, no markdown fences?
 
