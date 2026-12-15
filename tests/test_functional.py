@@ -35392,6 +35392,60 @@ _s252_h = _s252_headless(_s252_cascade([({"--label": "s1", "--mode": "turbo"}, [
 check(_s252_h["rc"] == 2 and "turbo" in _s252_h["err"] and not _s252_h["rows"],
       f"252d: headless stops on it too (rc {_s252_h['rc']}, {_s252_h['err']!r})")
 
+# ---------------------------------------------------------------------
+# 252e: capture names are unique across a cascade
+# ---------------------------------------------------------------------
+for _s252_steps, _s252_label in [
+    ([({"--label": "s1"}, [_s252_cap("tok", r"A=(\w+)")]), ({"--label": "s2"}, [_s252_cap("tok", r"B=(\w+)")])],
+     "two steps"),
+    ([({"--label": "s1"}, [_s252_cap("tok", r"A=(\w+)"), _s252_cap("tok", r"B=(\w+)")])], "one step"),
+]:
+    try:
+        _s252_dock._parse_cascade_data(_s252_cascade(_s252_steps))
+        _s252_err = ""
+    except ValueError as exc:
+        _s252_err = str(exc)
+    check("'tok'" in _s252_err and "more than once" in _s252_err,
+          f"252e: import rejects a capture name defined twice in {_s252_label} ({_s252_err!r})")
+_s252_dlg = scaffold.CascadeCaptureDefinitionDialog(
+    [_s252_cap("tok", r"A=(\w+)"), _s252_cap("tok", r"B=(\w+)")], cascade_variables=[], slot_number=1)
+with _patch_qmb("warning") as _s252_boxes:
+    _s252_dlg._on_accept()
+check(_s252_dlg.result() != QDialog.DialogCode.Accepted and _s252_boxes and "tok" in _s252_boxes[0][1],
+      f"252e: the capture editor rejects a repeated name ({_s252_boxes!r})")
+_s252_dlg.deleteLater()
+_s252_dlg = scaffold.CascadeCaptureDefinitionDialog(
+    [_s252_cap("tok", r"A=(\w+)")], cascade_variables=[], slot_number=2, other_names={"tok"})
+with _patch_qmb("warning") as _s252_boxes:
+    _s252_dlg._on_accept()
+check(_s252_dlg.result() != QDialog.DialogCode.Accepted and _s252_boxes and "tok" in _s252_boxes[0][1],
+      f"252e: the capture editor rejects a name another step already uses ({_s252_boxes!r})")
+_s252_dlg.deleteLater()
+# Sidebar state restored from settings or history skips import's checks:
+# Run checks the whole cascade before it asks for variables or runs a step.
+_s252_ok = _s252_cascade([({"--label": "s1"}, []), ({"--label": "s2"}, [])])
+
+
+def _s252_dup_slots():
+    _s252_dock._slots[0]["captures"] = [_s252_cap("tok", r"A=(\w+)")]
+    _s252_dock._slots[1]["captures"] = [_s252_cap("tok", r"B=(\w+)")]
+
+
+_s252_r = _s252_gui(_s252_ok, before=_s252_dup_slots)
+check(not _s252_r["rows"] and _s252_r["state"] == scaffold.CHAIN_IDLE
+      and _s252_r["boxes"] and "tok" in _s252_r["boxes"][0][1],
+      f"252e: Run refuses a cascade whose steps share a capture name ({_s252_r['boxes']!r})")
+
+
+def _s252_var_collides():
+    _s252_dock._slots[0]["captures"] = [_s252_cap("tok", r"A=(\w+)")]
+    _s252_dock._cascade_variables = [{"name": "tok", "flag": "--target", "apply_to": "all"}]
+
+
+_s252_r = _s252_gui(_s252_ok, before=_s252_var_collides)
+check(not _s252_r["rows"] and _s252_r["boxes"] and "collides" in _s252_r["boxes"][0][1],
+      f"252e: Run refuses a variable added later with a capture's name ({_s252_r['boxes']!r})")
+
 _s252_win.close()
 _s252_win.deleteLater()
 app.processEvents()
