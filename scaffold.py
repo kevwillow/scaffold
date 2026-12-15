@@ -8582,6 +8582,81 @@ def _coerce_cascade_delay(value) -> int:
     return max(0, min(value, 3600))
 
 
+# Optional cascade step keys. A missing key (or null) keeps the behaviour from
+# before they existed, so older files load and run unchanged.
+STEP_OPTION_KEYS = ("timeout", "on_error", "retry_count", "retry_delay", "run_if", "skip_if")
+_STEP_INT_RANGES = {"timeout": (1, 99999), "retry_count": (1, 10), "retry_delay": (0, 3600)}
+
+
+def _check_step_option(key: str, value) -> None:
+    """Raise ValueError unless value is valid for the step option key."""
+    if key in _STEP_INT_RANGES:
+        low, high = _STEP_INT_RANGES[key]
+        if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+            raise ValueError(f"'{key}' must be a whole number from {low} to {high}")
+    elif key == "on_error":
+        if value not in ("stop", "continue", "retry"):
+            raise ValueError("'on_error' must be \"stop\", \"continue\" or \"retry\"")
+    elif not isinstance(value, dict):
+        raise ValueError(f"'{key}' must be an object")
+    elif set(value) == {"exit_code"}:
+        codes = value["exit_code"] if isinstance(value["exit_code"], list) else [value["exit_code"]]
+        if not codes or not all(isinstance(c, int) and not isinstance(c, bool)
+                                and -2**31 <= c < 2**32 for c in codes):
+            raise ValueError(f"'{key}' exit_code must be a whole number or a non-empty list of them")
+    elif set(value) == {"capture", "matches"}:
+        name, pattern = value["capture"], value["matches"]
+        if not isinstance(name, str) or not _CAPTURE_NAME_RE.match(name):
+            raise ValueError(f"'{key}' capture must be a capture name")
+        if not isinstance(pattern, str) or not pattern or len(pattern) > 200:
+            raise ValueError(f"'{key}' matches must be a regex of 1 to 200 characters")
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise ValueError(f"'{key}' matches is not a valid regex: {exc}") from exc
+        prone, reason = _pattern_is_redos_prone(pattern)
+        if prone:
+            raise ValueError(f"'{key}' matches regex has {reason}")
+    else:
+        raise ValueError(f"'{key}' must be {{\"exit_code\": ...}} "
+                         f"or {{\"capture\": ..., \"matches\": ...}}")
+
+
+def _parse_step_options(step: dict) -> dict:
+    """A cascade step's options, checked. Raises ValueError naming the first bad one."""
+    opts = {k: step[k] for k in STEP_OPTION_KEYS if step.get(k) is not None}
+    for key, value in opts.items():
+        _check_step_option(key, value)
+    if "run_if" in opts and "skip_if" in opts:
+        raise ValueError("use 'run_if' or 'skip_if', not both")
+    for key in ("retry_count", "retry_delay"):
+        if key in opts and opts.get("on_error") != "retry":
+            raise ValueError(f"'{key}' needs \"on_error\": \"retry\"")
+    return opts
+
+
+def _restored_step_options(item: dict) -> dict:
+    """Step options from saved state: the sound ones, never an error."""
+    opts = {}
+    for key in STEP_OPTION_KEYS:
+        try:
+            _check_step_option(key, item[key])
+        except (KeyError, ValueError):
+            continue
+        opts[key] = item[key]
+    if "run_if" in opts and "skip_if" in opts:
+        del opts["run_if"], opts["skip_if"]
+    if opts.get("on_error") != "retry":
+        opts.pop("retry_count", None)
+        opts.pop("retry_delay", None)
+    return opts
+
+
+def _step_options_of(slot: dict) -> dict:
+    """The options a slot holds, for saving it (they were checked when set)."""
+    return {k: slot[k] for k in STEP_OPTION_KEYS if k in slot}
+
+
 def _sanitize_apply_to(value):
     """A cascade variable's apply_to: "all", "none" or a list of step indexes."""
     if value in ("all", "none"):
@@ -8619,6 +8694,7 @@ def _restored_slot(item) -> dict:
         "preset_path": preset if isinstance(preset, str) and preset else None,
         "delay": _coerce_cascade_delay(item.get("delay", 0)),
         "captures": captures,
+        **_restored_step_options(item),
     }
 
 
@@ -9264,6 +9340,7 @@ class CascadeSidebar(QDockWidget):
                 "preset_path": slot.get("preset_path"),
                 "delay": slot.get("delay", 0),
                 "captures": slot.get("captures", []),
+                **_step_options_of(slot),
             })
         settings.setValue("cascade/slots", json.dumps(data))
         settings.setValue("cascade/loop_mode", 1 if self._loop_enabled else 0)
@@ -9389,6 +9466,7 @@ class CascadeSidebar(QDockWidget):
                 "preset": preset_rel,
                 "delay": slot.get("delay", 0),
                 "captures": slot.get("captures", []),
+                **_step_options_of(slot),
             })
         return {
             "_format": "scaffold_cascade",
@@ -9440,6 +9518,30 @@ class CascadeSidebar(QDockWidget):
         # Validate captures in all steps before making any changes
         _validate_cascade_captures([step.get("captures", []) for step in steps], cascade_vars)
 
+        # Step options, and what a condition can look at: an exit code needs
+        # a step before it, a capture must come from an earlier step.
+        step_options = []
+        earlier_captures: set = set()
+        for step_idx, step in enumerate(steps, start=1):
+            try:
+                opts = _parse_step_options(step)
+            except ValueError as exc:
+                raise ValueError(f"Cascade step {step_idx}: {exc}") from None
+            for key in ("run_if", "skip_if"):
+                cond = opts.get(key)
+                if cond is None:
+                    continue
+                if "exit_code" in cond and step_idx == 1:
+                    raise ValueError(
+                        f"Cascade step 1: '{key}' tests the previous step's exit code, "
+                        f"and the first step has none")
+                if "capture" in cond and cond["capture"] not in earlier_captures:
+                    raise ValueError(
+                        f"Cascade step {step_idx}: '{key}' tests capture "
+                        f"'{cond['capture']}', which no earlier step defines")
+            earlier_captures.update(cap["name"] for cap in step.get("captures", []))
+            step_options.append(opts)
+
         user_base = _user_data_root()
 
         def _resolve_step_path(rel: str) -> str:
@@ -9475,6 +9577,7 @@ class CascadeSidebar(QDockWidget):
                 "preset_path": preset_path,
                 "delay": _coerce_cascade_delay(step.get("delay", 0)),
                 "captures": step.get("captures", []),
+                **step_options[step_idx - 1],
             })
 
         # Pad to minimum
@@ -10083,6 +10186,7 @@ class CascadeSidebar(QDockWidget):
                     "preset_path": s.get("preset_path"),
                     "delay": s.get("delay", 0),
                     "captures": s.get("captures", []),
+                    **_step_options_of(s),
                 }
                 for s in self._slots
             ],
