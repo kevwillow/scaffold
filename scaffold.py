@@ -8769,7 +8769,7 @@ def _check_step_option(key: str, value) -> None:
             raise ValueError(f"'{key}' matches must be a regex of 1 to 200 characters")
         try:
             re.compile(pattern)
-        except re.error as exc:
+        except (re.error, OverflowError) as exc:  # OverflowError: a repeat count past re's limit
             raise ValueError(f"'{key}' matches is not a valid regex: {exc}") from exc
         prone, reason = _pattern_is_redos_prone(pattern)
         if prone:
