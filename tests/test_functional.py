@@ -35304,6 +35304,25 @@ check(_s252_r["rows"][:1] and _s252_arg(_s252_r["rows"][0], "--label") == "fixed
       and _s252_arg(_s252_r["rows"][0], "--target") == "keep",
       f"252a: a field filled in after that stop is used on the next run ({_s252_r['rows']!r})")
 
+# ---------------------------------------------------------------------
+# 252b: Windows line endings never reach a captured value
+# ---------------------------------------------------------------------
+_s252_r = _s252_gui(_s252_cascade([
+    ({"--label": "s1", "--out-file": _s252_out(b"TOKEN=report\r\nTAIL\r\n"),
+      "--err-file": _s252_out(b"E=oops\r\n")},
+     [_s252_cap("tok", r"TOKEN=(.+)"), _s252_cap("all", source="stdout_tail"),
+      _s252_cap("err", r"E=(.+)", source="stderr")]),
+    ({"--label": "s2", "--target": "{tok}.txt", "--notes": "{all}|{err}|"}, []),
+]))
+check(_s252_arg(_s252_r["rows"][1], "--target") == "report.txt",
+      f"252b: a regex capture over CRLF output has no trailing CR ({_s252_r['rows'][1:]!r})")
+check(_s252_arg(_s252_r["rows"][1], "--notes") == "TOKEN=report\nTAIL\n|oops|",
+      f"252b: stdout_tail and stderr captures use LF line endings ({_s252_r['rows'][1:]!r})")
+_s252_vals, _ = scaffold.extract_captures(
+    [_s252_cap("p", r"p=(.+)")], "p=10%\rp=20%\r\n", "", 0)
+check(_s252_vals == {"p": "10%"},
+      f"252b: a lone CR also ends a line, as in Python text mode ({_s252_vals!r})")
+
 _s252_win.close()
 _s252_win.deleteLater()
 app.processEvents()
