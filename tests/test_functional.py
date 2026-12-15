@@ -35111,6 +35111,206 @@ else:
 
 
 # =====================================================================
+# Section 252
+# =====================================================================
+print("\n=== SECTION 252: Cascade values reach later steps intact ===")
+
+# Real cascades with a real child process: the test tool logs the exact argv
+# it receives, so each check is on what a step actually ran with.
+_s252_dir = Path(tempfile.mkdtemp(prefix="scaffold_s252_"))
+_s252_log = _s252_dir / "argv.jsonl"
+_s252_script = _s252_dir / "s252_tool.py"
+_s252_script.write_text(
+    "import json, sys\n"
+    "args = sys.argv[1:]\n"
+    f"with open({str(_s252_log)!r}, 'a', encoding='utf-8') as f:\n"
+    "    f.write(json.dumps(args) + '\\n')\n"
+    "for i, a in enumerate(args[:-1]):\n"
+    "    if a == '--out-file':\n"
+    "        sys.stdout.buffer.write(open(args[i + 1], 'rb').read())\n"
+    "        sys.stdout.flush()\n"
+    "    elif a == '--err-file':\n"
+    "        sys.stderr.buffer.write(open(args[i + 1], 'rb').read())\n"
+    "        sys.stderr.flush()\n",
+    encoding="utf-8",
+)
+_s252_tool = _s252_dir / "s252t.json"
+_s252_tool.write_text(json.dumps({
+    "_format": "scaffold_schema",
+    "tool": "s252t",
+    "binary": sys.executable,
+    "description": "Section 252 test tool",
+    "arguments": [
+        {"name": "Launch", "flag": "-c", "type": "string",
+         "default": f"import runpy; runpy.run_path({str(_s252_script)!r}, run_name='__main__')"},
+        {"name": "Label", "flag": "--label", "type": "string", "required": True},
+        {"name": "Out file", "flag": "--out-file", "type": "string"},
+        {"name": "Err file", "flag": "--err-file", "type": "string"},
+        {"name": "Target", "flag": "--target", "type": "string"},
+        {"name": "Notes", "flag": "--notes", "type": "text"},
+        {"name": "Secret", "flag": "--secret", "type": "password"},
+        {"name": "Mode", "flag": "--mode", "type": "enum", "choices": ["fast", "slow"]},
+        {"name": "Tags", "flag": "--tags", "type": "multi_enum", "choices": ["a", "b", "c"]},
+    ],
+}), encoding="utf-8")
+_s252_n = [0]
+
+
+def _s252_next():
+    _s252_n[0] += 1
+    return _s252_n[0]
+
+
+def _s252_out(data):
+    """A file whose bytes a step writes to stdout (--out-file) or stderr."""
+    p = _s252_dir / f"out{_s252_next()}.bin"
+    p.write_bytes(data)
+    return str(p)
+
+
+def _s252_cap(name, pattern=None, source="stdout", group=1):
+    cap = {"name": name, "source": source}
+    if pattern is not None:
+        cap.update(pattern=pattern, group=group)
+    return cap
+
+
+def _s252_cascade(steps, *, variables=None, stop_on_error=False, loop_mode=False):
+    """steps: (preset values, captures) pairs; values None means no preset."""
+    out = []
+    for values, captures in steps:
+        step = {"tool": str(_s252_tool), "delay": 0, "captures": captures or []}
+        if values is not None:
+            p = _s252_dir / f"preset{_s252_next()}.json"
+            p.write_text(json.dumps({"_format": "scaffold_preset", "_tool": "s252t", **values}),
+                         encoding="utf-8")
+            step["preset"] = str(p)
+        out.append(step)
+    return {"_format": "scaffold_cascade", "name": "s252", "loop_mode": loop_mode,
+            "stop_on_error": stop_on_error, "steps": out, "variables": variables or []}
+
+
+def _s252_rows():
+    """The argv of every step run since the last call, oldest first."""
+    if not _s252_log.exists():
+        return []
+    rows = [json.loads(line) for line in _s252_log.read_text(encoding="utf-8").splitlines()]
+    _s252_log.unlink()
+    return rows
+
+
+def _s252_arg(row, flag):
+    return row[row.index(flag) + 1] if flag in row and row.index(flag) + 1 < len(row) else None
+
+
+_s252_win = scaffold.MainWindow()
+_s252_dock = _s252_win.cascade_dock
+
+
+def _s252_wait(dock, timeout=60, max_runs=None):
+    deadline = time.time() + timeout
+    while dock._chain_state not in (scaffold.CHAIN_IDLE, scaffold.CHAIN_PAUSED) and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+        if max_runs and _s252_log.exists() and \
+                len(_s252_log.read_text(encoding="utf-8").splitlines()) >= max_runs:
+            dock._on_stop_chain()
+
+
+def _s252_gui(data, var_values=None, *, before=None, reimport=True, max_runs=None):
+    """Run a cascade through the sidebar of _s252_win; returns what happened."""
+    dock = _s252_dock
+    if reimport:
+        dock._import_cascade_data(json.loads(json.dumps(data)))
+    if before is not None:
+        before()
+    orig_exec = scaffold.CascadeVariableDialog.exec
+    orig_get = scaffold.CascadeVariableDialog.get_values
+    scaffold.CascadeVariableDialog.exec = lambda self: QDialog.DialogCode.Accepted
+    scaffold.CascadeVariableDialog.get_values = lambda self: dict(var_values or {})
+    if hasattr(_s252_win, "output"):
+        _s252_win.output.clear()
+    try:
+        with _patch_qmb("warning") as warns, _patch_qmb("critical") as crits:
+            dock._on_run_chain()
+            _s252_wait(dock, max_runs=max_runs)
+    finally:
+        scaffold.CascadeVariableDialog.exec = orig_exec
+        scaffold.CascadeVariableDialog.get_values = orig_get
+    return {
+        "rows": _s252_rows(),
+        "state": dock._chain_state,
+        "status": dock._cascade_finish_status,
+        "message": _s252_win.statusBar().currentMessage(),
+        "lines": [l for l in (_s252_win.output.toPlainText() if hasattr(_s252_win, "output") else "").splitlines()
+                  if l.startswith("[cascade]")],
+        "boxes": warns + crits,
+    }
+
+
+def _s252_headless(data, variables=None, loop=1):
+    n = _s252_next()
+    path = _s252_dir / f"cascade{n}.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    summary = _s252_dir / f"summary{n}.json"
+    runner = scaffold.CascadeHeadlessRunner(str(path), dict(variables or {}), loop, str(summary))
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+        rc = runner.run()
+    return {"rc": rc, "err": err_buf.getvalue(), "rows": _s252_rows(),
+            "summary": json.loads(summary.read_text(encoding="utf-8")) if summary.exists() else None}
+
+
+# ---------------------------------------------------------------------
+# 252a: a new run's step 1 starts from its own preset, not the form the
+# last run left behind (which holds a later step's values).
+# ---------------------------------------------------------------------
+_s252_a = _s252_cascade([
+    ({"--label": "s1"}, []),
+    ({"--label": "s2", "--target": "T2", "--notes": "N2", "_extra_flags": "--extra2"}, []),
+])
+_s252_r1 = _s252_gui(_s252_a)
+_s252_r2 = _s252_gui(_s252_a)
+check(len(_s252_r1["rows"]) == 2 and len(_s252_r2["rows"]) == 2,
+      f"252a: both runs ran two steps ({_s252_r1['rows']!r}, {_s252_r2['rows']!r})")
+check(_s252_r2["rows"][:1] == _s252_r1["rows"][:1],
+      f"252a: running again starts step 1 from its own preset ({_s252_r2['rows'][:1]!r})")
+_s252_h = _s252_headless(_s252_a, loop=2)
+check(_s252_h["rc"] == 0 and len(_s252_h["rows"]) == 4 and _s252_h["rows"][2] == _s252_h["rows"][0],
+      f"252a: headless --loop 2 runs pass 2's step 1 like pass 1's ({_s252_h['rows']!r})")
+_s252_r = _s252_gui(_s252_a, before=lambda: _s252_dock._on_slot_clicked(1))
+check(_s252_r["rows"][:1] == _s252_r1["rows"][:1],
+      f"252a: clicking step 2's button first doesn't leak its preset into step 1 ({_s252_r['rows'][:1]!r})")
+
+
+def _s252_type_target():
+    _s252_win._load_tool_path(str(_s252_tool))
+    _s252_win.form._set_field_value((_s252_win.form.GLOBAL, "--target"), "typed")
+
+
+_s252_r = _s252_gui(_s252_a, before=_s252_type_target)
+check(_s252_arg(_s252_r["rows"][0], "--target") == "typed"
+      and _s252_arg(_s252_r["rows"][1], "--target") == "T2",
+      f"252a: a value typed into step 1's tool before Run still reaches step 1 only ({_s252_r['rows']!r})")
+# Step 1's preset lacks the required --label: the run stops with step 1 on
+# the form. Filling it in there and running again must keep the fix.
+_s252_a5 = _s252_cascade([({"--target": "keep"}, []), ({"--label": "s2"}, [])])
+_s252_r = _s252_gui(_s252_a5)
+check(_s252_r["status"] == "error_halted" and not _s252_r["rows"],
+      f"252a: missing required field stops before step 1 runs ({_s252_r['message']!r})")
+_s252_win.form._set_field_value((_s252_win.form.GLOBAL, "--label"), "fixed")
+_s252_r = _s252_gui(_s252_a5, reimport=False)
+check(_s252_r["rows"][:1] and _s252_arg(_s252_r["rows"][0], "--label") == "fixed"
+      and _s252_arg(_s252_r["rows"][0], "--target") == "keep",
+      f"252a: a field filled in after that stop is used on the next run ({_s252_r['rows']!r})")
+
+_s252_win.close()
+_s252_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s252_dir, ignore_errors=True)
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
