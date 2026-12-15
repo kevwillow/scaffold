@@ -12747,11 +12747,17 @@ class MainWindow(QMainWindow):
         # Preserve output content during chain execution
         _preserved_output = None
         _preserved_streams: list[int] = []
+        _preserved_filter: tuple[int, str, bool] | None = None
         if self._chain_preserve_output and hasattr(self, 'output'):
             old_doc = self.output.document()
             _preserved_output = old_doc.toHtml()
             # HTML keeps each line's colour but not which stream wrote it
             _preserved_streams = [block.userState() for block in _blocks_from(old_doc.firstBlock())]
+            # The filter widgets are rebuilt below; a filter set before this
+            # step stays on for it.
+            _preserved_filter = (self._output_filter_stream.currentIndex(),
+                                 self._output_filter_text.text(),
+                                 self._output_filter_regex.isChecked())
 
         # Clear old contents (hide + detach synchronously to prevent
         # ghost widgets on Linux where deleteLater timing differs)
@@ -12967,6 +12973,11 @@ class MainWindow(QMainWindow):
         self._output_filter_regex = QCheckBox("Regex")
         self._output_filter_label = QLabel("")
         self._output_filter_error = ""
+        if _preserved_filter is not None:
+            # Set before the signals are connected; applied once the output is back
+            self._output_filter_stream.setCurrentIndex(_preserved_filter[0])
+            self._output_filter_text.setText(_preserved_filter[1])
+            self._output_filter_regex.setChecked(_preserved_filter[2])
         self._output_filter_stream.currentIndexChanged.connect(self._on_output_filter_changed)
         self._output_filter_text.textChanged.connect(self._on_output_filter_changed)
         self._output_filter_regex.toggled.connect(self._on_output_filter_changed)
@@ -13003,6 +13014,8 @@ class MainWindow(QMainWindow):
             if doc.blockCount() == len(_preserved_streams):
                 for block, state in zip(_blocks_from(doc.firstBlock()), _preserved_streams):
                     block.setUserState(state)
+            if self._output_filter_active():
+                self._on_output_filter_changed()
 
         # Output batching buffer — collect readyRead data and flush on a timer
         self._output_buffer: list[tuple[str, str]] = []
