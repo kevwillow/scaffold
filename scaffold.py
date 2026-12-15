@@ -11200,8 +11200,13 @@ class CascadeSidebar(QDockWidget):
                 self._cascade_finish_status = "error_halted"
                 self._chain_cleanup("Cascade stopped: process failed to start")
 
-            # Start the command
-            self._main_window._on_run_stop()
+            # Start the command, with the step's own timeout if it has one
+            self._main_window._timeout_override = self._slots[
+                self._chain_queue[self._chain_current]].get("timeout")
+            try:
+                self._main_window._on_run_stop()
+            finally:
+                self._main_window._timeout_override = None
 
             # If process failed to even start (e.g. binary not found),
             # _on_error fires and sets process=None without _on_finished.
@@ -11432,6 +11437,9 @@ class MainWindow(QMainWindow):
         self._killed = False
         self._error_reported = False
         self._timed_out = False
+        # Set by a cascade step with its own timeout, for the one run it starts
+        self._timeout_override: int | None = None
+        self._run_timeout_secs = 0
         self._run_line_count = 0
         self._reset_stream_decoders()
         self._elevated_run = False
@@ -13806,10 +13814,9 @@ class MainWindow(QMainWindow):
     def _on_timeout_fired(self) -> None:
         """Kill the running process because the timeout expired."""
         if self.process and self.process.state() != QProcess.ProcessState.NotRunning:
-            timeout_val = self.timeout_spin.value()
             self._timed_out = True
             self._append_output(
-                f"\n--- Process timed out after {timeout_val} seconds ---\n",
+                f"\n--- Process timed out after {self._run_timeout_secs} seconds ---\n",
                 COLOR_WARN,
             )
             self.run_btn.setText("Stopping...")
@@ -13932,7 +13939,8 @@ class MainWindow(QMainWindow):
         self._style_run_btn()
         self._progress_label.setText("Running... (0s)")
         self._elapsed_timer.start()
-        timeout_secs = self.timeout_spin.value()
+        timeout_secs = self._timeout_override or self.timeout_spin.value()
+        self._run_timeout_secs = timeout_secs
         if timeout_secs > 0:
             self._timeout_timer.start(timeout_secs * 1000)
         self.process.start()
