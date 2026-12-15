@@ -37203,8 +37203,11 @@ _s264 = _p2_gui(_p2_cascade(
     {"values": {"--label": "next"}},
 ), wait=False)
 _s264_deadline = time.time() + 30
+# Wait for the tool's own log line too: stopped before it writes it, the step
+# leaves no row (seen on Linux and macOS)
 while (_p2_win.process is None
-       or _p2_win.process.state() != QProcess.ProcessState.Running) \
+       or _p2_win.process.state() != QProcess.ProcessState.Running
+       or not _p2_log.exists()) \
         and time.time() < _s264_deadline:
     app.processEvents()
     time.sleep(0.01)
