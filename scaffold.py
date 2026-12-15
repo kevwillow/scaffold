@@ -32,6 +32,7 @@ Usage:
     python scaffold.py tools/nmap.json        Open a specific tool directly
     python scaffold.py --validate FILE...     Validate schemas (no GUI); exit 1 if any fails
     python scaffold.py --validate-schema FILE...  Same as --validate
+    python scaffold.py --import-schema FILE   Validate a schema, then copy it into your tools folder
     python scaffold.py --prompt               Print the LLM schema-generation prompt
     python scaffold.py --preset-prompt            Print the LLM preset-generation prompt
     python scaffold.py --version              Show version and exit
@@ -14223,6 +14224,40 @@ def _validate_schema_file(path: str) -> dict | None:
     return data
 
 
+def _import_schema(path: str) -> int:
+    """--import-schema: check a schema file, then copy it into the user tools/ folder.
+
+    The copy is written from the data that was checked, so the file can't
+    change in between. It is named after the file (as .json, which the
+    picker lists) and never replaces anything, a symlink included: a
+    different schema of the same name gets a "(from import)" name.
+    Returns the exit code.
+    """
+    data = _validate_schema_file(path)
+    if data is None:
+        return 1
+    name = Path(path).stem + ".json"
+    tmp_dir = Path(tempfile.mkdtemp(prefix="scaffold_import_"))
+    try:
+        checked = tmp_dir / name
+        _atomic_write_json(checked, data)
+        tools = _tools_dir()
+        for n in range(100):
+            target = tools / (name if n == 0 else _conflict_name(name, "import", n))
+            if _copy_new(checked, target):
+                print(f"Imported to {target}")
+                return 0
+            if _same_content(checked, target):
+                print(f"Already imported: {target}")
+                return 0
+        print(f"Error: no free name in {tools} for {name}", file=sys.stderr)
+    except (OSError, RuntimeError) as e:
+        print(f"Error: couldn't import {path}: {e}", file=sys.stderr)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    return 1
+
+
 def main() -> None:
     """Entry point: handle --help / --prompt / --validate CLI flags, then launch the GUI."""
     multiprocessing.freeze_support()
@@ -14243,6 +14278,9 @@ def main() -> None:
             "                                            if any of them fails\n"
             "  python scaffold.py --validate-schema <tool.json> [more.json ...]\n"
             "                                            Same as --validate\n"
+            "  python scaffold.py --import-schema <tool.json>\n"
+            "                                            Validate a schema, then copy it into\n"
+            "                                            your tools folder (never replaces a file)\n"
             "  python scaffold.py --prompt               Print the LLM schema-generation prompt\n"
             "  python scaffold.py --preset-prompt          Print the LLM preset-generation prompt\n"
             "  python scaffold.py --version              Show version and exit\n"
@@ -14283,6 +14321,13 @@ def main() -> None:
 
         results = [_validate_schema_file(path) for path in paths]
         sys.exit(1 if None in results else 0)
+
+    if "--import-schema" in sys.argv:
+        paths = sys.argv[sys.argv.index("--import-schema") + 1:]
+        if len(paths) != 1:
+            print("Usage: python scaffold.py --import-schema <tool.json>", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(_import_schema(paths[0]))
 
     if "--run-cascade" in sys.argv:
         parsed, err = _parse_run_cascade_args(sys.argv[1:])
