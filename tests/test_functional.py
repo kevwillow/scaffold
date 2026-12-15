@@ -37915,6 +37915,43 @@ check(not _s270_warns and _s270_saved is not None and _s270_loads is True,
 
 
 # =====================================================================
+# Section 271
+# =====================================================================
+print("\n--- Section 271: At its minimum width the window fits its action bar ---")
+
+# The window's minimum width was a fixed 530 px (850 with the cascade panel),
+# but Run, Clear Output, Copy Output, Save Output and the timeout spinner
+# need 577 px on Windows at 100%, so a window at its minimum squeezed the
+# buttons into each other.
+for _s271_dark in (False, True):
+    scaffold.apply_theme(_s271_dark)
+    _s271_win = scaffold.MainWindow(tool_path=str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
+    _s271_win.show()
+    for _s271_panel in (False, True):
+        _s271_win.cascade_dock.setVisible(_s271_panel)
+        app.processEvents()
+        _s271_win.resize(_s271_win.minimumWidth(), _s271_win.height())
+        app.processEvents()
+        _s271_bar = _s271_win.run_btn.parentWidget()
+        _s271_btns = [_s271_win.run_btn, _s271_win.clear_btn,
+                      _s271_win.copy_output_btn, _s271_win.save_output_btn]
+        _s271_where = (f"{'dark' if _s271_dark else 'light'} mode, cascade panel "
+                       f"{'open' if _s271_panel else 'closed'}")
+        check(_s271_bar.width() >= _s271_bar.minimumSizeHint().width(),
+              f"271a: {_s271_where}: the action bar gets the width it needs "
+              f"({_s271_bar.width()} of {_s271_bar.minimumSizeHint().width()})")
+        check(all(b.width() >= b.minimumWidth() for b in _s271_btns)
+              and all(a.geometry().right() < b.geometry().left()
+                      for a, b in zip(_s271_btns, _s271_btns[1:])),
+              f"271b: {_s271_where}: no button is squeezed or overlaps the next "
+              f"({[(b.text(), b.x(), b.width(), b.minimumWidth()) for b in _s271_btns]!r})")
+    _s271_win.close()
+    _s271_win.deleteLater()
+    app.processEvents()
+scaffold.apply_theme(False)
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
