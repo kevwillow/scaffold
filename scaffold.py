@@ -12742,10 +12742,10 @@ class MainWindow(QMainWindow):
         _preserved_output = None
         _preserved_streams: list[int] = []
         if self._chain_preserve_output and hasattr(self, 'output'):
-            _preserved_output = self.output.document().toHtml()
+            old_doc = self.output.document()
+            _preserved_output = old_doc.toHtml()
             # HTML keeps each line's colour but not which stream wrote it
-            _preserved_streams = [block.userState()
-                                  for block in _blocks_from(self.output.document().firstBlock())]
+            _preserved_streams = [block.userState() for block in _blocks_from(old_doc.firstBlock())]
 
         # Clear old contents (hide + detach synchronously to prevent
         # ghost widgets on Linux where deleteLater timing differs)
