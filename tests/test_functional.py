@@ -35598,7 +35598,7 @@ if _s252_w2 is not None:
     except Exception as exc:
         _s252_err = f"{type(exc).__name__}: {exc}"
     check(not _s252_err and _s252_d2._slots[0]["delay"] == 0 and _s252_d2._slots[0]["captures"] == []
-          and _s252_d2._cascade_variables == [{"name": "C", "flag": "--target", "apply_to": "all"}],
+          and _s252_d2._cascade_variables == [{"name": "C", "flag": "--target"}],
           f"252j: restoring a corrupt history entry doesn't crash ({_s252_err})")
     _s252_w2.close()
     _s252_w2.deleteLater()

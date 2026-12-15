@@ -8501,15 +8501,23 @@ def _restored_slot(item) -> dict:
 
 
 def _restored_variables(variables) -> list[dict]:
-    """Cascade variables from saved state: dicts with a string name and flag."""
+    """Cascade variables from saved state: dicts with a string name and flag.
+
+    Kept as saved, except that an apply_to that is there is cleaned as on
+    import; a missing one already means all steps.
+    """
     if not isinstance(variables, list):
         return []
-    return [
-        dict(var, apply_to=_sanitize_apply_to(var.get("apply_to", "all")))
-        for var in variables
-        if isinstance(var, dict) and isinstance(var.get("name"), str)
-        and isinstance(var.get("flag"), str)
-    ]
+    restored = []
+    for var in variables:
+        if not (isinstance(var, dict) and isinstance(var.get("name"), str)
+                and isinstance(var.get("flag"), str)):
+            continue
+        var = dict(var)
+        if "apply_to" in var:
+            var["apply_to"] = _sanitize_apply_to(var["apply_to"])
+        restored.append(var)
+    return restored
 
 
 def _validate_cascade_captures(step_captures: list, cascade_variables: list) -> None:
