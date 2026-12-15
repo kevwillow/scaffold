@@ -12200,7 +12200,7 @@ class MainWindow(QMainWindow):
         """Set the window minimum width based on cascade dock visibility."""
         # The main area is never narrower than its contents need: below that,
         # Qt squeezes the action bar's buttons into each other
-        main_area = max(MIN_WINDOW_WIDTH, self.centralWidget().minimumSizeHint().width())
+        main_area = max(MIN_WINDOW_WIDTH, self.stack.minimumSizeHint().width())
         min_needed = main_area + 320 if visible else main_area
         if self.width() < min_needed:
             self.resize(min_needed, self.height())
