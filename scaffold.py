@@ -6894,8 +6894,9 @@ class CascadeHeadlessRunner:
                     "captures": dict(step.get("captures", {}) or {}),
                     "error": step.get("error"),
                 }
-                if "attempts" in step:
-                    rec["attempts"] = step["attempts"]
+                for key in ("attempts", "skipped"):
+                    if key in step:
+                        rec[key] = step[key]
                 self._step_records.append(rec)
                 ec = step.get("exit_code")
                 if ec is not None and ec != 0:
@@ -9090,6 +9091,9 @@ class CascadeSidebar(QDockWidget):
         self._chain_paused = False
         # Retries made so far for the current step (on_error "retry")
         self._chain_attempt = 0
+        # Exit code of the last step that ran in this pass, for run_if/skip_if;
+        # None before any step, or after a crash or timeout
+        self._chain_prev_exit: int | None = None
         # The last form the sidebar loaded for a step: (form, slot index,
         # values it held when the sidebar was done with it). Those values are
         # the step's preset and captures; only later changes are user input.
@@ -10243,6 +10247,7 @@ class CascadeSidebar(QDockWidget):
         self._chain_capture_names = set(self._chain_capture_step)
         self._chain_current = -1
         self._chain_loop_count = 0
+        self._chain_prev_exit = None
         self._chain_state = CHAIN_LOADING
         self._chain_gen += 1
 
@@ -10628,6 +10633,7 @@ class CascadeSidebar(QDockWidget):
                     })
                 self._chain_loop_count += 1
                 self._chain_current = -1
+                self._chain_prev_exit = None
                 # Each pass captures afresh: a value from the last pass
                 # must not stand in for one that fails to match this time.
                 for _cap_name in self._chain_capture_names or ():
@@ -10694,6 +10700,14 @@ class CascadeSidebar(QDockWidget):
         elif self._chain_current > 0 and hasattr(self._main_window, 'output'):
             sep = "\n" + "\u2500" * 60 + "\n"
             self._main_window._append_output(sep, "gray")
+
+        # run_if / skip_if decide before the step's tool is loaded
+        skip = self._step_skip_reason(slot)
+        if self._chain_state == CHAIN_IDLE:
+            return  # the condition's regex failed and stopped the cascade
+        if skip:
+            self._skip_step(slot, skip)
+            return
 
         # Clear stale recovery file before loading next tool
         if hasattr(self._main_window, '_clear_recovery_file'):
@@ -11089,6 +11103,7 @@ class CascadeSidebar(QDockWidget):
                         self._chain_state = CHAIN_LOADING
                         self._chain_schedule(max(delay * 1000, 300), self._chain_execute_current)
                         return
+                    self._chain_prev_exit = None if (timed_out or crashed) else exit_code
                     # Extract captures from this step's output
                     slot_captures = step_slot.get("captures", [])
                     captured = {}
@@ -11297,12 +11312,60 @@ class CascadeSidebar(QDockWidget):
             else:
                 self._chain_schedule(100, self._chain_advance)
 
-    def _chain_note(self, text: str) -> None:
+    def _chain_note(self, text: str, color: str = COLOR_WARN) -> None:
         """A cascade message in the output panel; a headless run puts it on stderr."""
         if hasattr(self._main_window, "output"):
-            self._main_window._append_output(text + "\n", COLOR_WARN)
+            self._main_window._append_output(text + "\n", color)
         if self._headless:
             print(text, file=sys.stderr, flush=True)
+
+    def _step_skip_reason(self, slot: dict) -> str | None:
+        """Why the step's run_if or skip_if skips it, or None to run it.
+
+        An exit-code condition looks at the last step that ran in this pass
+        (none, after a crash or timeout, matches no code). A capture
+        condition looks at the capture's value; one that isn't set never
+        matches. A regex that fails in the worker stops the cascade.
+        """
+        for key in ("run_if", "skip_if"):
+            cond = slot.get(key)
+            if cond is None:
+                continue
+            if "exit_code" in cond:
+                codes = cond["exit_code"] if isinstance(cond["exit_code"], list) else [cond["exit_code"]]
+                matched = self._chain_prev_exit in codes
+                desc = (f"previous exit code is one of {codes}" if len(codes) > 1
+                        else f"previous exit code is {codes[0]}")
+            else:
+                value = self._chain_variable_values.get(cond["capture"])
+                matched = False
+                if isinstance(value, str):
+                    ok, result, kind = _bounded_regex_search(cond["matches"], value, 0)
+                    if not ok:
+                        self._cascade_finish_status = "error_halted"
+                        self._chain_cleanup(
+                            f"Cascade stopped: step {self._chain_current + 1}'s {key} "
+                            f"regex failed ({kind}): {result}")
+                        return None
+                    matched = kind != "no_match"
+                desc = f"capture {cond['capture']} matches {cond['matches']!r}"
+            if matched == (key == "skip_if"):
+                return f"{key} {'met' if matched else 'not met'}: {desc}"
+        return None
+
+    def _skip_step(self, slot: dict, reason: str) -> None:
+        """Record a step its condition skipped, then go on without its delay."""
+        self._chain_note(
+            f"[cascade] step {self._chain_current + 1} ({Path(slot['tool_path']).stem}) "
+            f"skipped ({reason})", "gray")
+        if self._cascade_run_id is not None:
+            self._cascade_step_start = time.time()
+            record = self._build_chain_step_record(self._chain_current, slot, None, None)
+            record.update(command="", skipped=True)
+            self._cascade_steps.append(record)
+            self._main_window._update_cascade_run(
+                self._cascade_run_id, {"steps": self._steps_for_history()})
+        self._chain_schedule(0, self._chain_advance)
 
     def _build_chain_step_record(
         self,
