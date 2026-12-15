@@ -2038,6 +2038,125 @@ for _s17_i, (_s17_what, _s17_d) in enumerate(_s17_bad.items()):
 
 
 # =====================================================================
+print("\n=== SECTION 18: --import-schema writes only new files in the user tools folder ===")
+# =====================================================================
+
+
+def _s18_main(argv):
+    """Run scaffold.main() in-process; returns (exit code, stdout, stderr)."""
+    saved = sys.argv[:]
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    sys.argv = ["scaffold.py", *argv]
+    try:
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            try:
+                scaffold.main()
+                rc = 0
+            except SystemExit as exc:
+                rc = exc.code if isinstance(exc.code, int) else 1
+            except Exception as exc:  # noqa: BLE001 - e.g. fell through to the GUI launch
+                rc = -1
+                err_buf.write(f"{type(exc).__name__}: {exc}")
+    finally:
+        sys.argv = saved
+    return rc, out_buf.getvalue(), err_buf.getvalue()
+
+
+_s18_root = Path(_shared_tmp) / "s18"
+_s18_src = _s18_root / "src"
+_s18_src.mkdir(parents=True)
+_s18_tools = _s18_root / "data" / "tools"
+_s18_orig_data_root = scaffold._user_data_root
+scaffold._user_data_root = lambda: _s18_root / "data"
+
+
+def _s18_schema(tool):
+    return {"_format": "scaffold_schema", "tool": tool, "binary": "echo", "description": "s18",
+            "arguments": [{"name": "Message", "flag": "--msg", "type": "string"}]}
+
+
+def _s18_listing():
+    return sorted(p.name for p in _s18_tools.iterdir()) if _s18_tools.is_dir() else []
+
+
+def _s18_everything():
+    return sorted(str(p.relative_to(_s18_root)) for p in _s18_root.rglob("*"))
+
+
+try:
+    # 18a: ".." in the source path, or in the schema's tool name, can't move the
+    # copy out of the tools folder: the copy is named after the file alone.
+    (_s18_src / "sub").mkdir()
+    (_s18_src / "s18trav.json").write_text(json.dumps(_s18_schema("s18trav")), encoding="utf-8")
+    _s18_rc, _s18_out, _s18_err = _s18_main(
+        ["--import-schema", str(_s18_src / "sub" / ".." / "s18trav.json")])
+    check(_s18_rc == 0 and _s18_listing() == ["s18trav.json"],
+          f"18a: a '..' source path imports into the tools folder by file name "
+          f"({_s18_rc}, {_s18_err!r}, {_s18_listing()!r})")
+    (_s18_src / "s18name.json").write_text(json.dumps(_s18_schema("../../s18escape")), encoding="utf-8")
+    _s18_rc, _s18_out, _s18_err = _s18_main(["--import-schema", str(_s18_src / "s18name.json")])
+    check(not [p for p in _s18_everything() if "s18escape" in p]
+          and set(_s18_listing()) <= {"s18trav.json", "s18name.json"},
+          f"18a: a '..' tool name doesn't choose where the file goes ({_s18_everything()!r})")
+    _s18_before = _s18_everything()
+    _s18_rc, _s18_out, _s18_err = _s18_main(["--import-schema", str(_s18_src / "sub" / "..")])
+    check(_s18_rc == 1 and _s18_everything() == _s18_before,
+          f"18a: a folder path is refused ({_s18_rc}, {_s18_err!r})")
+
+    # 18b: the 100-level nesting limit applies, and nothing is written
+    _s18_limit = getattr(scaffold, "MAX_JSON_DEPTH", 100)
+    _s18_deep = _s18_src / "s18deep.json"
+    _s18_deep.write_text(json.dumps(_s18_schema("s18deep"))[:-1]
+                         + ', "x": ' + "[" * _s18_limit + "]" * _s18_limit + "}", encoding="utf-8")
+    _s18_before = _s18_everything()
+    _s18_rc, _s18_out, _s18_err = _s18_main(["--import-schema", str(_s18_deep)])
+    check(_s18_rc == 1 and "nested too deeply" in _s18_err and _s18_everything() == _s18_before,
+          f"18b: {_s18_limit + 1} levels of nesting are refused ({_s18_rc}, {_s18_err!r})")
+
+    # 18c: a file that isn't UTF-8 is refused, and nothing is written
+    _s18_u16 = _s18_src / "s18utf16.json"
+    _s18_u16.write_bytes(json.dumps(_s18_schema("s18utf16")).encode("utf-16"))
+    _s18_before = _s18_everything()
+    _s18_rc, _s18_out, _s18_err = _s18_main(["--import-schema", str(_s18_u16)])
+    check(_s18_rc == 1 and "UTF-8" in _s18_err and _s18_everything() == _s18_before,
+          f"18c: a UTF-16 file is refused ({_s18_rc}, {_s18_err!r})")
+
+    # 18d/18e need symlinks (Windows needs Developer Mode or admin for them)
+    _s18_victim = _s18_root / "victim.json"
+    _s18_victim.write_text("victim", encoding="utf-8")
+    _s18_link = _s18_tools / "s18link.json"
+    try:
+        _s18_link.symlink_to(_s18_victim)
+        _s18_can_link = True
+    except OSError:
+        _s18_can_link = False
+    if _s18_can_link:
+        # 18d: a symlink already at the destination name is never written through
+        (_s18_src / "s18link.json").write_text(json.dumps(_s18_schema("s18link")), encoding="utf-8")
+        _s18_rc, _s18_out, _s18_err = _s18_main(["--import-schema", str(_s18_src / "s18link.json")])
+        check(_s18_victim.read_text(encoding="utf-8") == "victim" and _s18_link.is_symlink(),
+              f"18d: the symlink's target is untouched ({_s18_rc}, {_s18_out!r}, {_s18_err!r})")
+        _s18_alt = _s18_tools / "s18link (from import).json"
+        check(_s18_rc == 0 and _s18_alt.is_file() and not _s18_alt.is_symlink(),
+              f"18d: the schema gets a name of its own instead ({_s18_listing()!r})")
+        # 18e: a symlinked source is copied as a file, not as a link
+        _s18_real = _s18_root / "elsewhere" / "s18real.json"
+        _s18_real.parent.mkdir()
+        _s18_real.write_text(json.dumps(_s18_schema("s18real")), encoding="utf-8")
+        (_s18_src / "s18via.json").symlink_to(_s18_real)
+        _s18_rc, _s18_out, _s18_err = _s18_main(["--import-schema", str(_s18_src / "s18via.json")])
+        _s18_dest = _s18_tools / "s18via.json"
+        check(_s18_rc == 0 and _s18_dest.is_file() and not _s18_dest.is_symlink()
+              and json.loads(_s18_dest.read_text(encoding="utf-8"))["tool"] == "s18real",
+              f"18e: a symlinked source is imported as a plain file ({_s18_rc}, {_s18_err!r})")
+    else:
+        check(True, "18d: skipped (cannot create symlinks here)")
+        check(True, "18e: skipped (cannot create symlinks here)")
+finally:
+    scaffold._user_data_root = _s18_orig_data_root
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 _cleanup_recovery_files()

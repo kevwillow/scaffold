@@ -30,7 +30,9 @@ dark mode support.
 Usage:
     python scaffold.py                        Launch the tool picker GUI
     python scaffold.py tools/nmap.json        Open a specific tool directly
-    python scaffold.py --validate FILE        Validate a schema (no GUI)
+    python scaffold.py --validate FILE...     Validate schemas (no GUI); exit 1 if any fails
+    python scaffold.py --validate-schema FILE...  Same as --validate
+    python scaffold.py --import-schema FILE   Validate a schema, then copy it into your tools folder
     python scaffold.py --prompt               Print the LLM schema-generation prompt
     python scaffold.py --preset-prompt            Print the LLM preset-generation prompt
     python scaffold.py --version              Show version and exit
@@ -1499,6 +1501,7 @@ LIGHT_PREVIEW = {
     "value": "#1f2328",        # default text
     "subcommand": "#1d4ed8",   # blue, bold
     "extra": "#636c76",        # dimmed gray
+    "dangerous": "#cf222e",    # red, bold: an argument marked "dangerous"
 }
 
 # Preview syntax coloring — dark mode
@@ -1508,6 +1511,7 @@ DARK_PREVIEW = {
     "value": "#e4e6ea",        # default text
     "subcommand": "#5c9dff",   # blue, bold
     "extra": "#9ba1aa",        # dimmed
+    "dangerous": "#f2777a",    # red, bold: an argument marked "dangerous"
 }
 
 
@@ -1519,6 +1523,17 @@ COLOR_CMD = "#5c9dff"      # command echo blue
 COLOR_DIM = "#8b929c"      # dimmed text (unavailable tools in picker)
 OUTPUT_BG = LIGHT_COLORS["output_bg"]    # output panel background (light theme)
 OUTPUT_FG = LIGHT_COLORS["output_text"]  # output panel default foreground
+
+# Each output panel line records the streams that wrote to it as bits in its
+# QTextBlock user state. Scaffold's own lines keep Qt's default, -1.
+_OUTPUT_STREAM_BITS = {"stdout": 1, "stderr": 2}
+
+
+def _blocks_from(block):
+    """Yield block and every block after it in its document."""
+    while block.isValid():
+        yield block
+        block = block.next()
 
 
 def _detect_system_dark() -> bool:
@@ -1750,6 +1765,50 @@ def _field_label_html(arg: dict) -> str:
         text += (f"<br><span style='font-family: Consolas, Menlo, monospace; font-size: 10px;"
                  f" color:{_c('text_dim')};'>{html.escape(flags)}</span>")
     return text
+
+
+class _PathField(QWidget):
+    """A file or directory field: a text box (_line_edit) and its Browse button.
+
+    A local path of the right kind (a folder for a directory field, anything
+    else for a file field) dropped anywhere on it fills the text box, as
+    Browse would, even a .json. Any other drop keeps the default handling:
+    text into the text box, or on up to the window, which opens a .json.
+    """
+
+    def __init__(self, pick_directory: bool) -> None:
+        super().__init__()
+        self._pick_directory = pick_directory
+        self._line_edit = QLineEdit()
+        # The text box would otherwise take a drop as text (or pass it on).
+        self._line_edit.installEventFilter(self)
+        self.setAcceptDrops(True)
+
+    def _take_drop(self, event) -> bool:
+        """Accept a drag or drop that carries a path for this field."""
+        for url in event.mimeData().urls():
+            path = url.toLocalFile()
+            if path and os.path.isdir(path) == self._pick_directory:
+                if event.type() == QEvent.Type.Drop:
+                    self._line_edit.setText(path)
+                event.acceptProposedAction()
+                return True
+        return False
+
+    def eventFilter(self, obj, event) -> bool:
+        if event.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop):
+            return self._take_drop(event)
+        return super().eventFilter(obj, event)
+
+    def dragEnterEvent(self, event) -> None:
+        if not self._take_drop(event):
+            event.ignore()
+
+    dragMoveEvent = dragEnterEvent
+
+    def dropEvent(self, event) -> None:
+        if not self._take_drop(event):
+            event.ignore()
 
 
 class DragHandle(QWidget):
@@ -2522,10 +2581,10 @@ class ToolForm(QWidget):
         consolidates both paths.
         """
         browse_fn = _browse_directory if pick_directory else _browse_file
-        w = QWidget()
+        w = _PathField(pick_directory)
         layout = QHBoxLayout(w)
         layout.setContentsMargins(0, 0, 0, 0)
-        line = QLineEdit()
+        line = w._line_edit
         if arg["default"] is not None:
             line.setText(str(arg["default"]))
         if arg["description"]:
@@ -2535,7 +2594,6 @@ class ToolForm(QWidget):
         layout.addWidget(line, 1)
         layout.addWidget(btn)
         line.textChanged.connect(lambda _: self.command_changed.emit())
-        w._line_edit = line
         return w
 
     @staticmethod
@@ -3148,26 +3206,35 @@ class ToolForm(QWidget):
             return self.elevation_check.isChecked()
         return False
 
-    def build_command(self, *, mask_passwords: bool = False) -> tuple[list[str], str]:
+    def build_command(self, *, mask_passwords: bool = False,
+                      dangerous: list | None = None) -> tuple[list[str], str]:
         """Build the CLI command. Returns (cmd_list, display_string).
 
         With mask_passwords, each password value is ******** in the result.
+        With a dangerous list, appends (arg, token indices in cmd_list) for
+        each active argument marked "dangerous".
         """
         cmd = [self.data["binary"]]
-        positional = []
+        positional: list = []
+        marks: list | None = None if dangerous is None else []
 
         sub = self.get_current_subcommand()
 
         # Process global args before inserting subcommand name
         self._assemble_args(self.data["arguments"], self.GLOBAL, cmd, positional,
-                            mask_passwords=mask_passwords)
+                            mask_passwords=mask_passwords, dangerous=marks)
 
         # Insert subcommand name and its args
         if sub:
             sub_data = next(s for s in self.data["subcommands"] if s["name"] == sub)
             cmd.extend(sub.split())
             self._assemble_args(sub_data["arguments"], sub, cmd, positional,
-                                mask_passwords=mask_passwords)
+                                mask_passwords=mask_passwords, dangerous=marks)
+
+        if dangerous is not None and marks:
+            for arg, start, stop, in_positional in marks:
+                offset = len(cmd) if in_positional else 0
+                dangerous.append((arg, range(start + offset, stop + offset)))
 
         # Positional args at end
         cmd.extend(positional)
@@ -3219,9 +3286,23 @@ class ToolForm(QWidget):
                 values.append(value)
         return values
 
+    def dangerous_summary(self) -> str:
+        """Name the active arguments marked "dangerous", or "" when there are none."""
+        dangerous: list = []
+        self.build_command(dangerous=dangerous)
+        return ", ".join(
+            arg["name"] if arg["positional"] else f"{arg['name']} ({arg['flag']})"
+            for arg, _ in dangerous
+        )
+
     def _assemble_args(self, args: list, scope: str, cmd: list, positional: list,
-                       *, mask_passwords: bool = False) -> None:
-        """Append active flag tokens to cmd and active positional tokens to positional."""
+                       *, mask_passwords: bool = False, dangerous: list | None = None) -> None:
+        """Append active flag tokens to cmd and active positional tokens to positional.
+
+        With a dangerous list, appends (arg, start, stop, in_positional) for
+        each active dangerous argument: its tokens are cmd[start:stop], or
+        positional[start:stop] when in_positional.
+        """
         for arg in args:
             flag = arg["flag"]
             key = self._field_key(scope, flag)
@@ -3235,12 +3316,16 @@ class ToolForm(QWidget):
             sep = arg["separator"]
 
             if arg["positional"]:
+                start = len(positional)
                 if t == "multi_enum":
                     positional.extend(value)
                 else:
                     positional.append(str(value))
+                if dangerous is not None and arg.get("dangerous"):
+                    dangerous.append((arg, start, len(positional), True))
                 continue
 
+            start = len(cmd)
             if t == "boolean":
                 count = value if isinstance(value, int) else 1
                 for _ in range(count):
@@ -3263,6 +3348,8 @@ class ToolForm(QWidget):
                     cmd.append(f"{flag}={sv}")
                 else:
                     cmd.append(f"{flag}{sv}")
+            if dangerous is not None and arg.get("dangerous"):
+                dangerous.append((arg, start, len(cmd), False))
 
     def update_theme(self) -> None:
         """Update theme-sensitive widget styles (required labels, validation borders)."""
@@ -3480,13 +3567,16 @@ _COPY_FORMATS = {
 }
 
 
-def _colored_preview_html(cmd: list[str], extra_count: int, subcommand: str | None = None) -> str:
+def _colored_preview_html(cmd: list[str], extra_count: int, subcommand: str | None = None,
+                          dangerous: set[int] | frozenset[int] = frozenset()) -> str:
     """Build an HTML string with syntax-colored command tokens.
 
     Args:
         cmd: The full command list from build_command().
         extra_count: Number of tokens at the end that are extra flags.
         subcommand: The active subcommand name, if any, for distinct coloring.
+        dangerous: Indices in cmd of tokens from arguments marked "dangerous",
+            shown in red.
     """
     colors = DARK_PREVIEW if _dark_mode else LIGHT_PREVIEW
     parts = []
@@ -3514,6 +3604,8 @@ def _colored_preview_html(cmd: list[str], extra_count: int, subcommand: str | No
         elif i >= core_len:
             # Extra flags section
             parts.append(_span(display_token, colors["extra"], italic=True))
+        elif i in dangerous:
+            parts.append(_span(display_token, colors["dangerous"], bold=True))
         elif sub_idx < len(sub_parts) and token == sub_parts[sub_idx]:
             # Subcommand part
             parts.append(_span(display_token, colors["subcommand"], bold=True))
@@ -3531,7 +3623,8 @@ def _colored_preview_html(cmd: list[str], extra_count: int, subcommand: str | No
             else:
                 parts.append(_span(display_token, colors["flag"]))
                 # Next token is the value if it doesn't start with - (or is a negative number) and exists
-                if i + 1 < core_len and not (sub_idx < len(sub_parts) and cmd[i + 1] == sub_parts[sub_idx]):
+                if i + 1 < core_len and i + 1 not in dangerous and not (
+                        sub_idx < len(sub_parts) and cmd[i + 1] == sub_parts[sub_idx]):
                     next_tok = cmd[i + 1]
                     is_value = not next_tok.startswith("-") or (
                         len(next_tok) > 1 and next_tok[1:].replace(".", "", 1).isdigit()
@@ -6284,11 +6377,13 @@ class CascadeHeadlessRunner:
         variables: dict | None = None,
         loop_count: int = 1,
         summary_path: str | None = None,
+        allow_dangerous: bool = False,
     ) -> None:
         self.cascade_path = str(cascade_path)
         self.variables: dict = dict(variables or {})
         self.loop_count = max(1, int(loop_count))
         self.summary_path = str(summary_path) if summary_path else None
+        self.allow_dangerous = allow_dangerous
 
         self._main_window = None
         self._aborted = False
@@ -6618,6 +6713,7 @@ class CascadeHeadlessRunner:
         dock._save_cascade = lambda: None
         # No one can resume a paused run: a flag-like capture halts instead.
         dock._headless = True
+        dock._allow_dangerous = self.allow_dangerous
         # Leave the GUI's crash-recovery files alone: autosave would overwrite
         # them with headless values, and step loads and closeEvent delete them.
         mw._autosave_timer.stop()
@@ -6839,7 +6935,8 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
     ``cascade_path`` (str), ``variables`` (dict), ``loop_count`` (int | None),
     ``summary_path`` (str | None); ``error`` is ``None``. On failure
     ``parsed`` is ``{}`` and ``error`` is a usage message suitable for
-    printing to stderr.
+    printing to stderr. ``allow_dangerous`` (bool) is True when
+    ``--allow-dangerous`` was passed.
 
     ``loop_count`` is ``None`` when ``--loop`` was not on the command line, so
     callers can distinguish "user didn't pass --loop" from "user passed
@@ -6851,11 +6948,15 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
     file_vars: dict[str, str] = {}
     loop_count: int | None = None
     summary_path: str | None = None
+    allow_dangerous = False
 
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a == "--run-cascade":
+        if a == "--allow-dangerous":
+            allow_dangerous = True
+            i += 1
+        elif a == "--run-cascade":
             if i + 1 >= len(argv):
                 return {}, "--run-cascade requires a path argument"
             cascade_path = argv[i + 1]
@@ -6938,6 +7039,7 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
             "variables": merged,
             "loop_count": loop_count,
             "summary_path": summary_path,
+            "allow_dangerous": allow_dangerous,
         },
         None,
     )
@@ -8377,6 +8479,28 @@ def _bounded_regex_search(pattern: str, stream: str, group: int,
     the GIL), not CPU-bound. A fully-async QTimer-polled design would
     eliminate it; deferred as future work.
     """
+    return _run_regex_worker(_regex_worker_entry, (pattern, stream, group), timeout)
+
+
+def _regex_lines_worker_entry(pattern: str, lines: list[str]) -> tuple[bool, list[int] | str, str]:
+    """Worker entry for the output filter: the indices of the lines pattern matches.
+
+    Returns (True, indices, "") or (False, error_msg, "re_error").
+    """
+    import re as _re  # local import — worker process
+    try:
+        rx = _re.compile(pattern)
+    except _re.error as exc:
+        return (False, str(exc), "re_error")
+    return (True, [i for i, line in enumerate(lines) if rx.search(line)], "")
+
+
+def _run_regex_worker(entry, args: tuple, timeout: float) -> tuple:
+    """Run a regex worker entry in the worker process, within timeout seconds.
+
+    Returns the entry's own result, or (False, message, error_type) with
+    error_type "pool_error" or "timeout"; a timeout replaces the worker.
+    """
     pool = _get_regex_pool()
     if pool is None:
         return (
@@ -8384,9 +8508,7 @@ def _bounded_regex_search(pattern: str, stream: str, group: int,
             "regex pool unavailable (worker process could not start)",
             "pool_error",
         )
-    async_result = pool.apply_async(
-        _regex_worker_entry, (pattern, stream, group)
-    )
+    async_result = pool.apply_async(entry, args)
     try:
         return async_result.get(timeout=timeout)
     except multiprocessing.TimeoutError:
@@ -8725,8 +8847,11 @@ def _looks_like_argv_flag(value: str, *, as_argument: bool = False) -> bool:
 class CascadeSidebar(QDockWidget):
     """Collapsible right-side dock with dynamic cascade step slots."""
 
-    # Set by CascadeHeadlessRunner: no one can resume a paused run there.
+    # Set by CascadeHeadlessRunner: no one can resume a paused run there,
+    # or answer a question, so a step with dangerous arguments on halts
+    # the run unless --allow-dangerous was passed.
     _headless = False
+    _allow_dangerous = False
 
     def __init__(self, main_window, parent=None):
         super().__init__("Cascade", parent or main_window)
@@ -10784,6 +10909,34 @@ class CascadeSidebar(QDockWidget):
             self._chain_cleanup(f"Cascade stopped: invalid input in {names}")
             return
 
+        dangerous = self._main_window.form.dangerous_summary()
+        if dangerous:
+            step = self._chain_current + 1
+            tool_name = Path(self._slots[self._chain_queue[self._chain_current]]["tool_path"]).stem
+            if self._headless:
+                if not self._allow_dangerous:
+                    self._cascade_finish_status = "error_halted"
+                    self._chain_cleanup(
+                        f"Cascade stopped: step {step} ({tool_name}) has dangerous "
+                        f"arguments on: {dangerous}. Pass --allow-dangerous to run it."
+                    )
+                    return
+            elif QMessageBox.question(
+                self._main_window, "Run Dangerous Flags?",
+                f"Cascade step {step} ({tool_name}) uses arguments marked dangerous:\n"
+                f"{dangerous}\n\nRun it?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                self._cascade_finish_status = "stopped"
+                self._chain_cleanup(
+                    f"Cascade stopped before step {step} ({tool_name}): "
+                    f"its dangerous arguments weren't confirmed"
+                )
+                return
+            if self._chain_state != CHAIN_LOADING:
+                return  # Chain was stopped while the question was open
+
         self._chain_state = CHAIN_RUNNING
 
         # Restore real handler before wrapping, so we don't stack wrappers
@@ -11919,9 +12072,15 @@ class MainWindow(QMainWindow):
                 self._on_run_stop()
 
     def _shortcut_stop(self) -> None:
-        """Trigger Stop via Escape — close output search first, then field search, then stop process."""
+        """Trigger Stop via Escape — close output search or clear the output filter first, then field search, then stop process."""
         if hasattr(self, '_output_search_widget') and self._output_search_widget.isVisible() and self._output_search_bar.hasFocus():
             self._close_output_search()
+            return
+        # People type a filter while output streams in; Escape there clears
+        # the filter, it doesn't kill the run.
+        if hasattr(self, '_output_filter_text') and self._output_filter_text.hasFocus():
+            self._output_filter_text.clear()
+            self._output_filter_text.clearFocus()
             return
         # The field search row is always visible (and often focused), so it
         # only takes Escape ahead of a running process when it holds text.
@@ -11970,10 +12129,13 @@ class MainWindow(QMainWindow):
         """Show the output search bar when output has content, hide when empty.
 
         Called after output changes, so an open search is recomputed here:
-        new lines add matches and trimmed lines shift every position.
+        new lines add matches and trimmed lines shift every position. The
+        filter row shows too, and stays while a filter is on so it can be
+        cleared.
         """
         has_content = not self.output.document().isEmpty()
         self._output_search_widget.setVisible(has_content)
+        self._output_filter_widget.setVisible(has_content or self._output_filter_active())
         if not has_content:
             self._close_output_search()
         elif self._output_search_bar.text().strip():
@@ -12035,6 +12197,8 @@ class MainWindow(QMainWindow):
             if cursor.isNull():
                 break
             start = cursor.selectionStart()
+            if not doc.findBlock(start).isVisible():
+                continue  # a line the output filter hides
             length = cursor.selectionEnd() - start
             self._output_search_matches.append((start, length))
 
@@ -12582,8 +12746,18 @@ class MainWindow(QMainWindow):
 
         # Preserve output content during chain execution
         _preserved_output = None
+        _preserved_streams: list[int] = []
+        _preserved_filter: tuple[int, str, bool] | None = None
         if self._chain_preserve_output and hasattr(self, 'output'):
-            _preserved_output = self.output.document().toHtml()
+            old_doc = self.output.document()
+            _preserved_output = old_doc.toHtml()
+            # HTML keeps each line's colour but not which stream wrote it
+            _preserved_streams = [block.userState() for block in _blocks_from(old_doc.firstBlock())]
+            # The filter widgets are rebuilt below; a filter set before this
+            # step stays on for it.
+            _preserved_filter = (self._output_filter_stream.currentIndex(),
+                                 self._output_filter_text.text(),
+                                 self._output_filter_regex.isChecked())
 
         # Clear old contents (hide + detach synchronously to prevent
         # ghost widgets on Linux where deleteLater timing differs)
@@ -12788,6 +12962,37 @@ class MainWindow(QMainWindow):
         self._output_search_widget.setVisible(False)
         layout.addWidget(self._output_search_widget)
 
+        # Output filter: shows only one stream's lines and/or lines matching
+        # text. It hides lines rather than removing them, so clearing it
+        # shows them all again. Hidden until there is output.
+        # Annotated: the preserve step above reads these before this rebuild assigns them
+        self._output_filter_stream: QComboBox = QComboBox()
+        for label, stream in (("All output", ""), ("stdout", "stdout"), ("stderr", "stderr")):
+            self._output_filter_stream.addItem(label, stream)
+        self._output_filter_text: QLineEdit = QLineEdit()
+        self._output_filter_text.setPlaceholderText("Filter lines...")
+        self._output_filter_regex: QCheckBox = QCheckBox("Regex")
+        self._output_filter_label = QLabel("")
+        self._output_filter_error = ""
+        if _preserved_filter is not None:
+            # Set before the signals are connected; applied once the output is back
+            self._output_filter_stream.setCurrentIndex(_preserved_filter[0])
+            self._output_filter_text.setText(_preserved_filter[1])
+            self._output_filter_regex.setChecked(_preserved_filter[2])
+        self._output_filter_stream.currentIndexChanged.connect(self._on_output_filter_changed)
+        self._output_filter_text.textChanged.connect(self._on_output_filter_changed)
+        self._output_filter_regex.toggled.connect(self._on_output_filter_changed)
+        output_filter_row = QHBoxLayout()
+        output_filter_row.setContentsMargins(0, 0, 0, 0)
+        output_filter_row.addWidget(self._output_filter_stream)
+        output_filter_row.addWidget(self._output_filter_text, 1)
+        output_filter_row.addWidget(self._output_filter_regex)
+        output_filter_row.addWidget(self._output_filter_label)
+        self._output_filter_widget = QWidget()
+        self._output_filter_widget.setLayout(output_filter_row)
+        self._output_filter_widget.setVisible(False)
+        layout.addWidget(self._output_filter_widget)
+
         # Output panel (create first so DragHandle can reference it)
         saved_height = _settings_int(self.settings, "output/height", OUTPUT_DEFAULT_HEIGHT)
         saved_height = max(OUTPUT_MIN_HEIGHT, saved_height)
@@ -12806,6 +13011,12 @@ class MainWindow(QMainWindow):
         # Restore preserved output from previous chain step
         if _preserved_output is not None:
             self.output.document().setHtml(_preserved_output)
+            doc = self.output.document()
+            if doc.blockCount() == len(_preserved_streams):
+                for block, state in zip(_blocks_from(doc.firstBlock()), _preserved_streams):
+                    block.setUserState(state)
+            if self._output_filter_active():
+                self._on_output_filter_changed()
 
         # Output batching buffer — collect readyRead data and flush on a timer
         self._output_buffer: list[tuple[str, str]] = []
@@ -13241,14 +13452,18 @@ class MainWindow(QMainWindow):
     def _update_preview(self) -> None:
         """Rebuild the command preview and toggle Run button availability."""
         missing = self.form.validate_required()
-        cmd, _ = self.form.build_command()
+        dangerous: list = []
+        cmd, _ = self.form.build_command(dangerous=dangerous)
+        marks = {i for _, indices in dangerous for i in indices}
         extra_count = len(self.form.get_extra_flags())
         if self.form.is_elevation_checked():
             elev_cmd, _ = get_elevation_command(cmd)
+            # The elevation tool is a prefix; move the marks past it.
+            marks = {i + len(elev_cmd) - len(cmd) for i in marks}
             cmd = elev_cmd
         sub = self.form.sub_combo.currentData() if self.form.sub_combo else None
         masked_cmd = self.form._mask_passwords_for_display(cmd)
-        html = _colored_preview_html(masked_cmd, extra_count, subcommand=sub)
+        html = _colored_preview_html(masked_cmd, extra_count, subcommand=sub, dangerous=marks)
         self.preview.setHtml(html)
         process_running = (
             self.process is not None
@@ -13556,6 +13771,21 @@ class MainWindow(QMainWindow):
             cmd = elev_cmd
             self._elevated_run = True
 
+        # A cascade asks before each step itself (or, headless, refuses one)
+        # and then starts the step through this method in CHAIN_RUNNING. Any
+        # other start asks here: Run, Ctrl+Enter or Enter, even between steps.
+        if self.cascade_dock._chain_state != CHAIN_RUNNING:
+            dangerous = self.form.dangerous_summary()
+            if dangerous and QMessageBox.question(
+                self, "Run Dangerous Flags?",
+                f"This command uses arguments marked dangerous:\n{dangerous}\n\nRun it?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                self._show_status("Not run: the dangerous arguments weren't confirmed",
+                                  _c("error"))
+                return
+
         program = cmd[0]
         arguments = cmd[1:]
 
@@ -13651,15 +13881,96 @@ class MainWindow(QMainWindow):
             return
         cursor = self.output.textCursor()
         cursor.movePosition(cursor.MoveOperation.End)
+        # _on_stdout_ready and _on_stderr_ready buffer each stream in its own colour
+        stream_bits = {OUTPUT_FG: _OUTPUT_STREAM_BITS["stdout"],
+                       COLOR_WARN: _OUTPUT_STREAM_BITS["stderr"]}
+        first = self._output_end_mark()
         for text, color in self._output_buffer:
             text = _ANSI_RE.sub('', text)
             fmt = QTextCharFormat()
             fmt.setForeground(QColor(color))
+            start = self._output_end_mark()
             cursor.insertText(text, fmt)
+            if text and color in stream_bits:
+                self._tag_output_lines(start, cursor.position(), stream_bits[color])
         self._output_buffer.clear()
         self.output.setTextCursor(cursor)
+        if self._output_filter_active():
+            self._filter_output_lines(self.output.document().findBlock(first.position()))
         self.output.ensureCursorVisible()
         self._update_output_search_visibility()
+
+    def _output_end_mark(self) -> QTextCursor:
+        """A cursor at the end of the output that marks where text added next starts.
+
+        It keeps its place when text is added there and, unlike a saved
+        position, moves with the text when the panel trims its oldest lines.
+        """
+        mark = QTextCursor(self.output.document())
+        mark.movePosition(QTextCursor.MoveOperation.End)
+        mark.setKeepPositionOnInsert(True)
+        return mark
+
+    def _tag_output_lines(self, start: QTextCursor, end: int, bit: int) -> None:
+        """Record a stream's bit on each line that has text between start and end."""
+        for block in _blocks_from(self.output.document().findBlock(start.position())):
+            if block.position() >= end:
+                break  # the empty line after a final newline holds none of this text
+            block.setUserState(max(block.userState(), 0) | bit)
+
+    def _output_filter_active(self) -> bool:
+        """True while the output filter hides lines by stream or by text."""
+        return bool(self._output_filter_stream.currentData() or self._output_filter_text.text())
+
+    def _on_output_filter_changed(self, *_args) -> None:
+        """Filter every output line again after the filter itself changed."""
+        self._output_filter_error = ""
+        self._output_filter_label.setText("")
+        self._filter_output_lines(self.output.document().firstBlock())
+        self._update_output_search_visibility()
+
+    def _filter_output_lines(self, block) -> None:
+        """Show or hide each output line from block on, by the output filter.
+
+        Lines are hidden, never removed: Save Output still writes them all
+        and clearing the filter shows them again.
+        """
+        blocks = list(_blocks_from(block))
+        if not blocks:
+            return
+        bit = _OUTPUT_STREAM_BITS.get(self._output_filter_stream.currentData(), 0)
+        matches = self._output_filter_matches([b.text() for b in blocks])
+        for i, b in enumerate(blocks):
+            b.setVisible((not bit or (max(b.userState(), 0) & bit) != 0)
+                         and (matches is None or i in matches))
+        doc = self.output.document()
+        doc.markContentsDirty(blocks[0].position(), doc.characterCount() - blocks[0].position())
+        self.output.viewport().update()
+
+    def _output_filter_matches(self, lines: list[str]) -> set[int] | None:
+        """Indices of the lines the filter text matches, or None to keep every line.
+
+        Plain text matches case-insensitively, like the output search. A
+        regex gets the same guard as captures: the ReDoS check, then the
+        bounded worker. One that is refused or fails keeps every line, says
+        why, and isn't tried again until the filter changes.
+        """
+        query = self._output_filter_text.text()
+        if not query or self._output_filter_error:
+            return None
+        if not self._output_filter_regex.isChecked():
+            folded = query.casefold()
+            return {i for i, line in enumerate(lines) if folded in line.casefold()}
+        prone, error = _pattern_is_redos_prone(query)
+        if not prone:
+            ok, result, _kind = _run_regex_worker(
+                _regex_lines_worker_entry, (query, lines), MAX_REGEX_SECONDS)
+            if ok:
+                return set(result)
+            error = result
+        self._output_filter_error = f"Regex not used: {error}"
+        self._output_filter_label.setText(self._output_filter_error)
+        return None
 
     def _update_elapsed(self) -> None:
         """Tick the status bar with elapsed seconds while a process is running."""
@@ -14019,8 +14330,11 @@ class MainWindow(QMainWindow):
         fmt.setForeground(QColor(color))
         cursor = self.output.textCursor()
         cursor.movePosition(cursor.MoveOperation.End)
+        start = self._output_end_mark()
         cursor.insertText(text, fmt)
         self.output.setTextCursor(cursor)
+        if self._output_filter_active():
+            self._filter_output_lines(self.output.document().findBlock(start.position()))
         self.output.ensureCursorVisible()
 
     def _clear_output(self) -> None:
@@ -14100,6 +14414,73 @@ def print_preset_prompt() -> None:
         sys.stdout.buffer.write(b"\n")
 
 
+def _validate_schema_file(path: str) -> dict | None:
+    """Check one schema file for --validate, printing the result.
+
+    Returns the schema as read, or None if it can't be read or isn't valid.
+    """
+    try:
+        data = load_tool(path)
+    except RuntimeError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return None
+
+    errors = validate_tool(data)
+    if errors:
+        print(f"Validation failed for {path}:")
+        for err in errors:
+            print(f"  - {err}")
+        return None
+
+    tool = normalize_tool(data)
+    arg_count = len(tool.get("arguments", []))
+    sub_count = len(tool.get("subcommands") or [])
+    for sub in tool.get("subcommands") or []:
+        arg_count += len(sub.get("arguments", []))
+    print(f"Valid: {tool['tool']} ({arg_count} arguments, {sub_count} subcommands)")
+    return data
+
+
+def _import_schema(path: str) -> int:
+    """--import-schema: check a schema file, then copy it into the user tools/ folder.
+
+    The copy is written from the data that was checked, so the file can't
+    change in between. It is named after the file (as .json, which the
+    picker lists) and never replaces anything, a symlink included: a
+    different schema of the same name gets a "(from import)" name.
+    Returns the exit code.
+    """
+    data = _validate_schema_file(path)
+    if data is None:
+        return 1
+    name = Path(path).stem + ".json"
+    tmp_dir = Path(tempfile.mkdtemp(prefix="scaffold_import_"))
+    try:
+        checked = tmp_dir / name
+        _atomic_write_json(checked, data)
+        tools = _tools_dir()
+        for n in range(100):
+            target = tools / (name if n == 0 else _conflict_name(name, "import", n))
+            if _copy_new(checked, target):
+                print(f"Imported to {target}")
+                # The picker lets a user tool hide a shipped one of the same file name
+                bundled = _bundled_tools_dir()
+                if bundled.is_dir() and any(p.name == target.name and p.resolve() != target.resolve()
+                                            for p in bundled.rglob("*.json")):
+                    print(f"Note: it takes the place of Scaffold's own {target.name} in the "
+                          f"tool picker. Delete {target} to get that one back.")
+                return 0
+            if _same_content(checked, target):
+                print(f"Already imported: {target}")
+                return 0
+        print(f"Error: no free name in {tools} for {name}", file=sys.stderr)
+    except (OSError, RuntimeError) as e:
+        print(f"Error: couldn't import {path}: {e}", file=sys.stderr)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    return 1
+
+
 def main() -> None:
     """Entry point: handle --help / --prompt / --validate CLI flags, then launch the GUI."""
     multiprocessing.freeze_support()
@@ -14115,7 +14496,14 @@ def main() -> None:
             "Usage:\n"
             "  python scaffold.py                        Launch the tool picker GUI\n"
             "  python scaffold.py <tool.json>            Open a specific tool directly\n"
-            "  python scaffold.py --validate <tool.json> Validate a schema (no GUI)\n"
+            "  python scaffold.py --validate <tool.json> [more.json ...]\n"
+            "                                            Validate schemas (no GUI); exits 1\n"
+            "                                            if any of them fails\n"
+            "  python scaffold.py --validate-schema <tool.json> [more.json ...]\n"
+            "                                            Same as --validate\n"
+            "  python scaffold.py --import-schema <tool.json>\n"
+            "                                            Validate a schema, then copy it into\n"
+            "                                            your tools folder (never replaces a file)\n"
             "  python scaffold.py --prompt               Print the LLM schema-generation prompt\n"
             "  python scaffold.py --preset-prompt          Print the LLM preset-generation prompt\n"
             "  python scaffold.py --version              Show version and exit\n"
@@ -14129,6 +14517,9 @@ def main() -> None:
             "                                                     when the cascade's saved loop_mode is on,\n"
             "                                                     otherwise defaults to 1\n"
             "                     [--summary path]                Write JSON summary to path\n"
+            "                     [--allow-dangerous]             Run steps with arguments marked\n"
+            "                                                     dangerous; without it such a step\n"
+            "                                                     stops the run (exit code 2)\n"
 "                     Options may appear in any order.\n"
             "\n"
             "Portable mode:  Place portable.txt next to scaffold.py to store settings locally\n"
@@ -14143,33 +14534,23 @@ def main() -> None:
         print_preset_prompt()
         sys.exit(0)
 
-    if "--validate" in sys.argv:
-        idx = sys.argv.index("--validate")
-        if idx + 1 >= len(sys.argv):
-            print("Usage: python scaffold.py --validate <tool.json>", file=sys.stderr)
-            sys.exit(1)
-        path = sys.argv[idx + 1]
-
-        try:
-            data = load_tool(path)
-        except RuntimeError as e:
-            print(f"Error: {e}", file=sys.stderr)
+    validate_flag = next((f for f in ("--validate", "--validate-schema") if f in sys.argv), None)
+    if validate_flag:
+        paths = sys.argv[sys.argv.index(validate_flag) + 1:]
+        if not paths:
+            print(f"Usage: python scaffold.py {validate_flag} <tool.json> [more.json ...]",
+                  file=sys.stderr)
             sys.exit(1)
 
-        errors = validate_tool(data)
-        if errors:
-            print(f"Validation failed for {path}:")
-            for err in errors:
-                print(f"  - {err}")
+        results = [_validate_schema_file(path) for path in paths]
+        sys.exit(1 if None in results else 0)
+
+    if "--import-schema" in sys.argv:
+        paths = sys.argv[sys.argv.index("--import-schema") + 1:]
+        if len(paths) != 1:
+            print("Usage: python scaffold.py --import-schema <tool.json>", file=sys.stderr)
             sys.exit(1)
-        else:
-            data = normalize_tool(data)
-            arg_count = len(data.get("arguments", []))
-            sub_count = len(data.get("subcommands") or [])
-            for sub in data.get("subcommands") or []:
-                arg_count += len(sub.get("arguments", []))
-            print(f"Valid: {data['tool']} ({arg_count} arguments, {sub_count} subcommands)")
-            sys.exit(0)
+        sys.exit(_import_schema(paths[0]))
 
     if "--run-cascade" in sys.argv:
         parsed, err = _parse_run_cascade_args(sys.argv[1:])
@@ -14178,7 +14559,7 @@ def main() -> None:
             print(
                 "  python scaffold.py --run-cascade <cascade.json>\n"
                 "                     [--var name=value] [--vars file.json]\n"
-                "                     [--loop N] [--summary path]",
+                "                     [--loop N] [--summary path] [--allow-dangerous]",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -14216,6 +14597,7 @@ def main() -> None:
             variables=parsed["variables"],
             loop_count=loop_count,
             summary_path=parsed["summary_path"],
+            allow_dangerous=parsed["allow_dangerous"],
         )
         sys.exit(runner.run())
 

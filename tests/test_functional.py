@@ -35626,6 +35626,1150 @@ shutil.rmtree(_s252_dir, ignore_errors=True)
 
 
 # =====================================================================
+print("\n=== SECTION 253: Dangerous flags are shown and confirmed before they run ===")
+# =====================================================================
+import html as _s253_html
+import re as _s253_re
+
+_s253_dir = Path(tempfile.mkdtemp(prefix="scaffold_s253_"))
+_s253_log = _s253_dir / "argv.jsonl"
+_s253_script = _s253_dir / "s253_tool.py"
+_s253_script.write_text(
+    "import json, sys\n"
+    f"with open({str(_s253_log)!r}, 'a', encoding='utf-8') as f:\n"
+    "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n",
+    encoding="utf-8",
+)
+_s253_tool = _s253_dir / "s253t.json"
+_s253_tool.write_text(json.dumps({
+    "_format": "scaffold_schema",
+    "tool": "s253t",
+    "binary": sys.executable,
+    "description": "Section 253 test tool",
+    "elevated": "optional",
+    "arguments": [
+        {"name": "Launch", "flag": "-c", "type": "string",
+         "default": f"import runpy; runpy.run_path({str(_s253_script)!r}, run_name='__main__')"},
+        {"name": "Label", "flag": "--label", "type": "string"},
+        {"name": "Secret", "flag": "--secret", "type": "password"},
+        {"name": "Force", "flag": "--force", "type": "boolean", "dangerous": True},
+        {"name": "Wipe", "flag": "--wipe", "type": "string", "dangerous": True},
+        {"name": "Level", "flag": "--level", "type": "string", "separator": "equals",
+         "dangerous": True},
+        {"name": "Target", "flag": "TARGET", "type": "string", "positional": True,
+         "dangerous": True},
+    ],
+}), encoding="utf-8")
+_s253_n = [0]
+
+
+def _s253_next():
+    _s253_n[0] += 1
+    return _s253_n[0]
+
+
+def _s253_rows():
+    """The argv of every run since the last call, oldest first."""
+    if not _s253_log.exists():
+        return []
+    rows = [json.loads(line) for line in _s253_log.read_text(encoding="utf-8").splitlines()]
+    _s253_log.unlink()
+    return rows
+
+
+def _s253_token_colors(win):
+    """(text, color) for each coloured span in the command preview."""
+    out = []
+    for style, text in _s253_re.findall(r'<span style="([^"]*)">([^<]*)</span>', win.preview.toHtml()):
+        m = _s253_re.search(r"color:(#[0-9a-fA-F]{6})", style)
+        out.append((_s253_html.unescape(text), m.group(1).lower() if m else None))
+    return out
+
+
+def _s253_red():
+    colors = scaffold.DARK_PREVIEW if scaffold._dark_mode else scaffold.LIGHT_PREVIEW
+    return (colors.get("dangerous") or "<no dangerous colour>").lower()
+
+
+@contextlib.contextmanager
+def _s253_answer(button):
+    """Answer every QMessageBox.question with button; yields the (title, text) asked."""
+    asked = []
+    orig = QMessageBox.question
+
+    def _ask(*a, **kw):
+        asked.append((str(a[1]) if len(a) > 1 else "", str(a[2]) if len(a) > 2 else ""))
+        return button
+
+    QMessageBox.question = _ask
+    try:
+        yield asked
+    finally:
+        QMessageBox.question = orig
+
+
+def _s253_wait_process(win, timeout=30):
+    deadline = time.time() + timeout
+    while (win.process is not None
+           and win.process.state() != QProcess.ProcessState.NotRunning
+           and time.time() < deadline):
+        app.processEvents()
+        time.sleep(0.01)
+    for _ in range(20):
+        app.processEvents()
+
+
+def _s253_main(argv):
+    """Run scaffold.main() in-process; returns (exit code, stdout, stderr)."""
+    saved = sys.argv[:]
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    sys.argv = ["scaffold.py", *argv]
+    try:
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            try:
+                scaffold.main()
+                rc = 0
+            except SystemExit as exc:
+                rc = exc.code if isinstance(exc.code, int) else 1
+    finally:
+        sys.argv = saved
+    return rc, out_buf.getvalue(), err_buf.getvalue()
+
+
+_s253_YES = QMessageBox.StandardButton.Yes
+_s253_NO = QMessageBox.StandardButton.No
+_s253_win = scaffold.MainWindow(tool_path=str(_s253_tool))
+_s253_form = _s253_win.form
+_s253_G = _s253_form.GLOBAL
+
+
+def _s253_set(**values):
+    """Reset the form, then fill the given fields (keyword = flag without dashes)."""
+    _s253_form.reset_to_defaults()
+    for name, value in values.items():
+        flag = "TARGET" if name == "target" else f"--{name}"
+        _s253_form._set_field_value((_s253_G, flag), value)
+    _s253_win._update_preview()
+    app.processEvents()
+
+
+# ---------------------------------------------------------------------
+# 253a: the preview shows exactly the active dangerous arguments' tokens
+# in red: by position, so a safe value spelled like a dangerous flag stays
+# its normal colour, and a masked password beside them doesn't shift them.
+# ---------------------------------------------------------------------
+_s253_set(label="--force", secret="pw", force=True, wipe="/tmp/x", level="9", target="host1")
+_s253_tc = _s253_token_colors(_s253_win)
+_s253_red_tokens = [t for t, c in _s253_tc if c == _s253_red()]
+check(_s253_red_tokens == ["--force", "--wipe", "/tmp/x", "--level=9", "host1"],
+      f"253a: preview colours exactly the dangerous tokens ({_s253_tc!r})")
+check([c for t, c in _s253_tc if t == "--force"][:1] != [_s253_red()],
+      f"253a: --label's value '--force' isn't coloured as the dangerous flag ({_s253_tc!r})")
+
+# 253b: nothing dangerous on, nothing red
+_s253_set(label="safe")
+_s253_tc = _s253_token_colors(_s253_win)
+check(_s253_tc and not [t for t, c in _s253_tc if c == _s253_red()],
+      f"253b: no red token without an active dangerous field ({_s253_tc!r})")
+
+# 253c: an elevation prefix shifts the tokens; the red ones still line up
+_s253_orig_find = scaffold._find_elevation_tool
+scaffold._find_elevation_tool = lambda: "fake-elev"
+try:
+    if _s253_form.elevation_check is not None:
+        _s253_set(force=True, wipe="/tmp/x")
+        _s253_form.elevation_check.setChecked(True)
+        _s253_win._update_preview()
+        app.processEvents()
+        _s253_tc = _s253_token_colors(_s253_win)
+        check(_s253_tc[:1] and _s253_tc[0][0] == "fake-elev"
+              and [t for t, c in _s253_tc if c == _s253_red()] == ["--force", "--wipe", "/tmp/x"],
+              f"253c: with elevation on, the dangerous tokens are still the red ones ({_s253_tc!r})")
+        _s253_form.elevation_check.setChecked(False)
+    else:
+        check(True, "253c: skipped (Scaffold is already elevated, no elevation checkbox)")
+finally:
+    scaffold._find_elevation_tool = _s253_orig_find
+
+# 253d: dark mode has its own dangerous colour
+_s253_was_dark = scaffold._dark_mode
+scaffold.apply_theme(True)
+_s253_set(force=True)
+check(("--force", (scaffold.DARK_PREVIEW.get("dangerous") or "x").lower()) in _s253_token_colors(_s253_win),
+      f"253d: dark mode uses DARK_PREVIEW's dangerous colour ({_s253_token_colors(_s253_win)!r})")
+scaffold.apply_theme(_s253_was_dark)
+
+# ---------------------------------------------------------------------
+# 253e: a single Run with a dangerous flag on asks first; No runs nothing
+# ---------------------------------------------------------------------
+_s253_rows()
+_s253_set(label="one", force=True, wipe="/tmp/x")
+with _s253_answer(_s253_NO) as _s253_asked:
+    _s253_win._on_run_stop()
+    _s253_wait_process(_s253_win)
+check(len(_s253_asked) == 1 and "--force" in _s253_asked[0][1] and "--wipe" in _s253_asked[0][1]
+      and "--label" not in _s253_asked[0][1],
+      f"253e: Run asks once, naming the dangerous flags that are on ({_s253_asked!r})")
+check(_s253_win.process is None and _s253_rows() == [],
+      "253e: declining runs nothing")
+check("dangerous" in _s253_win.status.text().lower(),
+      f"253e: the status line says why nothing ran ({_s253_win.status.text()!r})")
+
+# 253f: Yes runs it, with the dangerous flags
+with _s253_answer(_s253_YES) as _s253_asked:
+    _s253_win._on_run_stop()
+    _s253_wait_process(_s253_win)
+_s253_r = _s253_rows()
+check(len(_s253_asked) == 1 and len(_s253_r) == 1 and "--force" in _s253_r[0],
+      f"253f: confirming runs the command ({_s253_asked!r}, {_s253_r!r})")
+
+# 253g: nothing dangerous on, no question
+_s253_set(label="two")
+with _s253_answer(_s253_NO) as _s253_asked:
+    _s253_win._on_run_stop()
+    _s253_wait_process(_s253_win)
+check(_s253_asked == [] and len(_s253_rows()) == 1,
+      f"253g: a run with no dangerous flag on doesn't ask ({_s253_asked!r})")
+
+
+# ---------------------------------------------------------------------
+# 253h: GUI cascade: ask before each step with a dangerous flag on
+# ---------------------------------------------------------------------
+def _s253_cascade(*step_values):
+    steps = []
+    for values in step_values:
+        p = _s253_dir / f"preset{_s253_next()}.json"
+        p.write_text(json.dumps({"_format": "scaffold_preset", "_tool": "s253t", **values}),
+                     encoding="utf-8")
+        steps.append({"tool": str(_s253_tool), "delay": 0, "captures": [], "preset": str(p)})
+    return {"_format": "scaffold_cascade", "name": "s253", "loop_mode": False,
+            "stop_on_error": False, "steps": steps, "variables": []}
+
+
+_s253_dock = _s253_win.cascade_dock
+
+
+def _s253_gui(data, button):
+    _s253_dock._import_cascade_data(json.loads(json.dumps(data)))
+    _s253_rows()
+    with _s253_answer(button) as asked, _patch_qmb("warning") as warns, \
+            _patch_qmb("critical") as crits:
+        _s253_dock._on_run_chain()
+        deadline = time.time() + 60
+        while _s253_dock._chain_state != scaffold.CHAIN_IDLE and time.time() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+    return {"asked": asked, "rows": _s253_rows(), "status": _s253_dock._cascade_finish_status,
+            "message": _s253_win.statusBar().currentMessage(), "boxes": warns + crits}
+
+
+_s253_c1 = _s253_cascade({"--label": "s1"}, {"--label": "s2", "--force": True}, {"--label": "s3"})
+_s253_r = _s253_gui(_s253_c1, _s253_NO)
+check(len(_s253_r["rows"]) == 1 and "--force" not in _s253_r["rows"][0],
+      f"253h: declining at step 2 runs step 1 only ({_s253_r['rows']!r})")
+check(len(_s253_r["asked"]) == 1 and "--force" in _s253_r["asked"][0][1],
+      f"253h: the cascade asks once, before step 2 ({_s253_r['asked']!r})")
+check(_s253_r["status"] == "stopped" and "step 2" in _s253_r["message"]
+      and "dangerous" in _s253_r["message"].lower() and not _s253_r["boxes"],
+      f"253h: declining stops the cascade cleanly with a status message "
+      f"({_s253_r['status']!r}, {_s253_r['message']!r}, {_s253_r['boxes']!r})")
+
+_s253_r = _s253_gui(_s253_c1, _s253_YES)
+check(len(_s253_r["rows"]) == 3 and len(_s253_r["asked"]) == 1 and _s253_r["status"] == "completed",
+      f"253h: confirming runs every step, asking once, not again inside Run "
+      f"({_s253_r['asked']!r}, {_s253_r['rows']!r}, {_s253_r['status']!r})")
+
+_s253_c2 = _s253_cascade({"--label": "s1", "--wipe": "a"}, {"--label": "s2", "--force": True})
+_s253_r = _s253_gui(_s253_c2, _s253_YES)
+check(len(_s253_r["rows"]) == 2 and len(_s253_r["asked"]) == 2
+      and "--wipe" in _s253_r["asked"][0][1] and "--force" in _s253_r["asked"][1][1],
+      f"253h: each dangerous step asks for itself ({_s253_r['asked']!r})")
+
+# ---------------------------------------------------------------------
+# 253i: headless refuses a dangerous step unless --allow-dangerous
+# ---------------------------------------------------------------------
+_s253_cpath = _s253_dir / "c1.json"
+_s253_cpath.write_text(json.dumps(_s253_c1), encoding="utf-8")
+_s253_rows()
+_s253_rc, _s253_out, _s253_err = _s253_main(["--run-cascade", str(_s253_cpath)])
+_s253_r = _s253_rows()
+check(_s253_rc == 2 and len(_s253_r) == 1 and _s253_r[0][-1] == "s1",
+      f"253i: headless stops before the dangerous step, non-zero exit ({_s253_rc}, {_s253_r!r})")
+check("--allow-dangerous" in _s253_err and "step 2" in _s253_err and "--force" in _s253_err
+      and "modal dialog" not in _s253_err,
+      f"253i: stderr names the step, the flag and --allow-dangerous ({_s253_err!r})")
+_s253_rc, _s253_out, _s253_err = _s253_main(["--run-cascade", str(_s253_cpath), "--allow-dangerous"])
+_s253_r = _s253_rows()
+check(_s253_rc == 0 and len(_s253_r) == 3 and "--force" in _s253_r[1],
+      f"253i: --allow-dangerous runs every step ({_s253_rc}, {_s253_err!r}, {_s253_r!r})")
+_s253_p, _s253_e = scaffold._parse_run_cascade_args(["--run-cascade", "f.json"])
+check(_s253_e is None and _s253_p.get("allow_dangerous") is False,
+      f"253i: --allow-dangerous defaults off ({_s253_p!r}, {_s253_e!r})")
+_s253_rc, _s253_out, _s253_err = _s253_main(["--help"])
+check(_s253_rc == 0 and "--allow-dangerous" in _s253_out,
+      "253i: --help documents --allow-dangerous")
+_s253_rc, _s253_out, _s253_err = _s253_main(["--run-cascade"])
+check(_s253_rc == 1 and "--allow-dangerous" in _s253_err,
+      f"253i: the usage error lists --allow-dangerous ({_s253_err!r})")
+
+_s253_win.close()
+_s253_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s253_dir, ignore_errors=True)
+
+
+# =====================================================================
+print("\n=== SECTION 254: --validate-schema checks several schemas for CI ===")
+# =====================================================================
+
+
+def _s254_main(argv):
+    """Run scaffold.main() in-process; returns (exit code, stdout, stderr)."""
+    saved = sys.argv[:]
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    sys.argv = ["scaffold.py", *argv]
+    try:
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            try:
+                scaffold.main()
+                rc = 0
+            except SystemExit as exc:
+                rc = exc.code if isinstance(exc.code, int) else 1
+            except Exception as exc:  # e.g. fell through to the GUI launch
+                rc = -1
+                err_buf.write(f"{type(exc).__name__}: {exc}")
+    finally:
+        sys.argv = saved
+    return rc, out_buf.getvalue(), err_buf.getvalue()
+
+
+_s254_good = str(_ROOT / "tests" / "test_minimal.json")
+_s254_good2 = str(_ROOT / "scaffold_data" / "tools" / "ping.json")
+_s254_bad = str(_ROOT / "tests" / "test_bad_types.json")
+_s254_missing = str(_ROOT / "tests" / "s254_no_such_schema.json")
+
+# 254a: --validate keeps its output and exit codes for one file
+_s254_rc, _s254_out, _s254_err = _s254_main(["--validate", _s254_good])
+check(_s254_rc == 0 and _s254_out == "Valid: minimal (1 arguments, 0 subcommands)\n" and not _s254_err,
+      f"254a: --validate on a valid schema is unchanged ({_s254_rc}, {_s254_out!r}, {_s254_err!r})")
+_s254_rc, _s254_out, _s254_err = _s254_main(["--validate", _s254_bad])
+check(_s254_rc == 1 and _s254_out.startswith(f"Validation failed for {_s254_bad}:\n  - ")
+      and _s254_out.count("\n  - ") == 3,
+      f"254a: --validate on an invalid schema is unchanged ({_s254_rc}, {_s254_out!r})")
+_s254_rc, _s254_out, _s254_err = _s254_main(["--validate", _s254_missing])
+check(_s254_rc == 1 and _s254_err.startswith("Error: File not found:") and not _s254_out,
+      f"254a: --validate on a missing file is unchanged ({_s254_rc}, {_s254_err!r})")
+
+# 254b: --validate-schema is the same check
+for _s254_path in (_s254_good, _s254_bad, _s254_missing):
+    check(_s254_main(["--validate-schema", _s254_path]) == _s254_main(["--validate", _s254_path]),
+          f"254b: --validate-schema matches --validate for {Path(_s254_path).name}")
+
+# 254c: several files: each is checked and reported; any failure fails the run
+_s254_rc, _s254_out, _s254_err = _s254_main(
+    ["--validate-schema", _s254_good, _s254_bad, _s254_missing, _s254_good2])
+check(_s254_rc == 1, f"254c: one bad file fails the run ({_s254_rc})")
+check("Valid: minimal" in _s254_out and "Valid: ping" in _s254_out
+      and f"Validation failed for {_s254_bad}:" in _s254_out
+      and "Error: File not found:" in _s254_err,
+      f"254c: every file is reported, after a failure too ({_s254_out!r}, {_s254_err!r})")
+_s254_rc, _s254_out, _s254_err = _s254_main(["--validate-schema", _s254_good, _s254_good2])
+check(_s254_rc == 0 and _s254_out.count("Valid: ") == 2,
+      f"254c: all valid passes ({_s254_rc}, {_s254_out!r})")
+_s254_rc, _s254_out, _s254_err = _s254_main(["--validate", _s254_good, _s254_bad])
+check(_s254_rc == 1 and "Valid: minimal" in _s254_out and "Validation failed" in _s254_out,
+      f"254c: --validate takes several files too ({_s254_rc}, {_s254_out!r})")
+
+# 254d: no file is a usage error
+_s254_rc, _s254_out, _s254_err = _s254_main(["--validate-schema"])
+check(_s254_rc == 1 and "--validate-schema" in _s254_err,
+      f"254d: --validate-schema with no file prints usage ({_s254_rc}, {_s254_err!r})")
+
+# 254e: documented
+_s254_rc, _s254_out, _s254_err = _s254_main(["--help"])
+check("--validate-schema" in _s254_out, "254e: --help documents --validate-schema")
+check("--validate-schema" in (scaffold.__doc__ or ""),
+      "254e: the module docstring's usage block lists --validate-schema")
+
+
+# =====================================================================
+print("\n=== SECTION 255: --import-schema adds a checked schema to the user tools folder ===")
+# =====================================================================
+
+
+def _s255_main(argv):
+    """Run scaffold.main() in-process; returns (exit code, stdout, stderr)."""
+    saved = sys.argv[:]
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    sys.argv = ["scaffold.py", *argv]
+    try:
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            try:
+                scaffold.main()
+                rc = 0
+            except SystemExit as exc:
+                rc = exc.code if isinstance(exc.code, int) else 1
+            except Exception as exc:  # e.g. fell through to the GUI launch
+                rc = -1
+                err_buf.write(f"{type(exc).__name__}: {exc}")
+    finally:
+        sys.argv = saved
+    return rc, out_buf.getvalue(), err_buf.getvalue()
+
+
+_s255_root = Path(tempfile.mkdtemp(prefix="scaffold_s255_"))
+_s255_src = _s255_root / "src"
+_s255_src.mkdir()
+_s255_tools = _s255_root / "data" / "tools"
+_s255_orig_data_root = scaffold._user_data_root
+# In source mode the user data folder is the repo itself; keep the suite out of it.
+scaffold._user_data_root = lambda: _s255_root / "data"
+
+
+def _s255_schema(tool, **extra):
+    return {"_format": "scaffold_schema", "tool": tool, "binary": "echo",
+            "description": "Section 255 test tool",
+            "arguments": [{"name": "Message", "flag": "--msg", "type": "string"}], **extra}
+
+
+def _s255_write(name, data, folder=None):
+    p = (folder or _s255_src) / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, indent=4), encoding="utf-8")
+    return p
+
+
+def _s255_listing():
+    return sorted(p.name for p in _s255_tools.iterdir()) if _s255_tools.is_dir() else []
+
+
+_s255_bundled = sorted(str(p) for p in scaffold._bundled_tools_dir().rglob("*"))
+try:
+    # 255a: a valid schema is checked, then copied into the user tools folder
+    _s255_p = _s255_write("s255good.json", _s255_schema("s255good"))
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema", str(_s255_p)])
+    _s255_dest = _s255_tools / "s255good.json"
+    check(_s255_rc == 0 and _s255_dest.is_file()
+          and json.loads(_s255_dest.read_text(encoding="utf-8")) == _s255_schema("s255good"),
+          f"255a: a valid schema lands in the user tools folder ({_s255_rc}, {_s255_out!r}, {_s255_err!r})")
+    check("Valid: s255good" in _s255_out and str(_s255_dest) in _s255_out,
+          f"255a: the report says it was valid and where it went ({_s255_out!r})")
+
+    # 255b: the tool picker lists it
+    _s255_win = scaffold.MainWindow()
+    _s255_win._show_picker()
+    _s255_names = [_s255_win.picker.table.item(r, 1).text()
+                   for r in range(_s255_win.picker.table.rowCount())
+                   if _s255_win.picker.table.item(r, 1)]
+    check(any("s255good" in n for n in _s255_names),
+          f"255b: the picker lists the imported tool ({_s255_names!r})")
+    _s255_win.close()
+    _s255_win.deleteLater()
+    app.processEvents()
+
+    # 255c: a different schema with the same file name gets its own name
+    _s255_p2 = _s255_write("s255good.json", _s255_schema("s255good", description="second"),
+                           folder=_s255_src / "other")
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema", str(_s255_p2)])
+    _s255_alt = _s255_tools / "s255good (from import).json"
+    check(_s255_rc == 0 and _s255_alt.is_file()
+          and json.loads(_s255_alt.read_text(encoding="utf-8"))["description"] == "second"
+          and json.loads(_s255_dest.read_text(encoding="utf-8")) == _s255_schema("s255good"),
+          f"255c: a name clash keeps the old file and names the new one apart "
+          f"({_s255_listing()!r}, {_s255_out!r})")
+
+    # 255d: importing the same schema again adds nothing
+    _s255_before = _s255_listing()
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema", str(_s255_p)])
+    check(_s255_rc == 0 and _s255_listing() == _s255_before and "already" in _s255_out.lower()
+          and str(_s255_dest) in _s255_out,
+          f"255d: a schema already imported isn't copied again ({_s255_listing()!r}, {_s255_out!r})")
+
+    # 255e: an invalid schema is refused with the --validate report; nothing is written
+    _s255_bad = _s255_write("s255bad.json", {"tool": "s255bad", "binary": "echo", "arguments": [
+        {"name": "X", "flag": "--x", "type": "bool"}]})
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema", str(_s255_bad)])
+    check(_s255_rc == 1 and f"Validation failed for {_s255_bad}:" in _s255_out
+          and _s255_listing() == _s255_before,
+          f"255e: an invalid schema isn't imported ({_s255_rc}, {_s255_out!r}, {_s255_listing()!r})")
+
+    # 255f: a missing file, no file, or two files is an error
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema", str(_s255_src / "nope.json")])
+    check(_s255_rc == 1 and "File not found" in _s255_err and _s255_listing() == _s255_before,
+          f"255f: a missing file is an error ({_s255_rc}, {_s255_err!r})")
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema"])
+    check(_s255_rc == 1 and "--import-schema" in _s255_err,
+          f"255f: no file prints usage ({_s255_rc}, {_s255_err!r})")
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema", str(_s255_p), str(_s255_p2)])
+    check(_s255_rc == 1 and "--import-schema" in _s255_err and _s255_listing() == _s255_before,
+          f"255f: two files print usage and import neither ({_s255_rc}, {_s255_err!r})")
+
+    # 255g: a schema not named .json is saved as .json, so the picker sees it
+    _s255_txt = _s255_write("s255txt.schema", _s255_schema("s255txt"))
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema", str(_s255_txt)])
+    check(_s255_rc == 0 and (_s255_tools / "s255txt.json").is_file(),
+          f"255g: imported as s255txt.json ({_s255_rc}, {_s255_listing()!r})")
+
+    # 255h: documented
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--help"])
+    check("--import-schema" in _s255_out, "255h: --help documents --import-schema")
+    check("--import-schema" in (scaffold.__doc__ or ""),
+          "255h: the module docstring's usage block lists --import-schema")
+
+    check(sorted(str(p) for p in scaffold._bundled_tools_dir().rglob("*")) == _s255_bundled,
+          "255i: the bundled tools folder is never written")
+finally:
+    scaffold._user_data_root = _s255_orig_data_root
+    shutil.rmtree(_s255_root, ignore_errors=True)
+
+
+# =====================================================================
+print("\n=== SECTION 256: Dropping a path onto a file or folder field fills it ===")
+# =====================================================================
+from PySide6.QtCore import QMimeData as _S256MimeData, QPointF as _S256PointF, QUrl as _S256Url
+from PySide6.QtGui import QDragEnterEvent as _S256DragEnter, QDropEvent as _S256Drop
+
+_s256_dir = Path(tempfile.mkdtemp(prefix="scaffold_s256_"))
+_s256_tool = _s256_dir / "s256t.json"
+_s256_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s256t", "binary": "echo",
+    "description": "Section 256 test tool",
+    "arguments": [
+        {"name": "Input", "flag": "--in", "type": "file"},
+        {"name": "Out dir", "flag": "--out-dir", "type": "directory"},
+        {"name": "Name", "flag": "--name", "type": "string"},
+    ],
+}), encoding="utf-8")
+_s256_txt = _s256_dir / "data.txt"
+_s256_txt.write_text("data", encoding="utf-8")
+_s256_other = _s256_dir / "other.json"
+_s256_other.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s256other", "binary": "echo",
+    "description": "A schema dropped in section 256",
+    "arguments": [{"name": "X", "flag": "--x", "type": "string"}],
+}), encoding="utf-8")
+_s256_folder = _s256_dir / "folder"
+_s256_folder.mkdir()
+
+_s256_win = scaffold.MainWindow(tool_path=str(_s256_tool))
+_s256_win.show()
+app.processEvents()
+
+
+def _s256_drop(widget, *paths):
+    """Drag local paths onto widget and drop them, through Qt's own event dispatch."""
+    mime = _S256MimeData()
+    mime.setUrls([_S256Url.fromLocalFile(str(p)) for p in paths])
+    pos = widget.rect().center()
+    enter = _S256DragEnter(pos, Qt.DropAction.CopyAction, mime,
+                           Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(widget, enter)
+    drop = _S256Drop(_S256PointF(pos), Qt.DropAction.CopyAction, mime,
+                     Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(widget, drop)
+    app.processEvents()
+
+
+def _s256_field(flag):
+    return _s256_win.form.fields[(_s256_win.form.GLOBAL, flag)]["widget"]
+
+
+def _s256_value(flag):
+    """The field's text, or "" when the form no longer has that field."""
+    field = _s256_win.form.fields.get((_s256_win.form.GLOBAL, flag))
+    return field["widget"]._line_edit.text() if field else ""
+
+
+def _s256_same(text, path):
+    return bool(text) and os.path.normcase(os.path.normpath(text)) == os.path.normcase(str(path))
+
+
+def _s256_reset():
+    _s256_win.form.reset_to_defaults()
+    app.processEvents()
+
+
+# 256a: a file dropped on a file field's text box fills it
+_s256_reset()
+_s256_drop(_s256_field("--in")._line_edit, _s256_txt)
+_s256_text = _s256_value("--in")
+check(_s256_same(_s256_text, _s256_txt),
+      f"256a: a dropped file fills the file field ({_s256_text!r})")
+check("--in" in _s256_win.form.build_command()[0],
+      f"256a: the command picks it up ({_s256_win.form.build_command()[0]!r})")
+
+# 256b: a .json dropped on a file field fills it too; it isn't opened as a schema
+_s256_reset()
+_s256_drop(_s256_field("--in")._line_edit, _s256_other)
+_s256_text = _s256_value("--in")
+check(_s256_same(_s256_text, _s256_other) and _s256_win.data["tool"] == "s256t",
+      f"256b: a .json dropped on a file field fills it ({_s256_text!r}, tool {_s256_win.data['tool']!r})")
+if _s256_win.data["tool"] != "s256t":
+    _s256_win._load_tool_path(str(_s256_tool))
+
+# 256c: the Browse button is part of the field
+_s256_reset()
+_s256_btn = _s256_field("--in").findChild(QPushButton)
+_s256_drop(_s256_btn, _s256_txt)
+_s256_text = _s256_value("--in")
+check(_s256_same(_s256_text, _s256_txt),
+      f"256c: a file dropped on the Browse button fills the field ({_s256_text!r})")
+
+# 256d: a folder dropped on a directory field fills it
+_s256_reset()
+_s256_drop(_s256_field("--out-dir")._line_edit, _s256_folder)
+_s256_text = _s256_value("--out-dir")
+check(_s256_same(_s256_text, _s256_folder),
+      f"256d: a dropped folder fills the directory field ({_s256_text!r})")
+
+# 256e: the wrong kind of path doesn't fill a field
+_s256_reset()
+_s256_drop(_s256_field("--in")._line_edit, _s256_folder)
+_s256_drop(_s256_field("--out-dir")._line_edit, _s256_txt)
+check(_s256_value("--in") == "" and _s256_value("--out-dir") == "",
+      "256e: a folder doesn't fill a file field, nor a file a directory field")
+
+# 256f: of several dropped paths, the first of the right kind is used
+_s256_reset()
+_s256_drop(_s256_field("--in")._line_edit, _s256_folder, _s256_txt, _s256_other)
+_s256_text = _s256_value("--in")
+check(_s256_same(_s256_text, _s256_txt),
+      f"256f: the first file among the dropped paths fills the field ({_s256_text!r})")
+
+# 256g: a drop anywhere else keeps today's behaviour: a schema opens
+if _s256_win.data["tool"] != "s256t":
+    _s256_win._load_tool_path(str(_s256_tool))
+_s256_drop(_s256_field("--name"), _s256_other)
+check(_s256_win.data is not None and _s256_win.data["tool"] == "s256other",
+      f"256g: a .json dropped on another field still opens it "
+      f"({_s256_win.data and _s256_win.data['tool']!r})")
+
+_s256_win.close()
+_s256_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s256_dir, ignore_errors=True)
+
+
+# =====================================================================
+print("\n=== SECTION 257: The output panel filters by stream and by text ===")
+# =====================================================================
+_s257_dir = Path(tempfile.mkdtemp(prefix="scaffold_s257_"))
+_s257_tool = _s257_dir / "s257t.json"
+_s257_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s257t", "binary": sys.executable,
+    "description": "Section 257 test tool",
+    "arguments": [
+        {"name": "Code", "flag": "-c", "type": "string",
+         "default": "import sys; print('real-out'); sys.stdout.flush(); "
+                    "print('real-err', file=sys.stderr); sys.stderr.flush(); "
+                    "print('real-out2')"},
+    ],
+}), encoding="utf-8")
+_s257_win = scaffold.MainWindow(tool_path=str(_s257_tool))
+_s257_win.show()
+app.processEvents()
+
+
+def _s257_shown():
+    """The non-empty output lines the panel shows."""
+    block, lines = _s257_win.output.document().firstBlock(), []
+    while block.isValid():
+        if block.isVisible() and block.text():
+            lines.append(block.text())
+        block = block.next()
+    return lines
+
+
+def _s257_filter(stream="", text="", regex=False):
+    """Set the output filter as a user would: pick a stream, tick Regex, type."""
+    combo = getattr(_s257_win, "_output_filter_stream", None)
+    if combo is None:
+        return
+    combo.setCurrentIndex(combo.findData(stream))
+    _s257_win._output_filter_regex.setChecked(regex)
+    _s257_win._output_filter_text.setText(text)
+    app.processEvents()
+
+
+def _s257_feed(*chunks):
+    """Buffer chunks as _on_stdout_ready/_on_stderr_ready do, then flush."""
+    for stream, text in chunks:
+        _s257_win._append_to_buffer(
+            text, scaffold.OUTPUT_FG if stream == "out" else scaffold.COLOR_WARN)
+    _s257_win._flush_output()
+    app.processEvents()
+
+
+def _s257_label():
+    label = getattr(_s257_win, "_output_filter_label", None)
+    return label.text() if label is not None else ""
+
+
+def _s257_row_hidden():
+    row = getattr(_s257_win, "_output_filter_widget", None)
+    return row.isHidden() if row is not None else None
+
+
+def _s257_wait_process(timeout=30):
+    deadline = time.time() + timeout
+    while (_s257_win.process is not None
+           and _s257_win.process.state() != QProcess.ProcessState.NotRunning
+           and time.time() < deadline):
+        app.processEvents()
+        time.sleep(0.01)
+    for _ in range(20):
+        app.processEvents()
+
+
+# 257a: the filter row: a stream choice, a text box and a Regex switch
+_s257_combo = getattr(_s257_win, "_output_filter_stream", None)
+check(_s257_combo is not None
+      and [_s257_combo.itemData(i) for i in range(_s257_combo.count())] == ["", "stdout", "stderr"],
+      "257a: the stream filter offers all output, stdout and stderr")
+check(_s257_row_hidden() is True, "257a: the filter row is hidden while the output is empty")
+
+_s257_win._clear_output()
+_s257_win._append_output("$ tool --go\n", scaffold.COLOR_CMD)
+_s257_feed(("out", "out one\nout two\n"), ("err", "err one\n"),
+           ("out", "mix"), ("err", "ed\n"), ("err", "WARN two\n"))
+_s257_win._append_output("--- Process exited with code 0 ---\n", scaffold.COLOR_OK)
+_s257_all = ["$ tool --go", "out one", "out two", "err one", "mixed", "WARN two",
+             "--- Process exited with code 0 ---"]
+_s257_plain = _s257_win.output.toPlainText()
+check(_s257_shown() == _s257_all, f"257a: unfiltered, every line shows ({_s257_shown()})")
+check(_s257_row_hidden() is False, "257a: the filter row shows once there is output")
+
+# 257b: a stream filter shows the lines that stream wrote, a mixed line under both
+_s257_filter(stream="stdout")
+check(_s257_shown() == ["out one", "out two", "mixed"],
+      f"257b: stdout shows only what the tool wrote to stdout ({_s257_shown()})")
+_s257_filter(stream="stderr")
+check(_s257_shown() == ["err one", "mixed", "WARN two"],
+      f"257b: stderr shows only what the tool wrote to stderr ({_s257_shown()})")
+
+# 257c: a text filter matches any line, case-insensitively like the output search
+_s257_filter(text="TWO")
+check(_s257_shown() == ["out two", "WARN two"], f"257c: text filter ({_s257_shown()})")
+_s257_filter(text="code 0")
+check(_s257_shown() == ["--- Process exited with code 0 ---"],
+      f"257c: Scaffold's own lines are filtered by text too ({_s257_shown()})")
+
+# 257d: stream and text together; filtering hides lines, it never removes them
+_s257_filter(stream="stderr", text="one")
+check(_s257_shown() == ["err one"], f"257d: stderr lines containing 'one' ({_s257_shown()})")
+check(_s257_win.output.toPlainText() == _s257_plain,
+      "257d: the filtered lines are still in the panel")
+
+# 257e: clearing the filter restores the full output
+_s257_filter()
+check(_s257_shown() == _s257_all and _s257_win.output.toPlainText() == _s257_plain,
+      f"257e: clearing the filter shows every line again ({_s257_shown()})")
+
+# 257f: output that arrives while the filter is on is filtered, not dropped
+_s257_filter(text="keep")
+_s257_feed(("out", "drop this\nkeep this\nkee"))
+check(_s257_shown() == ["keep this"], f"257f: new lines are filtered as they arrive ({_s257_shown()})")
+_s257_feed(("out", "p later\n"))
+check(_s257_shown() == ["keep this", "keep later"],
+      f"257f: a line finished by later output is filtered on its whole text ({_s257_shown()})")
+_s257_win._append_output("--- keep note ---\n", scaffold.COLOR_OK)
+_s257_win._append_output("--- other note ---\n", scaffold.COLOR_OK)
+check(_s257_shown() == ["keep this", "keep later", "--- keep note ---"],
+      f"257f: Scaffold's own new lines are filtered too ({_s257_shown()})")
+_s257_filter()
+check(all(line in _s257_shown() for line in
+          ("drop this", "keep this", "keep later", "--- keep note ---", "--- other note ---")),
+      f"257f: nothing that arrived while filtering was lost ({_s257_shown()})")
+
+# 257g: when the panel trims its oldest lines, each new line keeps its own stream
+_s257_win._clear_output()
+_s257_win.output.setMaximumBlockCount(6)
+_s257_filter(stream="stderr")
+_s257_feed(*[("out" if i % 2 else "err", f"line {i}\n") for i in range(10)])
+_s257_kept = _s257_win.output.toPlainText().split("\n")
+_s257_even = [t for t in _s257_kept if t and int(t.split()[1]) % 2 == 0]
+check(len(_s257_kept) == 6 and _s257_shown() == _s257_even,
+      f"257g: after trimming, stderr shows the stderr lines ({_s257_kept}, {_s257_shown()})")
+_s257_filter(stream="stdout")
+check(_s257_shown() == [t for t in _s257_kept if t and t not in _s257_even],
+      f"257g: and stdout the stdout lines ({_s257_shown()})")
+_s257_filter()
+_s257_win.output.setMaximumBlockCount(scaffold.OUTPUT_MAX_BLOCKS)
+
+# 257h: a regex filter, through the ReDoS guard and the bounded worker
+_s257_win._clear_output()
+_s257_feed(("out", "out1\nout22\nother\n"))
+_s257_filter(text=r"^out\d$", regex=True)
+check(_s257_shown() == ["out1"] and _s257_label() == "",
+      f"257h: a regex keeps the lines it matches ({_s257_shown()}, {_s257_label()!r})")
+_s257_filter(text="OUT1", regex=True)
+check(_s257_shown() == [], f"257h: a regex is case-sensitive as written ({_s257_shown()})")
+_s257_filter(text="(?i)OUT1", regex=True)
+check(_s257_shown() == ["out1"], f"257h: (?i) makes it case-insensitive ({_s257_shown()})")
+_s257_filter(text=r"(a+)+$", regex=True)
+check(_s257_shown() == ["out1", "out22", "other"] and "nested quantifier" in _s257_label(),
+      f"257h: a ReDoS-prone regex isn't used, and the row says why "
+      f"({_s257_shown()}, {_s257_label()!r})")
+_s257_filter(text="(", regex=True)
+check(_s257_shown() == ["out1", "out22", "other"] and _s257_label().startswith("Regex not used"),
+      f"257h: an invalid regex isn't used ({_s257_shown()}, {_s257_label()!r})")
+_s257_saved_pool = scaffold._get_regex_pool
+scaffold._get_regex_pool = lambda: None
+try:
+    _s257_filter(text=r"^out\d$", regex=True)
+    check(_s257_shown() == ["out1", "out22", "other"] and "unavailable" in _s257_label(),
+          f"257h: the regex runs in the bounded worker, not in the UI "
+          f"({_s257_shown()}, {_s257_label()!r})")
+finally:
+    scaffold._get_regex_pool = _s257_saved_pool
+_s257_filter()
+_s257_saved_max = scaffold.MAX_REGEX_SECONDS
+scaffold.MAX_REGEX_SECONDS = 0.0
+try:
+    _s257_filter(text=r"^out\d$", regex=True)
+    check(_s257_shown() == ["out1", "out22", "other"] and "timeout" in _s257_label(),
+          f"257h: a regex over its time budget isn't used ({_s257_shown()}, {_s257_label()!r})")
+finally:
+    scaffold.MAX_REGEX_SECONDS = _s257_saved_max
+_s257_filter()
+_s257_filter(text=r"^out\d$", regex=True)
+check(_s257_shown() == ["out1"] and _s257_label() == "",
+      f"257h: changing the filter tries the regex again ({_s257_shown()}, {_s257_label()!r})")
+
+# 257i: the output search only finds the lines the filter shows
+_s257_filter(text="out")
+_s257_win._output_search_bar.setText("o")
+app.processEvents()
+check(len(_s257_win._output_search_matches) == 2,
+      f"257i: search skips hidden lines ({_s257_win._output_search_matches})")
+_s257_filter()
+check(len(_s257_win._output_search_matches) == 3,
+      f"257i: clearing the filter searches every line again ({_s257_win._output_search_matches})")
+_s257_win._close_output_search()
+
+# 257j: after Clear, the row stays while a filter is on, so it can be cleared
+_s257_filter(text="x")
+_s257_win._clear_output()
+check(_s257_row_hidden() is False, "257j: the row stays after Clear while a filter is on")
+_s257_filter()
+check(_s257_row_hidden() is True, "257j: and hides once the filter is cleared")
+
+# 257k: a real run: stdout and stderr lines are told apart
+_s257_win._on_run_stop()
+_s257_wait_process()
+_s257_filter(stream="stderr")
+check(_s257_shown() == ["real-err"], f"257k: a run's stderr ({_s257_shown()})")
+_s257_filter(stream="stdout")
+check(_s257_shown() == ["real-out", "real-out2"], f"257k: a run's stdout ({_s257_shown()})")
+
+# 257l: Save Output writes every line, not only the filtered ones
+_s257_filter(stream="stderr")
+_s257_save = _s257_dir / "saved.txt"
+_s257_win._save_output(str(_s257_save))
+_s257_saved = _s257_save.read_text(encoding="utf-8") if _s257_save.exists() else ""
+check("real-out" in _s257_saved and "real-err" in _s257_saved,
+      f"257l: Save Output keeps the hidden lines ({_s257_saved!r})")
+_s257_filter()
+
+# 257m: a cascade step that loads a tool keeps the output and which stream wrote each line
+_s257_win._chain_preserve_output = True
+_s257_win._load_tool_path(str(_s257_tool))
+_s257_win._chain_preserve_output = False
+app.processEvents()
+_s257_filter(stream="stderr")
+check(_s257_shown() == ["real-err"],
+      f"257m: after the form is rebuilt, stderr still finds the earlier stderr ({_s257_shown()})")
+_s257_filter(stream="stdout")
+check(_s257_shown() == ["real-out", "real-out2"],
+      f"257m: and stdout the earlier stdout ({_s257_shown()})")
+_s257_filter()
+
+scaffold._reset_regex_pool()  # 257h started the in-process pool
+_s257_win.close()
+_s257_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s257_dir, ignore_errors=True)
+
+
+# =====================================================================
+print("\n=== SECTION 258: A keyboard Run between cascade steps still asks about dangerous flags ===")
+# =====================================================================
+_s258_dir = Path(tempfile.mkdtemp(prefix="scaffold_s258_"))
+_s258_log = _s258_dir / "argv.jsonl"
+_s258_script = _s258_dir / "s258_tool.py"
+_s258_script.write_text(
+    "import json, sys\n"
+    f"with open({str(_s258_log)!r}, 'a', encoding='utf-8') as f:\n"
+    "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n",
+    encoding="utf-8",
+)
+_s258_tool = _s258_dir / "s258t.json"
+_s258_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s258t", "binary": sys.executable,
+    "description": "Section 258 test tool",
+    "arguments": [
+        {"name": "Launch", "flag": "-c", "type": "string",
+         "default": f"import runpy; runpy.run_path({str(_s258_script)!r}, run_name='__main__')"},
+        {"name": "Force", "flag": "--force", "type": "boolean", "dangerous": True},
+    ],
+}), encoding="utf-8")
+_s258_win = scaffold.MainWindow(tool_path=str(_s258_tool))
+_s258_win.show()
+app.processEvents()
+_s258_win.form._set_field_value((_s258_win.form.GLOBAL, "--force"), True)
+app.processEvents()
+
+
+def _s258_keyboard_run_in(state):
+    """Press Ctrl+Enter while the cascade is in state, answering No; return (asked, runs)."""
+    asked = []
+    orig = QMessageBox.question
+
+    def _ask(*a, **kw):
+        asked.append(str(a[2]) if len(a) > 2 else "")
+        return QMessageBox.StandardButton.No
+
+    QMessageBox.question = _ask
+    _s258_win.cascade_dock._chain_state = state
+    try:
+        _s258_win._shortcut_run()
+        deadline = time.time() + 30
+        while (_s258_win.process is not None
+               and _s258_win.process.state() != QProcess.ProcessState.NotRunning
+               and time.time() < deadline):
+            app.processEvents()
+            time.sleep(0.01)
+        app.processEvents()
+    finally:
+        _s258_win.cascade_dock._chain_state = scaffold.CHAIN_IDLE
+        QMessageBox.question = orig
+    runs = _s258_log.read_text(encoding="utf-8").splitlines() if _s258_log.exists() else []
+    if _s258_log.exists():
+        _s258_log.unlink()
+    return asked, runs
+
+
+# 258a: between steps (LOADING: a step delay or the render wait) Ctrl+Enter asks
+_s258_asked, _s258_runs = _s258_keyboard_run_in(scaffold.CHAIN_LOADING)
+check(len(_s258_asked) == 1 and "--force" in _s258_asked[0] and _s258_runs == [],
+      f"258a: Ctrl+Enter while a cascade loads a step asks, and No runs nothing "
+      f"({_s258_asked!r}, {_s258_runs!r})")
+
+# 258b: while the cascade is paused it asks too
+_s258_asked, _s258_runs = _s258_keyboard_run_in(scaffold.CHAIN_PAUSED)
+check(len(_s258_asked) == 1 and "--force" in _s258_asked[0] and _s258_runs == [],
+      f"258b: Ctrl+Enter while a cascade is paused asks, and No runs nothing "
+      f"({_s258_asked!r}, {_s258_runs!r})")
+
+_s258_win.close()
+_s258_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s258_dir, ignore_errors=True)
+
+
+# =====================================================================
+print("\n=== SECTION 259: Escape in the output filter box doesn't stop the run ===")
+# =====================================================================
+_s259_dir = Path(tempfile.mkdtemp(prefix="scaffold_s259_"))
+_s259_tool = _s259_dir / "s259t.json"
+_s259_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s259t", "binary": sys.executable,
+    "description": "Section 259 test tool",
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string",
+                   "default": "import time; print('waiting', flush=True); time.sleep(20)"}],
+}), encoding="utf-8")
+_s259_win = scaffold.MainWindow(tool_path=str(_s259_tool))
+_s259_win.show()
+_s259_win.activateWindow()
+app.processEvents()
+
+
+def _s259_running():
+    return (_s259_win.process is not None
+            and _s259_win.process.state() != QProcess.ProcessState.NotRunning
+            and _s259_win.run_btn.text() == "Stop")
+
+
+_s259_win._on_run_stop()
+_s259_started = _s259_win.process is not None and _s259_win.process.waitForStarted(5000)
+app.processEvents()
+_s259_box = getattr(_s259_win, "_output_filter_text", None)
+if _s259_box is not None:
+    _s259_box.setText("abc")
+    _s259_box.setFocus()
+    app.processEvents()
+check(_s259_started and _s259_box is not None and _s259_box.hasFocus(),
+      "259: precondition: a run is going and the filter box has focus")
+
+# 259a: the first Escape clears the box and leaves the run alone
+_s259_win._shortcut_stop()
+app.processEvents()
+check(_s259_running() and _s259_box is not None and _s259_box.text() == "" and not _s259_box.hasFocus(),
+      f"259a: Escape in the filter box clears it and doesn't stop the run "
+      f"(running {_s259_running()}, text {_s259_box.text() if _s259_box else None!r})")
+
+# 259b: once focus has left the box, Escape stops the run as before
+_s259_win._shortcut_stop()
+app.processEvents()
+check(not _s259_running(), f"259b: the next Escape stops the run (button {_s259_win.run_btn.text()!r})")
+
+if _s259_win.process:
+    _s259_win.process.kill()
+    _s259_win.process.waitForFinished(5000)
+app.processEvents()
+_s259_win.close()
+_s259_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s259_dir, ignore_errors=True)
+
+
+# =====================================================================
+print("\n=== SECTION 260: The output filter stays on across a cascade step ===")
+# =====================================================================
+_s260_dir = Path(tempfile.mkdtemp(prefix="scaffold_s260_"))
+_s260_tool = _s260_dir / "s260t.json"
+_s260_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s260t", "binary": "echo",
+    "description": "Section 260 test tool",
+    "arguments": [{"name": "X", "flag": "--x", "type": "string"}],
+}), encoding="utf-8")
+_s260_win = scaffold.MainWindow(tool_path=str(_s260_tool))
+_s260_win.show()
+app.processEvents()
+
+
+def _s260_shown():
+    block, lines = _s260_win.output.document().firstBlock(), []
+    while block.isValid():
+        if block.isVisible() and block.text():
+            lines.append(block.text())
+        block = block.next()
+    return lines
+
+
+def _s260_feed(*chunks):
+    for stream, text in chunks:
+        _s260_win._append_to_buffer(
+            text, scaffold.OUTPUT_FG if stream == "out" else scaffold.COLOR_WARN)
+    _s260_win._flush_output()
+    app.processEvents()
+
+
+def _s260_next_step():
+    """Load the next step's tool as a cascade does: the form is rebuilt, the output kept."""
+    _s260_win._chain_preserve_output = True
+    _s260_win._load_tool_path(str(_s260_tool))
+    _s260_win._chain_preserve_output = False
+    app.processEvents()
+
+
+def _s260_filter_state():
+    return (_s260_win._output_filter_stream.currentData(), _s260_win._output_filter_text.text(),
+            _s260_win._output_filter_regex.isChecked())
+
+
+_s260_feed(("out", "step1 out\n"), ("err", "step1 err\n"), ("err", "step1 note\n"))
+_s260_win._output_filter_stream.setCurrentIndex(_s260_win._output_filter_stream.findData("stderr"))
+_s260_win._output_filter_text.setText("err")
+app.processEvents()
+check(_s260_shown() == ["step1 err"], f"260: precondition: the filter is on ({_s260_shown()})")
+
+# 260a: the next step keeps the filter, and it still applies to the kept output
+_s260_next_step()
+check(_s260_filter_state() == ("stderr", "err", False),
+      f"260a: the filter settings survive the step ({_s260_filter_state()})")
+check(_s260_shown() == ["step1 err"],
+      f"260a: the earlier output is still filtered ({_s260_shown()})")
+check(not _s260_win._output_filter_widget.isHidden(), "260a: the filter row is showing")
+
+# 260b: the next step's output is filtered as it arrives
+_s260_feed(("out", "step2 out\n"), ("err", "step2 err\n"))
+check(_s260_shown() == ["step1 err", "step2 err"],
+      f"260b: the new step's output is filtered too ({_s260_shown()})")
+
+# 260c: a regex filter survives too
+_s260_win._output_filter_stream.setCurrentIndex(0)
+_s260_win._output_filter_regex.setChecked(True)
+_s260_win._output_filter_text.setText(r"^step2 ")
+app.processEvents()
+_s260_next_step()
+check(_s260_filter_state() == ("", r"^step2 ", True) and _s260_shown() == ["step2 out", "step2 err"],
+      f"260c: a regex filter survives the step ({_s260_filter_state()}, {_s260_shown()})")
+
+scaffold._reset_regex_pool()  # 260c started the in-process pool
+_s260_win.close()
+_s260_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s260_dir, ignore_errors=True)
+
+
+# =====================================================================
+print("\n=== SECTION 261: --import-schema says when it takes a shipped tool's place ===")
+# =====================================================================
+
+
+def _s261_main(argv):
+    """Run scaffold.main() in-process; returns (exit code, stdout, stderr)."""
+    saved = sys.argv[:]
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    sys.argv = ["scaffold.py", *argv]
+    try:
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            try:
+                scaffold.main()
+                rc = 0
+            except SystemExit as exc:
+                rc = exc.code if isinstance(exc.code, int) else 1
+            except Exception as exc:  # e.g. fell through to the GUI launch
+                rc = -1
+                err_buf.write(f"{type(exc).__name__}: {exc}")
+    finally:
+        sys.argv = saved
+    return rc, out_buf.getvalue(), err_buf.getvalue()
+
+
+def _s261_schema(tool):
+    return json.dumps({"_format": "scaffold_schema", "tool": tool, "binary": "echo",
+                       "description": "Section 261 test tool",
+                       "arguments": [{"name": "Message", "flag": "--msg", "type": "string"}]})
+
+
+_s261_root = Path(tempfile.mkdtemp(prefix="scaffold_s261_"))
+_s261_orig_data_root = scaffold._user_data_root
+_s261_orig_bundled_root = scaffold._bundled_root
+# Stand-ins for the user data folder and Scaffold's own files, so the suite
+# writes nowhere real and the shipped tool's name is known.
+scaffold._user_data_root = lambda: _s261_root / "data"
+scaffold._bundled_root = lambda: _s261_root / "bundled"
+_s261_shipped = _s261_root / "bundled" / "tools" / "network" / "s261net.json"
+_s261_shipped.parent.mkdir(parents=True)
+_s261_shipped.write_text(_s261_schema("s261net"), encoding="utf-8")
+(_s261_root / "src").mkdir()
+try:
+    # 261a: importing a schema with a shipped tool's file name says it hides that tool
+    _s261_p = _s261_root / "src" / "s261net.json"
+    _s261_p.write_text(_s261_schema("s261 community"), encoding="utf-8")
+    _s261_rc, _s261_out, _s261_err = _s261_main(["--import-schema", str(_s261_p)])
+    _s261_dest = _s261_root / "data" / "tools" / "s261net.json"
+    check(_s261_rc == 0 and _s261_dest.is_file() and "Imported to" in _s261_out,
+          f"261a: the import still happens ({_s261_rc}, {_s261_out!r}, {_s261_err!r})")
+    _s261_note = _s261_out.split("Imported to", 1)[-1].split("\n", 1)[-1]
+    check("s261net.json" in _s261_note and str(_s261_dest) in _s261_note,
+          f"261a: a note names the shipped tool it hides and the file to delete ({_s261_out!r})")
+
+    # 261b: a name no shipped tool uses gets no note
+    _s261_p = _s261_root / "src" / "s261other.json"
+    _s261_p.write_text(_s261_schema("s261other"), encoding="utf-8")
+    _s261_rc, _s261_out, _s261_err = _s261_main(["--import-schema", str(_s261_p)])
+    check(_s261_rc == 0 and _s261_out.strip().count("\n") == 1,
+          f"261b: no note when nothing is hidden ({_s261_out!r})")
+finally:
+    scaffold._user_data_root = _s261_orig_data_root
+    scaffold._bundled_root = _s261_orig_bundled_root
+    shutil.rmtree(_s261_root, ignore_errors=True)
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
