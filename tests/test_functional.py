@@ -37823,6 +37823,91 @@ check(_s269_kept is None, f"269c: no command kept after the run ({_s269_kept!r})
 
 
 # =====================================================================
+# Section 270
+# =====================================================================
+print("\n=== SECTION 270: A condition left out of place by an edit stops Save and Run ===")
+
+_p2_win._load_tool_path(str(_p2_tool))  # _p2_gui reads the output panel
+
+
+def _s270_cleared_first_tool():
+    # The picker cleared step 1's tool: step 2's exit-code condition now has
+    # no step before it
+    _p2_dock._slots[0]["tool_path"] = None
+
+
+def _s270_dropped_capture():
+    # The capture editor removed the capture step 2's condition tests
+    _p2_dock._slots[0]["captures"] = []
+
+
+_s270_cases = {
+    "an exit-code condition with no step before it": (
+        _p2_cascade({"values": {"--label": "one"}},
+                    {"values": {"--label": "two"}, "run_if": {"exit_code": 0}}),
+        _s270_cleared_first_tool, "first step has none"),
+    "a capture condition whose capture is gone": (
+        _p2_cascade({"values": {"--label": "one"},
+                     "captures": [{"name": "tok", "source": "stdout_tail"}]},
+                    {"values": {"--label": "two"},
+                     "skip_if": {"capture": "tok", "matches": "x"}}),
+        _s270_dropped_capture, "'tok', which no earlier step defines"),
+}
+_s270_orig_get_text = scaffold.QInputDialog.getText
+
+
+def _s270_save(name):
+    """Save the sidebar as name; returns (warnings, getText prompts, file)."""
+    prompts = []
+
+    def get_text(*a, **kw):
+        prompts.append(a[2] if len(a) > 2 else "")
+        return (name, True) if len(prompts) == 1 else ("", True)
+    path = scaffold._cascades_dir() / f"{name}.json"
+    scaffold.QInputDialog.getText = staticmethod(get_text)
+    try:
+        with _patch_qmb("warning") as warns:
+            _p2_dock._on_save_cascade_file()
+        saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    finally:
+        scaffold.QInputDialog.getText = _s270_orig_get_text
+        path.unlink(missing_ok=True)
+    return warns, prompts, saved
+
+
+for _s270_what, (_s270_data, _s270_edit, _s270_why) in _s270_cases.items():
+    # 270a: Save says what's wrong before asking for a name, and writes nothing
+    _p2_dock._import_cascade_data(json.loads(json.dumps(_s270_data)))
+    _s270_edit()
+    _s270_warns, _s270_prompts, _s270_saved = _s270_save("s270_refused")
+    check(_s270_saved is None and not _s270_prompts and len(_s270_warns) == 1
+          and _s270_why in _s270_warns[0][1] and "step 2" in _s270_warns[0][1],
+          f"270a: {_s270_what}: Save refuses ({_s270_warns!r}, {_s270_prompts!r}, "
+          f"saved={_s270_saved is not None})")
+
+    # 270b: Run says what's wrong and runs nothing
+    _s270 = _p2_gui(_s270_data, before=_s270_edit)
+    check(_s270["rows"] == [] and len(_s270["boxes"]) == 1
+          and _s270_why in _s270["boxes"][0][1] and _s270["state"] == scaffold.CHAIN_IDLE,
+          f"270b: {_s270_what}: Run refuses ({_p2_labels(_s270['rows'])!r}, {_s270['boxes']!r})")
+
+# 270c: conditions in place still save, and the saved file loads
+_p2_dock._import_cascade_data(_p2_cascade(
+    {"values": {"--label": "one"}, "captures": [{"name": "tok", "source": "stdout_tail"}]},
+    {"values": {"--label": "two"}, "run_if": {"exit_code": [0, 1]}},
+    {"values": {"--label": "three"}, "skip_if": {"capture": "tok", "matches": "x"}},
+))
+_s270_warns, _s270_prompts, _s270_saved = _s270_save("s270_saved")
+try:
+    _p2_dock._parse_cascade_data(_s270_saved)
+    _s270_loads = True
+except (TypeError, ValueError) as _s270_e:
+    _s270_loads = repr(_s270_e)
+check(not _s270_warns and _s270_saved is not None and _s270_loads is True,
+      f"270c: conditions in place save and load ({_s270_warns!r}, {_s270_loads!r})")
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
