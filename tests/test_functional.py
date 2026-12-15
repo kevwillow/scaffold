@@ -35993,6 +35993,137 @@ check("--validate-schema" in (scaffold.__doc__ or ""),
 
 
 # =====================================================================
+print("\n=== SECTION 255: --import-schema adds a checked schema to the user tools folder ===")
+# =====================================================================
+
+
+def _s255_main(argv):
+    """Run scaffold.main() in-process; returns (exit code, stdout, stderr)."""
+    saved = sys.argv[:]
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    sys.argv = ["scaffold.py", *argv]
+    try:
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            try:
+                scaffold.main()
+                rc = 0
+            except SystemExit as exc:
+                rc = exc.code if isinstance(exc.code, int) else 1
+            except Exception as exc:  # e.g. fell through to the GUI launch
+                rc = -1
+                err_buf.write(f"{type(exc).__name__}: {exc}")
+    finally:
+        sys.argv = saved
+    return rc, out_buf.getvalue(), err_buf.getvalue()
+
+
+_s255_root = Path(tempfile.mkdtemp(prefix="scaffold_s255_"))
+_s255_src = _s255_root / "src"
+_s255_src.mkdir()
+_s255_tools = _s255_root / "data" / "tools"
+_s255_orig_data_root = scaffold._user_data_root
+# In source mode the user data folder is the repo itself; keep the suite out of it.
+scaffold._user_data_root = lambda: _s255_root / "data"
+
+
+def _s255_schema(tool, **extra):
+    return {"_format": "scaffold_schema", "tool": tool, "binary": "echo",
+            "description": "Section 255 test tool",
+            "arguments": [{"name": "Message", "flag": "--msg", "type": "string"}], **extra}
+
+
+def _s255_write(name, data, folder=None):
+    p = (folder or _s255_src) / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, indent=4), encoding="utf-8")
+    return p
+
+
+def _s255_listing():
+    return sorted(p.name for p in _s255_tools.iterdir()) if _s255_tools.is_dir() else []
+
+
+_s255_bundled = sorted(str(p) for p in scaffold._bundled_tools_dir().rglob("*"))
+try:
+    # 255a: a valid schema is checked, then copied into the user tools folder
+    _s255_p = _s255_write("s255good.json", _s255_schema("s255good"))
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema", str(_s255_p)])
+    _s255_dest = _s255_tools / "s255good.json"
+    check(_s255_rc == 0 and _s255_dest.is_file()
+          and json.loads(_s255_dest.read_text(encoding="utf-8")) == _s255_schema("s255good"),
+          f"255a: a valid schema lands in the user tools folder ({_s255_rc}, {_s255_out!r}, {_s255_err!r})")
+    check("Valid: s255good" in _s255_out and str(_s255_dest) in _s255_out,
+          f"255a: the report says it was valid and where it went ({_s255_out!r})")
+
+    # 255b: the tool picker lists it
+    _s255_win = scaffold.MainWindow()
+    _s255_win._show_picker()
+    _s255_names = [_s255_win.picker.table.item(r, 1).text()
+                   for r in range(_s255_win.picker.table.rowCount())
+                   if _s255_win.picker.table.item(r, 1)]
+    check(any("s255good" in n for n in _s255_names),
+          f"255b: the picker lists the imported tool ({_s255_names!r})")
+    _s255_win.close()
+    _s255_win.deleteLater()
+    app.processEvents()
+
+    # 255c: a different schema with the same file name gets its own name
+    _s255_p2 = _s255_write("s255good.json", _s255_schema("s255good", description="second"),
+                           folder=_s255_src / "other")
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema", str(_s255_p2)])
+    _s255_alt = _s255_tools / "s255good (from import).json"
+    check(_s255_rc == 0 and _s255_alt.is_file()
+          and json.loads(_s255_alt.read_text(encoding="utf-8"))["description"] == "second"
+          and json.loads(_s255_dest.read_text(encoding="utf-8")) == _s255_schema("s255good"),
+          f"255c: a name clash keeps the old file and names the new one apart "
+          f"({_s255_listing()!r}, {_s255_out!r})")
+
+    # 255d: importing the same schema again adds nothing
+    _s255_before = _s255_listing()
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema", str(_s255_p)])
+    check(_s255_rc == 0 and _s255_listing() == _s255_before and "already" in _s255_out.lower()
+          and str(_s255_dest) in _s255_out,
+          f"255d: a schema already imported isn't copied again ({_s255_listing()!r}, {_s255_out!r})")
+
+    # 255e: an invalid schema is refused with the --validate report; nothing is written
+    _s255_bad = _s255_write("s255bad.json", {"tool": "s255bad", "binary": "echo", "arguments": [
+        {"name": "X", "flag": "--x", "type": "bool"}]})
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema", str(_s255_bad)])
+    check(_s255_rc == 1 and f"Validation failed for {_s255_bad}:" in _s255_out
+          and _s255_listing() == _s255_before,
+          f"255e: an invalid schema isn't imported ({_s255_rc}, {_s255_out!r}, {_s255_listing()!r})")
+
+    # 255f: a missing file, no file, or two files is an error
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema", str(_s255_src / "nope.json")])
+    check(_s255_rc == 1 and "File not found" in _s255_err and _s255_listing() == _s255_before,
+          f"255f: a missing file is an error ({_s255_rc}, {_s255_err!r})")
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema"])
+    check(_s255_rc == 1 and "--import-schema" in _s255_err,
+          f"255f: no file prints usage ({_s255_rc}, {_s255_err!r})")
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema", str(_s255_p), str(_s255_p2)])
+    check(_s255_rc == 1 and "--import-schema" in _s255_err and _s255_listing() == _s255_before,
+          f"255f: two files print usage and import neither ({_s255_rc}, {_s255_err!r})")
+
+    # 255g: a schema not named .json is saved as .json, so the picker sees it
+    _s255_txt = _s255_write("s255txt.schema", _s255_schema("s255txt"))
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--import-schema", str(_s255_txt)])
+    check(_s255_rc == 0 and (_s255_tools / "s255txt.json").is_file(),
+          f"255g: imported as s255txt.json ({_s255_rc}, {_s255_listing()!r})")
+
+    # 255h: documented
+    _s255_rc, _s255_out, _s255_err = _s255_main(["--help"])
+    check("--import-schema" in _s255_out, "255h: --help documents --import-schema")
+    check("--import-schema" in (scaffold.__doc__ or ""),
+          "255h: the module docstring's usage block lists --import-schema")
+
+    check(sorted(str(p) for p in scaffold._bundled_tools_dir().rglob("*")) == _s255_bundled,
+          "255i: the bundled tools folder is never written")
+finally:
+    scaffold._user_data_root = _s255_orig_data_root
+    shutil.rmtree(_s255_root, ignore_errors=True)
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
