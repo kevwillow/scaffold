@@ -10169,8 +10169,9 @@ class CascadeSidebar(QDockWidget):
         its resolved value.
 
         Leaves the buffer unchanged if there are no {name} tokens
-        that match defined captures. Unset captures fall through
-        to substitute_captures' existing empty-string behavior.
+        that match defined captures. An empty or unset capture is
+        substituted as empty text: quoted ("{name}") it passes an
+        empty argument, unquoted it would remove one, so that halts.
         """
         if not self._chain_variable_values and not self._chain_capture_names:
             return
@@ -10191,6 +10192,8 @@ class CascadeSidebar(QDockWidget):
             if name not in self._chain_variable_values:
                 continue  # unset — let _substitute_captures handle (becomes empty)
             value = str(self._chain_variable_values[name])
+            if not value.strip():
+                continue  # empty — the in-context check below decides
             try:
                 tokens = _split_extra_flags(value)
             except ValueError as exc:
@@ -10225,7 +10228,9 @@ class CascadeSidebar(QDockWidget):
         # placeholder for every capture shows how many tokens the user's
         # text should produce; the real substitution must produce the same.
         placeholder_text, _ = substitute_captures(
-            original, {name: "x" for name in self._chain_variable_values}, names
+            original,
+            dict.fromkeys(self._chain_variable_values if names is None else names, "x"),
+            names,
         )
         try:
             expected = len(_split_extra_flags(placeholder_text))
@@ -10237,7 +10242,19 @@ class CascadeSidebar(QDockWidget):
             except ValueError:
                 actual = None
             if actual != expected:
+                blank = next((m.group(1) for m in pattern.finditer(original)
+                              if (names is None or m.group(1) in names)
+                              and not str(self._chain_variable_values.get(m.group(1), "")).strip()),
+                             None)
                 self._cascade_finish_status = "error_halted"
+                if blank is not None and actual is not None and actual < expected:
+                    state = "is empty" if blank in self._chain_variable_values else "was not set"
+                    self._chain_cleanup(
+                        f"Cascade stopped: capture '{blank}' {state}, which removes an "
+                        f"argument from the extra flags (quote it, as \"{{{blank}}}\", "
+                        f"to pass an empty value)"
+                    )
+                    return
                 self._chain_cleanup(
                     "Cascade stopped: a capture changed how the extra flags "
                     f"split into arguments ({expected} expected, got "
