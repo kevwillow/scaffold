@@ -37068,6 +37068,161 @@ check(_s263_h["rc"] == 3 and [s.get("error") for s in _s263_steps] == ["timed_ou
 
 
 # =====================================================================
+# Section 264
+# =====================================================================
+print("\n=== SECTION 264: on_error stops, continues or retries a failed step ===")
+
+_p2_win._load_tool_path(str(_p2_tool))  # _p2_gui reads the output panel
+
+
+def _s264_counter():
+    return str(_p2_dir / f"counter{_p2_next()}.txt")
+
+
+# 264a: "continue" goes on past a failed step even with the Err toggle on
+_s264 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "bad", "--exit": "3"}, "on_error": "continue"},
+    {"values": {"--label": "next"}},
+    stop_on_error=True,
+))
+check(_p2_labels(_s264["rows"]) == ["bad", "next"] and _s264["status"] == "completed",
+      f"264a: continue runs the next step under Err ({_p2_labels(_s264['rows'])!r}, {_s264['status']!r})")
+
+# 264b: "stop" halts after a failed step even with the Err toggle off
+_s264 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "bad", "--exit": "3"}, "on_error": "stop"},
+    {"values": {"--label": "next"}},
+))
+check(_p2_labels(_s264["rows"]) == ["bad"] and _s264["status"] == "error_halted"
+      and "step 1" in _s264["message"] and "3" in _s264["message"],
+      f"264b: stop halts at the failed step ({_p2_labels(_s264['rows'])!r}, {_s264['message']!r})")
+
+# 264c: "stop" counts a timeout as a failure
+_s264 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "slow", "--sleep": "20"}, "timeout": 1, "on_error": "stop"},
+    {"values": {"--label": "next"}},
+))
+check(_p2_labels(_s264["rows"]) == ["slow"] and _s264["status"] == "error_halted"
+      and "timed out" in _s264["message"],
+      f"264c: a timed-out step stops the cascade ({_s264['message']!r})")
+
+# 264d: "retry" runs the step again until it passes, then goes on
+_s264_c = _s264_counter()
+_s264 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "flaky", "--counter": _s264_c, "--fail-times": "2"},
+     "on_error": "retry", "retry_count": 2},
+    {"values": {"--label": "next"}},
+))
+check(_p2_labels(_s264["rows"]) == ["flaky", "flaky", "flaky", "next"]
+      and _s264["status"] == "completed",
+      f"264d: two failures, two retries, then the next step "
+      f"({_p2_labels(_s264['rows'])!r}, {_s264['status']!r})")
+check(any("retry 1 of 2" in l for l in _s264["lines"])
+      and any("retry 2 of 2" in l for l in _s264["lines"]),
+      f"264d: each retry is announced ({_s264['lines']!r})")
+
+# 264e: retries that run out stop the cascade
+_s264_c = _s264_counter()
+_s264 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "broken", "--counter": _s264_c, "--fail-times": "9"},
+     "on_error": "retry", "retry_count": 2},
+    {"values": {"--label": "next"}},
+))
+check(_p2_labels(_s264["rows"]) == ["broken"] * 3 and _s264["status"] == "error_halted"
+      and "3 attempts" in _s264["message"],
+      f"264e: three failed attempts stop the cascade "
+      f"({_p2_labels(_s264['rows'])!r}, {_s264['message']!r})")
+
+# 264f: retry_delay waits before each attempt
+_s264_c = _s264_counter()
+_s264_t0 = time.time()
+_p2_gui(_p2_cascade(
+    {"values": {"--label": "wait", "--counter": _s264_c, "--fail-times": "1"},
+     "on_error": "retry", "retry_count": 1, "retry_delay": 2},
+))
+check(time.time() - _s264_t0 >= 2,
+      f"264f: a 2 second retry_delay is waited ({time.time() - _s264_t0:.1f}s)")
+
+# 264g: only the attempt that counts sets the step's captures
+_s264_c = _s264_counter()
+_p2_gui(_p2_cascade(
+    {"values": {"--label": "flaky", "--counter": _s264_c, "--fail-times": "1"},
+     "on_error": "retry", "retry_count": 1,
+     "captures": [{"name": "code", "source": "exit_code"}]},
+    {"values": {"--label": "got {code}"}},
+))
+_s264_rows = _p2_labels(_p2_rows())
+_s264_hist = _p2_win._load_cascade_history()[0]["steps"]
+check([s.get("attempts") for s in _s264_hist] == [2, None]
+      and _s264_hist[0].get("captures") == {"code": "0"},
+      f"264g: history keeps one record per step, with its attempts and the last "
+      f"attempt's captures ({_s264_hist!r})")
+
+# 264h: without on_error, the Err toggle decides as before
+_s264 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "bad", "--exit": "3"}},
+    {"values": {"--label": "next"}},
+    stop_on_error=True,
+))
+check(_p2_labels(_s264["rows"]) == ["bad"] and _s264["status"] == "error_halted",
+      f"264h: no on_error, Err on: halts as before ({_p2_labels(_s264['rows'])!r})")
+
+# 264i: a retried dangerous step is asked about once
+_s264_asked = []
+_s264_orig_q = QMessageBox.question
+
+
+def _s264_yes(*a, **kw):
+    _s264_asked.append(a[1] if len(a) > 1 else "")
+    return QMessageBox.StandardButton.Yes
+
+
+QMessageBox.question = _s264_yes
+try:
+    _s264_c = _s264_counter()
+    _s264 = _p2_gui(_p2_cascade(
+        {"values": {"--label": "risky", "--force": True, "--counter": _s264_c,
+                    "--fail-times": "1"},
+         "on_error": "retry", "retry_count": 1},
+    ))
+finally:
+    QMessageBox.question = _s264_orig_q
+check(_p2_labels(_s264["rows"]) == ["risky", "risky"] and len(_s264_asked) == 1,
+      f"264i: two attempts, one question ({_p2_labels(_s264['rows'])!r}, {_s264_asked!r})")
+
+# 264j: a step the user stops is not retried
+_s264 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "hung", "--sleep": "20"}, "on_error": "retry", "retry_count": 3},
+    {"values": {"--label": "next"}},
+), wait=False)
+_s264_deadline = time.time() + 30
+while (_p2_win.process is None
+       or _p2_win.process.state() != QProcess.ProcessState.Running) \
+        and time.time() < _s264_deadline:
+    app.processEvents()
+    time.sleep(0.01)
+_p2_win._on_run_stop()
+_p2_wait(_p2_dock)
+_s264_rows = _p2_labels(_p2_rows())
+check(_s264_rows == ["hung"] and _p2_dock._cascade_finish_status == "error_halted",
+      f"264j: stopping the step stops the cascade, no retry "
+      f"({_s264_rows!r}, {_p2_dock._cascade_finish_status!r})")
+
+# 264k: headless retries too, records the attempts, and says so on stderr
+_s264_c = _s264_counter()
+_s264_h = _p2_headless(_p2_cascade(
+    {"values": {"--label": "flaky", "--counter": _s264_c, "--fail-times": "1"},
+     "on_error": "retry", "retry_count": 1},
+    {"values": {"--label": "next"}},
+))
+_s264_steps = (_s264_h["summary"] or {}).get("steps", [])
+check(_s264_h["rc"] == 0 and [s.get("attempts") for s in _s264_steps] == [2, None]
+      and "retry 1 of 1" in _s264_h["err"],
+      f"264k: headless retries, exits 0, records attempts "
+      f"({_s264_h['rc']}, {_s264_steps!r}, {_s264_h['err'][-200:]!r})")
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
