@@ -8300,6 +8300,149 @@ class CascadeCaptureDefinitionDialog(QDialog):
         return list(self._result_captures)
 
 
+class CascadeStepOptionsDialog(QDialog):
+    """Modal dialog for one cascade step's options: timeout, on error, run if / skip if."""
+
+    def __init__(self, options: dict, earlier_captures: list[str], slot_number: int = 1,
+                 parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Step Options \u2014 Step {slot_number}")
+        self.setMinimumWidth(420)
+        self._slot_number = slot_number
+        self._result_options: dict = {}
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        layout.addLayout(form)
+
+        self.timeout_spin = QSpinBox()
+        self.timeout_spin.setRange(0, 99999)
+        self.timeout_spin.setSuffix("s")
+        self.timeout_spin.setSpecialValueText("the tool's Timeout")
+        self.timeout_spin.setValue(options.get("timeout", 0))
+        self.timeout_spin.setToolTip("Kill this step after this many seconds, in place of the "
+                                     "tool's Timeout setting. A timeout counts as a failure.")
+        form.addRow("Timeout:", self.timeout_spin)
+
+        self.on_error_combo = QComboBox()
+        for label, value in (("the Err toggle decides", None), ("stop the cascade", "stop"),
+                             ("continue with the next step", "continue"),
+                             ("retry this step", "retry")):
+            self.on_error_combo.addItem(label, value)
+        self.on_error_combo.setCurrentIndex(self.on_error_combo.findData(options.get("on_error")))
+        self.on_error_combo.setToolTip("What a failure does: a non-zero exit, a crash or a timeout.")
+        form.addRow("On error:", self.on_error_combo)
+        self.retry_count_spin = QSpinBox()
+        self.retry_count_spin.setRange(1, 10)
+        self.retry_count_spin.setValue(options.get("retry_count", 1))
+        self.retry_count_spin.setToolTip("Retries after the first attempt; when the last one "
+                                         "still fails, the cascade stops.")
+        form.addRow("Retries:", self.retry_count_spin)
+        self.retry_delay_spin = QSpinBox()
+        self.retry_delay_spin.setRange(0, 3600)
+        self.retry_delay_spin.setSuffix("s")
+        self.retry_delay_spin.setValue(options.get("retry_delay", 0))
+        self.retry_delay_spin.setToolTip("Seconds to wait before each retry.")
+        form.addRow("Retry delay:", self.retry_delay_spin)
+
+        self.condition_combo = QComboBox()
+        for label, value in (("always run", None), ("run only if", "run_if"),
+                             ("skip if", "skip_if")):
+            self.condition_combo.addItem(label, value)
+        cond_key = next((k for k in ("run_if", "skip_if") if k in options), None)
+        cond = options.get(cond_key) or {}
+        self.condition_combo.setCurrentIndex(self.condition_combo.findData(cond_key))
+        form.addRow("This step:", self.condition_combo)
+        self.test_combo = QComboBox()
+        self.test_combo.addItem("the previous step's exit code is", "exit_code")
+        self.test_combo.addItem("a capture matches a regex", "capture")
+        self.test_combo.setCurrentIndex(self.test_combo.findData(
+            "capture" if "capture" in cond else "exit_code"))
+        self.test_combo.setToolTip("The previous step is the last one that ran; a crash or "
+                                   "timeout matches no exit code. A capture that isn't set "
+                                   "never matches.")
+        form.addRow("When:", self.test_combo)
+        self.exit_codes_edit = QLineEdit()
+        codes = cond.get("exit_code")
+        if codes is not None:
+            self.exit_codes_edit.setText(", ".join(
+                str(c) for c in (codes if isinstance(codes, list) else [codes])))
+        self.exit_codes_edit.setPlaceholderText("0, or a list such as 0, 1")
+        form.addRow("Exit codes:", self.exit_codes_edit)
+        self.capture_combo = QComboBox()
+        self.capture_combo.addItems(earlier_captures)
+        if cond.get("capture") in earlier_captures:
+            self.capture_combo.setCurrentText(cond["capture"])
+        self.capture_combo.setToolTip("Captures defined by earlier steps.")
+        form.addRow("Capture:", self.capture_combo)
+        self.matches_edit = QLineEdit(cond.get("matches", ""))
+        self.matches_edit.setMaxLength(200)
+        self.matches_edit.setPlaceholderText("regular expression, searched in the value")
+        form.addRow("Matches:", self.matches_edit)
+
+        for combo in (self.on_error_combo, self.condition_combo, self.test_combo):
+            combo.currentIndexChanged.connect(self._update_enabled)
+        self._update_enabled()
+
+        btn_box = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        btn_box.accepted.connect(self._on_accept)
+        btn_box.rejected.connect(self.reject)
+        layout.addWidget(btn_box)
+
+    def _update_enabled(self) -> None:
+        retry = self.on_error_combo.currentData() == "retry"
+        self.retry_count_spin.setEnabled(retry)
+        self.retry_delay_spin.setEnabled(retry)
+        conditional = self.condition_combo.currentData() is not None
+        test = self.test_combo.currentData()
+        self.test_combo.setEnabled(conditional)
+        self.exit_codes_edit.setEnabled(conditional and test == "exit_code")
+        self.capture_combo.setEnabled(conditional and test == "capture")
+        self.matches_edit.setEnabled(conditional and test == "capture")
+
+    def _built_options(self) -> dict:
+        """The options the fields describe; ValueError says what is wrong."""
+        options: dict = {}
+        if self.timeout_spin.value():
+            options["timeout"] = self.timeout_spin.value()
+        on_error = self.on_error_combo.currentData()
+        if on_error:
+            options["on_error"] = on_error
+        if on_error == "retry":
+            # Defaults (1 retry, no delay) aren't stored
+            if self.retry_count_spin.value() != 1:
+                options["retry_count"] = self.retry_count_spin.value()
+            if self.retry_delay_spin.value():
+                options["retry_delay"] = self.retry_delay_spin.value()
+        cond_key = self.condition_combo.currentData()
+        if cond_key and self.test_combo.currentData() == "exit_code":
+            if self._slot_number == 1:
+                raise ValueError("the first step has no previous step, so it can't "
+                                 "test an exit code")
+            try:
+                codes = [int(part) for part in self.exit_codes_edit.text().split(",")]
+            except ValueError:
+                raise ValueError("exit codes must be whole numbers separated by commas") from None
+            options[cond_key] = {"exit_code": codes[0] if len(codes) == 1 else codes}
+        elif cond_key:
+            if not self.capture_combo.currentText():
+                raise ValueError("no earlier step defines a capture to test")
+            options[cond_key] = {"capture": self.capture_combo.currentText(),
+                                 "matches": self.matches_edit.text()}
+        return _parse_step_options(options)
+
+    def _on_accept(self) -> None:
+        try:
+            self._result_options = self._built_options()
+        except ValueError as exc:
+            QMessageBox.warning(self, "Invalid Step Options", _no_markup(str(exc), limit=None))
+            return
+        self.accept()
+
+    def get_options(self) -> dict:
+        return dict(self._result_options)
+
+
 # ---------------------------------------------------------------------------
 # Cascade sidebar dock widget
 # ---------------------------------------------------------------------------
@@ -8670,6 +8813,28 @@ def _condition_text(cond: dict) -> str:
         return (f"previous exit code is one of {codes}" if len(codes) > 1
                 else f"previous exit code is {codes[0]}")
     return f"capture {cond['capture']} matches {cond['matches']!r}"
+
+
+def _step_options_text(slot: dict, *, at_run_time: bool = False) -> str:
+    """A step's options in words, for the dry run and its options button.
+
+    With at_run_time, conditions say they are decided at run time (a dry
+    run has nothing to test them on).
+    """
+    options = []
+    if "timeout" in slot:
+        options.append(f"timeout {slot['timeout']}s")
+    if slot.get("on_error") == "retry":
+        count, delay = slot.get("retry_count", 1), slot.get("retry_delay", 0)
+        options.append(f"on_error retry ({count} time{'s' if count != 1 else ''}"
+                       + (f", {delay}s apart)" if delay else ")"))
+    elif "on_error" in slot:
+        options.append(f"on_error {slot['on_error']}")
+    for key in ("run_if", "skip_if"):
+        if key in slot:
+            options.append(f"{key} {_condition_text(slot[key])}"
+                           + (" (decided at run time)" if at_run_time else ""))
+    return ", ".join(options)
 
 
 def _step_options_of(slot: dict) -> dict:
@@ -9176,7 +9341,7 @@ class CascadeSidebar(QDockWidget):
         slot_layout.setContentsMargins(0, 0, 0, 2)
         slot_layout.setSpacing(2)
 
-        # Row 1: number label + main button + arrow button + remove button
+        # Row 1: number label + main button + arrow, options and remove buttons
         row1 = QHBoxLayout()
         row1.setSpacing(2)
 
@@ -9206,9 +9371,16 @@ class CascadeSidebar(QDockWidget):
         remove_btn.clicked.connect(lambda checked=False, b=remove_btn: self._on_remove_slot(self._find_slot_by_remove_btn(b)))
         remove_btn.setStyleSheet(f"color: {_c('text_dim')}; padding: 0px;")
 
+        # Row 2 has no room for it on the 220px dock
+        options_btn = QPushButton("\u2699")
+        options_btn.setFixedSize(24, 28)
+        options_btn.clicked.connect(lambda checked=False, b=options_btn: self._on_edit_step_options(
+            next((i for i, info in enumerate(self._slot_widgets) if info["options_btn"] is b), -1)))
+
         row1.addWidget(num_label)
         row1.addWidget(main_btn, 1)
         row1.addWidget(arrow_btn)
+        row1.addWidget(options_btn)
         row1.addWidget(remove_btn)
         slot_layout.addLayout(row1)
 
@@ -9253,8 +9425,10 @@ class CascadeSidebar(QDockWidget):
             "delay_label": delay_label,
             "delay_spin": delay_spin,
             "captures_btn": captures_btn,
+            "options_btn": options_btn,
         }
         self._slot_widgets.append(info)
+        self._style_options_btn(len(self._slot_widgets) - 1)
         self._slot_buttons.append(main_btn)
         self._arrow_buttons.append(arrow_btn)
 
@@ -9923,6 +10097,40 @@ class CascadeSidebar(QDockWidget):
         self._slots[slot_index]["captures"] = dlg.get_captures()
         self._save_cascade()
 
+    def _on_edit_step_options(self, slot_index: int) -> None:
+        """Open the step options dialog (timeout, on error, run if / skip if) for a slot."""
+        if not 0 <= slot_index < len(self._slots) or self._chain_state != CHAIN_IDLE:
+            return
+        earlier = [
+            cap["name"]
+            for slot in self._slots[:slot_index]
+            for cap in slot.get("captures") or []
+            if isinstance(cap, dict) and isinstance(cap.get("name"), str)
+        ]
+        slot = self._slots[slot_index]
+        dlg = CascadeStepOptionsDialog(_step_options_of(slot), earlier, slot_index + 1, parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        for key in STEP_OPTION_KEYS:
+            slot.pop(key, None)
+        slot.update(dlg.get_options())
+        self._style_options_btn(slot_index)
+        self._save_cascade()
+
+    def _style_options_btn(self, index: int) -> None:
+        """Accent the step's options button while it has options; its tooltip lists them."""
+        if index >= len(self._slots):
+            return
+        btn = self._slot_widgets[index]["options_btn"]
+        text = _step_options_text(self._slots[index])
+        if text:
+            btn.setStyleSheet(f"QPushButton {{ border: 2px solid {_c('success')}; "
+                              f"border-radius: 6px; padding: 0px; }}")
+            btn.setToolTip(f"Step options: {_no_markup(text, limit=None)}")
+        else:
+            btn.setStyleSheet(f"color: {_c('text_dim')}; padding: 0px;")
+            btn.setToolTip("Step options: timeout, what to do on an error, run if / skip if")
+
     def _on_import_cascade(self) -> None:
         """Import a cascade JSON file into the cascades directory."""
         path, _ = QFileDialog.getOpenFileName(
@@ -10000,6 +10208,7 @@ class CascadeSidebar(QDockWidget):
         """Update button text and tooltips to reflect current slot assignments."""
         for i, slot in enumerate(self._slots):
             info = self._slot_widgets[i]
+            self._style_options_btn(i)
             btn = info["main_btn"]
             arrow = info["arrow_btn"]
             remove = info["remove_btn"]
@@ -10014,8 +10223,9 @@ class CascadeSidebar(QDockWidget):
                     label = tool_name
                 fm = btn.fontMetrics()
                 # Available width for text: 220 (content) - 12 (margins) - 16 (num) - 24 (arrow)
-                # - 24 (remove) - 6 (spacing) - ~24 (dark mode button padding) ≈ 114px; use 120.
-                max_text_width = 220 - 100
+                # - 24 (options) - 24 (remove) - 8 (spacing) - ~24 (dark mode button padding)
+                # ≈ 88px; use 94 (the old 120 less the options button and its spacing).
+                max_text_width = 220 - 126
                 elided = fm.elidedText(label, Qt.TextElideMode.ElideRight, max_text_width)
                 btn.setText(elided)
                 # Build tooltip
@@ -10357,6 +10567,7 @@ class CascadeSidebar(QDockWidget):
             info["arrow_btn"].setEnabled(False)
             info["remove_btn"].setEnabled(False)
             info["delay_spin"].setEnabled(False)
+            info["options_btn"].setEnabled(False)
 
         # Disable File menu actions to prevent manual interference
         self._main_window.act_load.setEnabled(False)
@@ -11433,20 +11644,9 @@ class CascadeSidebar(QDockWidget):
         self._chain_note(
             f"[dry run] step {self._chain_current + 1} ({Path(slot['tool_path']).stem}){mark}: "
             f"{form.build_command(mask_passwords=True)[1]}", COLOR_CMD, stdout=True)
-        options = []
-        if "timeout" in slot:
-            options.append(f"timeout {slot['timeout']}s")
-        if slot.get("on_error") == "retry":
-            count, delay = slot.get("retry_count", 1), slot.get("retry_delay", 0)
-            options.append(f"on_error retry ({count} time{'s' if count != 1 else ''}"
-                           + (f", {delay}s apart)" if delay else ")"))
-        elif "on_error" in slot:
-            options.append(f"on_error {slot['on_error']}")
-        for key in ("run_if", "skip_if"):
-            if key in slot:
-                options.append(f"{key} {_condition_text(slot[key])} (decided at run time)")
+        options = _step_options_text(slot, at_run_time=True)
         if options:
-            self._chain_note("[dry run]   " + ", ".join(options), "gray", stdout=True)
+            self._chain_note(f"[dry run]   {options}", "gray", stdout=True)
 
     def _step_skip_reason(self, slot: dict) -> str | None:
         """Why the step's run_if or skip_if skips it, or None to run it.
@@ -11605,6 +11805,7 @@ class CascadeSidebar(QDockWidget):
             info["arrow_btn"].setEnabled(True)
             info["remove_btn"].setEnabled(True)
             info["delay_spin"].setEnabled(True)
+            info["options_btn"].setEnabled(True)
         self._update_remove_button_state()
         self._main_window.run_btn.setEnabled(True)
         self._main_window.act_load.setEnabled(True)
