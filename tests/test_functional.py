@@ -36624,6 +36624,86 @@ shutil.rmtree(_s259_dir, ignore_errors=True)
 
 
 # =====================================================================
+print("\n=== SECTION 260: The output filter stays on across a cascade step ===")
+# =====================================================================
+_s260_dir = Path(tempfile.mkdtemp(prefix="scaffold_s260_"))
+_s260_tool = _s260_dir / "s260t.json"
+_s260_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s260t", "binary": "echo",
+    "description": "Section 260 test tool",
+    "arguments": [{"name": "X", "flag": "--x", "type": "string"}],
+}), encoding="utf-8")
+_s260_win = scaffold.MainWindow(tool_path=str(_s260_tool))
+_s260_win.show()
+app.processEvents()
+
+
+def _s260_shown():
+    block, lines = _s260_win.output.document().firstBlock(), []
+    while block.isValid():
+        if block.isVisible() and block.text():
+            lines.append(block.text())
+        block = block.next()
+    return lines
+
+
+def _s260_feed(*chunks):
+    for stream, text in chunks:
+        _s260_win._append_to_buffer(
+            text, scaffold.OUTPUT_FG if stream == "out" else scaffold.COLOR_WARN)
+    _s260_win._flush_output()
+    app.processEvents()
+
+
+def _s260_next_step():
+    """Load the next step's tool as a cascade does: the form is rebuilt, the output kept."""
+    _s260_win._chain_preserve_output = True
+    _s260_win._load_tool_path(str(_s260_tool))
+    _s260_win._chain_preserve_output = False
+    app.processEvents()
+
+
+def _s260_filter_state():
+    return (_s260_win._output_filter_stream.currentData(), _s260_win._output_filter_text.text(),
+            _s260_win._output_filter_regex.isChecked())
+
+
+_s260_feed(("out", "step1 out\n"), ("err", "step1 err\n"), ("err", "step1 note\n"))
+_s260_win._output_filter_stream.setCurrentIndex(_s260_win._output_filter_stream.findData("stderr"))
+_s260_win._output_filter_text.setText("err")
+app.processEvents()
+check(_s260_shown() == ["step1 err"], f"260: precondition: the filter is on ({_s260_shown()})")
+
+# 260a: the next step keeps the filter, and it still applies to the kept output
+_s260_next_step()
+check(_s260_filter_state() == ("stderr", "err", False),
+      f"260a: the filter settings survive the step ({_s260_filter_state()})")
+check(_s260_shown() == ["step1 err"],
+      f"260a: the earlier output is still filtered ({_s260_shown()})")
+check(not _s260_win._output_filter_widget.isHidden(), "260a: the filter row is showing")
+
+# 260b: the next step's output is filtered as it arrives
+_s260_feed(("out", "step2 out\n"), ("err", "step2 err\n"))
+check(_s260_shown() == ["step1 err", "step2 err"],
+      f"260b: the new step's output is filtered too ({_s260_shown()})")
+
+# 260c: a regex filter survives too
+_s260_win._output_filter_stream.setCurrentIndex(0)
+_s260_win._output_filter_regex.setChecked(True)
+_s260_win._output_filter_text.setText(r"^step2 ")
+app.processEvents()
+_s260_next_step()
+check(_s260_filter_state() == ("", r"^step2 ", True) and _s260_shown() == ["step2 out", "step2 err"],
+      f"260c: a regex filter survives the step ({_s260_filter_state()}, {_s260_shown()})")
+
+scaffold._reset_regex_pool()  # 260c started the in-process pool
+_s260_win.close()
+_s260_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s260_dir, ignore_errors=True)
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
