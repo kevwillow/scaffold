@@ -8803,6 +8803,8 @@ class CascadeSidebar(QDockWidget):
         # {name} tokens are substituted. None outside a run (direct calls
         # then treat every {name} as a capture).
         self._chain_capture_names: set[str] | None = None
+        # Queue position of the step that defines each capture, this run.
+        self._chain_capture_step: dict[str, int] = {}
         # Captures that filled a password field this run; masked in history
         self._chain_secret_captures: set[str] = set()
         self._argv_warned_captures: set[str] = set()
@@ -9968,12 +9970,13 @@ class CascadeSidebar(QDockWidget):
 
         self._chain_queue = queue
         self._chain_secret_captures = set()
-        self._chain_capture_names = {
-            cap["name"]
-            for i in queue
+        self._chain_capture_step = {
+            cap["name"]: pos
+            for pos, i in enumerate(queue)
             for cap in (self._slots[i].get("captures") or [])
             if isinstance(cap, dict) and isinstance(cap.get("name"), str)
         }
+        self._chain_capture_names = set(self._chain_capture_step)
         self._chain_current = -1
         self._chain_loop_count = 0
         self._chain_state = CHAIN_LOADING
@@ -10087,6 +10090,15 @@ class CascadeSidebar(QDockWidget):
                 return name
             pos = m.end()
 
+    def _unset_reason(self, name: str) -> str:
+        """Why capture name has no value at the current step."""
+        pos = self._chain_capture_step.get(name)
+        if pos is None or pos < self._chain_current:
+            return "did not match"
+        if pos == self._chain_current:
+            return "comes from this step's own output, so it isn't set until the step finishes"
+        return f"comes from step {pos + 1}, which hasn't run yet"
+
     def _substitute_captures(self, text: str, values: dict, *, as_argument: bool = False,
                              guard: bool = True, secret: bool = False) -> str:
         """Replace {name} tokens in text using values dict.
@@ -10111,14 +10123,17 @@ class CascadeSidebar(QDockWidget):
             self._unset_warned_captures.add(name)
             if hasattr(self._main_window, 'output'):
                 self._main_window._append_output(
-                    f"[cascade] capture '{name}' did not match; substituting empty string\n",
+                    f"[cascade] capture '{name}' {self._unset_reason(name)}; "
+                    f"substituting empty string\n",
                     COLOR_WARN,
                 )
         if unset_names and self._stop_on_error:
             first = unset_names[0]
+            reason = self._unset_reason(first)
             self._cascade_finish_status = "error_halted"
             self._chain_cleanup(
                 f"Cascade stopped: capture '{first}' was not set"
+                + ("" if reason == "did not match" else f" (it {reason})")
             )
             return text  # halt — return original, cleanup already ran
         return result
@@ -11036,6 +11051,7 @@ class CascadeSidebar(QDockWidget):
         self._chain_current = -1
         self._chain_variable_values = {}
         self._chain_capture_names = None
+        self._chain_capture_step = {}
         self._main_window._chain_preserve_output = False
         self._main_window._autosave_timer.stop()
 
