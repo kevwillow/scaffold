@@ -40,7 +40,7 @@ Requires: PySide6 (pip install PySide6) — no other dependencies.
 Minimum Python version: 3.10
 """
 
-__version__ = "2.15.0"
+__version__ = "2.15.1"
 
 import atexit
 import codecs

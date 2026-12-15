@@ -3,13 +3,32 @@
 All notable changes to Scaffold are documented here.
 
 
-## [Unreleased]
+## [v2.15.1] — 2026-12-14
+
+The first release on PyPI, as `scaffold-gui`, and the first whose files come with a signed `SHA256SUMS`. It also fixes the crashes that the new fuzz targets found, and adds the contributing guide and security-policy links that OpenSSF's checks look for. Regression checks are in `test_security.py` §16–§17 and `test_functional.py` §251.
+
+### Fixed
+
+- **Deeply nested JSON is refused instead of crashing.** A schema, preset, cascade or `--vars` file nested more than 100 levels deep is now reported as invalid JSON. Real files nest about five levels. Before, a few hundred kilobytes of brackets got past the parse-error handling as a `RecursionError` traceback. On macOS with Python 3.14 the JSON parser accepts 100,000 levels, so the crash came later. Section 16.
+- **A cascade with malformed fields is refused instead of crashing.** `"steps": 5`, a `null` or numeric `captures` or `variables`, or a variable name or flag that isn't a string raised `TypeError` through Load, drag-and-drop and `--run-cascade`. Each one is now a validation error. Section 17.
+- **Copy as Bash spells control characters out.** A token holding a carriage return or another control character is written in ANSI-C quoting (`$'a\rb'`), so Git Bash and terminals no longer drop or act on it. Other tokens are quoted as before. The scheduled fuzz run found it. Section 251.
+
+### Added
+
+- **Fuzzing on ClusterFuzzLite.** Atheris targets for the schema, preset, cascade and command-line parsers run on ClusterFuzzLite, alongside the existing Hypothesis fuzzer.
+- `CONTRIBUTING.md`: how to report a bug or propose a change, the rules the code follows, and the test requirement. The README links it.
 
 ### Changed
 
+- `SECURITY.md` links GitHub's private vulnerability reporting and lists the gaps OpenSSF Scorecard still reports.
 - The six test suites and `_test_settings.py` moved from the repo root into `tests/`; run them as `python tests/test_smoke.py` and so on. The README screenshots moved to `docs/assets/` with no spaces in their names. A new `MANIFEST.in` keeps the tests out of the sdist, as before. `scaffold.py` stays one file.
 - Package metadata for PyPI: the license is the SPDX expression `AGPL-3.0-or-later` (matching the source headers), the homepage is https://gurutechnology.services/projects/scaffold, and Issues and Security links are listed. README images and links are absolute so they render on PyPI.
 - Releases now upload the wheel and sdist to PyPI as `scaffold-gui`, using Trusted Publishing (no stored token), and each GitHub release also carries the provenance's Sigstore bundle, `scaffold_gui-<version>.sigstore.json`, for `gh attestation verify --bundle`.
+- Release files are signed. The release workflow stops at a draft GitHub release whose `SHA256SUMS` covers every file on it, the Sigstore bundle included. The maintainer signs `SHA256SUMS`, attaches `SHA256SUMS.sig` and then publishes. Publishing uploads the release's wheel and sdist to PyPI after checking them against `SHA256SUMS`. [How to check the signature](https://gurutechnology.services/trust#signing). `RELEASING.md` has the release steps.
+
+### Tests
+
+- The fuzz suite's shell round-trips no longer report quirks of the test harness's own shells as findings: Git Bash path conversion, and a `.bat` file's code page and Ctrl-Z.
 
 
 ## [v2.15.0] — 2026-12-13
