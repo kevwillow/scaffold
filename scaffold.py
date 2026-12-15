@@ -14462,6 +14462,12 @@ def _import_schema(path: str) -> int:
             target = tools / (name if n == 0 else _conflict_name(name, "import", n))
             if _copy_new(checked, target):
                 print(f"Imported to {target}")
+                # The picker lets a user tool hide a shipped one of the same file name
+                bundled = _bundled_tools_dir()
+                if bundled.is_dir() and any(p.name == target.name and p.resolve() != target.resolve()
+                                            for p in bundled.rglob("*.json")):
+                    print(f"Note: it takes the place of Scaffold's own {target.name} in the "
+                          f"tool picker. Delete {target} to get that one back.")
                 return 0
             if _same_content(checked, target):
                 print(f"Already imported: {target}")
