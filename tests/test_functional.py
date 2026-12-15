@@ -35478,6 +35478,39 @@ _s252_r = _s252_extra('--x "{tok}"', b"TOKEN=  \n")
 check(_s252_r["status"] == "completed" and _s252_r["rows"][-1][-2:] == ["--x", "  "],
       f"252f: a quoted all-space capture stays one argument ({_s252_r['message']!r}, {_s252_r['rows'][1:]!r})")
 
+# ---------------------------------------------------------------------
+# 252g: NUL characters can't be passed as an argument
+# ---------------------------------------------------------------------
+
+
+def _s252_nul(stop, cap):
+    return _s252_gui(_s252_cascade([
+        ({"--label": "s1", "--out-file": _s252_out(b"TOKEN=ab\x00cd\n")}, [cap]),
+        ({"--label": "s2", "--target": "{tok}"}, []),
+    ], stop_on_error=stop))
+
+
+_s252_r = _s252_nul(True, _s252_cap("tok", r"TOKEN=(.+)"))
+check(_s252_r["status"] == "error_halted" and len(_s252_r["rows"]) == 1 and "NUL" in _s252_r["message"],
+      f"252g: a captured NUL stops the run instead of cutting the argument short ({_s252_r['message']!r})")
+_s252_r = _s252_nul(False, _s252_cap("tok", source="stdout_tail"))
+check(len(_s252_r["rows"]) == 2 and _s252_arg(_s252_r["rows"][1], "--target") is None
+      and any("NUL" in l for l in _s252_r["lines"]),
+      f"252g: without stop-on-error the capture is left unset, with a warning ({_s252_r['rows']!r}, {_s252_r['lines']!r})")
+try:
+    scaffold._validate_capture_entry({"name": "f", "source": "file", "path": "a\x00b"}, [])
+    _s252_err = ""
+except ValueError as exc:
+    _s252_err = str(exc)
+check("NUL" in _s252_err, f"252g: a file capture's path can't hold a NUL ({_s252_err!r})")
+for _s252_value in ("a\x00b", ["x"], {"k": "v"}):
+    _s252_vars_path = _s252_dir / f"vars{_s252_next()}.json"
+    _s252_vars_path.write_text(json.dumps({"--target": _s252_value}), encoding="utf-8")
+    _, _s252_err = scaffold._parse_run_cascade_args(
+        ["--run-cascade", "c.json", "--vars", str(_s252_vars_path)])
+    check(_s252_err is not None and "--target" in _s252_err,
+          f"252g: --vars rejects {_s252_value!r} ({_s252_err!r})")
+
 _s252_win.close()
 _s252_win.deleteLater()
 app.processEvents()
