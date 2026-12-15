@@ -35533,6 +35533,26 @@ _s252_r = _s252_gui(_s252_cascade([
 check(any("64 KB" in l for l in _s252_r["lines"]),
       f"252h: the output panel says the match was outside the 64 KB window ({_s252_r['lines']!r})")
 
+# ---------------------------------------------------------------------
+# 252i: a capture used before its step has run says so
+# ---------------------------------------------------------------------
+_s252_early = _s252_cascade([
+    ({"--label": "s1", "--target": "{later}"}, []),
+    ({"--label": "s2", "--out-file": _s252_out(b"V=1\n")}, [_s252_cap("later", r"V=(\d)")]),
+])
+_s252_r = _s252_gui(_s252_early)
+check(any("later" in l and "step 2" in l and "hasn't run" in l for l in _s252_r["lines"]),
+      f"252i: using a later step's capture names that step ({_s252_r['lines']!r})")
+_s252_early["stop_on_error"] = True
+_s252_r = _s252_gui(_s252_early)
+check(_s252_r["status"] == "error_halted" and "step 2" in _s252_r["message"],
+      f"252i: with stop-on-error the stop message names it too ({_s252_r['message']!r})")
+_s252_r = _s252_gui(_s252_cascade([
+    ({"--label": "s1", "--target": "{own}", "--out-file": _s252_out(b"V=1\n")}, [_s252_cap("own", r"V=(\d)")]),
+]))
+check(any("own" in l and "this step" in l for l in _s252_r["lines"]),
+      f"252i: using a step's own capture in that step says so ({_s252_r['lines']!r})")
+
 _s252_win.close()
 _s252_win.deleteLater()
 app.processEvents()
