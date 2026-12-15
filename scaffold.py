@@ -12187,13 +12187,13 @@ class MainWindow(QMainWindow):
 
     def _apply_cascade_minwidth(self, visible: bool) -> None:
         """Set the window minimum width based on cascade dock visibility."""
-        if visible:
-            min_needed = MIN_WINDOW_WIDTH + 320
-            if self.width() < min_needed:
-                self.resize(min_needed, self.height())
-            self.setMinimumWidth(min_needed)
-        else:
-            self.setMinimumWidth(MIN_WINDOW_WIDTH)
+        # The main area is never narrower than its contents need: below that,
+        # Qt squeezes the action bar's buttons into each other
+        main_area = max(MIN_WINDOW_WIDTH, self.centralWidget().minimumSizeHint().width())
+        min_needed = main_area + 320 if visible else main_area
+        if self.width() < min_needed:
+            self.resize(min_needed, self.height())
+        self.setMinimumWidth(min_needed)
 
     def _on_cascade_visibility_changed(self, visible: bool) -> None:
         """React to cascade dock visibility changes (native X, menu, or programmatic)."""
@@ -13302,6 +13302,7 @@ class MainWindow(QMainWindow):
         self.tool_path = path
         self._build_form_view()
         self.stack.setCurrentIndex(1)
+        self._apply_cascade_minwidth(not self.cascade_dock.isHidden())
         self._record_recent_tool(path)
         self.setWindowTitle(f"Scaffold \u2014 {data['tool']}")
         saved_timeout = _settings_int(self.settings, f"timeout/{data['tool']}", 0)
@@ -14929,7 +14930,7 @@ class MainWindow(QMainWindow):
             if not self.cascade_dock.isVisible():
                 self.cascade_dock.setVisible(True)
                 self.act_cascade_toggle.setChecked(True)
-                self.setMinimumWidth(MIN_WINDOW_WIDTH + 320)
+                self._apply_cascade_minwidth(True)
             self._show_status("Cascade restored from history")
 
     def _append_output(self, text: str, color: str) -> None:

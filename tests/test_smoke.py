@@ -376,10 +376,12 @@ if preset_dir.exists() and not any(preset_dir.iterdir()):
 print("\n=== 5 — Window Behavior ===")
 # =====================================================================
 
-# 5a. Resize small (minimum is 530x400)
-win.resize(530, 400)
+# 5a. Resize small: down to the minimum, 530x400, or wider when the window's
+# contents need more
+win.resize(scaffold.MIN_WINDOW_WIDTH, 400)
 app.processEvents()
-check(win.width() <= 550, f"window accepts small resize: {win.width()}x{win.height()}")
+check(win.width() <= win.minimumWidth() + 20,
+      f"window accepts small resize: {win.width()}x{win.height()} (minimum {win.minimumWidth()})")
 
 # Scroll area should still work
 check(hasattr(form, 'scroll_layout'), "scroll layout exists for small window")
