@@ -8718,6 +8718,10 @@ class CascadeSidebar(QDockWidget):
         self._chain_resume_executes = False
         self._unset_warned_captures: set[str] = set()
         self._chain_paused = False
+        # The last form the sidebar loaded for a step: (form, slot index,
+        # values it held when the sidebar was done with it). Those values are
+        # the step's preset and captures; only later changes are user input.
+        self._form_slot: tuple | None = None
         # Bumped on every run start and cleanup so step timers scheduled by
         # a stopped run can't fire into the next one (see _chain_schedule).
         self._chain_gen = 0
@@ -9659,6 +9663,7 @@ class CascadeSidebar(QDockWidget):
             return
 
         self._main_window._load_tool_path(tool_path)
+        self._form_slot = None
 
         if preset_path and Path(preset_path).exists():
             try:
@@ -9760,6 +9765,9 @@ class CascadeSidebar(QDockWidget):
             self._main_window.statusBar().showMessage(
                 f"Preset not found: {Path(preset_path).name} \u2014 tool loaded without preset"
             )
+        if self._main_window.tool_path == tool_path and self._main_window.form is not None:
+            self._form_slot = (self._main_window.form, slot_index,
+                               self._main_window.form.serialize_values())
 
     def _on_slot_right_click(self, slot_index: int) -> None:
         """Right-click: open picker dialog to assign/change/clear the slot."""
@@ -10276,6 +10284,9 @@ class CascadeSidebar(QDockWidget):
         # currently loaded — preserves required fields the user typed before
         # clicking Run. Only for the first step of the run: later, the form
         # holds the previous step's preset and captures, not user input.
+        # A form the sidebar loaded (a previous run, a slot button click)
+        # holds a step's values too: keep only what the user changed since,
+        # and nothing if it was another step's form.
         snapshot = None
         try:
             current_path = self._main_window.tool_path
@@ -10287,6 +10298,14 @@ class CascadeSidebar(QDockWidget):
                 and Path(current_path).resolve() == Path(tool_path).resolve()
             ):
                 snapshot = self._main_window.form.serialize_values()
+                form_slot = self._form_slot
+                if form_slot and form_slot[0] is self._main_window.form:
+                    baseline = form_slot[2]
+                    if form_slot[1] != slot_index or baseline is None:
+                        snapshot = None
+                    else:
+                        snapshot = {k: v for k, v in snapshot.items()
+                                    if k not in baseline or baseline[k] != v}
         # broadly defensive — cascade advance touches schema/preset/Qt state; narrowing would risk aborting a cascade on an unanticipated error class.
         except Exception:
             snapshot = None
@@ -10308,6 +10327,7 @@ class CascadeSidebar(QDockWidget):
                 f"Cascade failed loading tool: {Path(tool_path).stem}"
             )
             return
+        self._form_slot = (self._main_window.form, slot_index, None)
 
         # Disable main window controls (_load_tool_path re-enables them)
         self._main_window.run_btn.setEnabled(False)
@@ -10810,6 +10830,9 @@ class CascadeSidebar(QDockWidget):
 
     def _chain_cleanup(self, message: str, silent: bool = False) -> None:
         """Reset chain state and re-enable UI."""
+        form_slot = self._form_slot
+        if form_slot and form_slot[0] is self._main_window.form and form_slot[2] is None:
+            self._form_slot = (form_slot[0], form_slot[1], form_slot[0].serialize_values())
         # Record terminal cascade history transition
         if self._cascade_run_id is not None and self._cascade_finish_status:
             self._main_window._update_cascade_run(self._cascade_run_id, {
