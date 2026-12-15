@@ -35609,6 +35609,16 @@ _, _s252_vars = _s252_dock._parse_cascade_data(_s252_cascade(
 check(_s252_vars[0]["apply_to"] == [0],
       f"252j: an imported variable's apply_to drops true too ({_s252_vars[0]['apply_to']!r})")
 
+# ---------------------------------------------------------------------
+# 252k: a capture group of true isn't group 1
+# ---------------------------------------------------------------------
+try:
+    scaffold._validate_capture_entry(_s252_cap("g", r"(x)", group=True), [])
+    _s252_err = ""
+except ValueError as exc:
+    _s252_err = str(exc)
+check("group" in _s252_err, f"252k: group true is rejected ({_s252_err!r})")
+
 _s252_win.close()
 _s252_win.deleteLater()
 app.processEvents()
