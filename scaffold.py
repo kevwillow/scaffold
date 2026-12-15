@@ -71,6 +71,8 @@ VALID_SEPARATORS = {"space", "equals", "none"}
 VALID_ELEVATED = {"never", "optional", "always"}
 CAPTURE_RESERVED_NAMES = frozenset({"exit_code", "stdout", "stderr", "stdout_tail", "stderr_tail", "file"})
 CAPTURE_STREAM_TAIL_BYTES = 64 * 1024  # 64KB slice for regex + full-stream captures
+# Capture sources renamed since cascades were first saved
+_CAPTURE_SOURCE_MIGRATION = {"stdout_full": "stdout_tail", "stderr_full": "stderr_tail"}
 
 
 def _split_extra_flags(text: str, windows: bool = sys.platform == "win32") -> list[str]:
@@ -8450,6 +8452,65 @@ def _validate_capture_entry(entry: dict, cascade_variables: list) -> None:
             raise ValueError(f"capture '{name}': path can't contain a NUL character")
 
 
+def _coerce_cascade_delay(value) -> int:
+    """A step delay the spinbox can show: an int in 0..3600, anything else 0."""
+    if not isinstance(value, int) or isinstance(value, bool):
+        return 0
+    return max(0, min(value, 3600))
+
+
+def _sanitize_apply_to(value):
+    """A cascade variable's apply_to: "all", "none" or a list of step indexes."""
+    if value in ("all", "none"):
+        return value
+    if isinstance(value, list):
+        steps = [x for x in value if isinstance(x, int) and not isinstance(x, bool)]
+        return steps or "all"
+    return "all"
+
+
+def _restored_slot(item) -> dict:
+    """A cascade slot rebuilt from saved sidebar state or a history snapshot.
+
+    Settings and history are written by Scaffold but can be corrupt or from
+    another version; a bad delay or captures value would otherwise raise
+    while the sidebar is built, which at startup stops Scaffold from opening.
+    Only captures without a string name are dropped. Run validates the rest
+    as a whole cascade, so one this version rejects (a pattern a newer ReDoS
+    check refuses, say) is reported there and can be fixed in the capture
+    editor, not lost.
+    """
+    if not isinstance(item, dict):
+        item = {}
+    captures = []
+    saved = item.get("captures")
+    for cap in saved if isinstance(saved, list) else []:
+        if not (isinstance(cap, dict) and isinstance(cap.get("name"), str)):
+            continue
+        if cap.get("source") in _CAPTURE_SOURCE_MIGRATION:
+            cap = dict(cap, source=_CAPTURE_SOURCE_MIGRATION[cap["source"]])
+        captures.append(cap)
+    tool, preset = item.get("tool_path"), item.get("preset_path")
+    return {
+        "tool_path": tool if isinstance(tool, str) and tool else None,
+        "preset_path": preset if isinstance(preset, str) and preset else None,
+        "delay": _coerce_cascade_delay(item.get("delay", 0)),
+        "captures": captures,
+    }
+
+
+def _restored_variables(variables) -> list[dict]:
+    """Cascade variables from saved state: dicts with a string name and flag."""
+    if not isinstance(variables, list):
+        return []
+    return [
+        dict(var, apply_to=_sanitize_apply_to(var.get("apply_to", "all")))
+        for var in variables
+        if isinstance(var, dict) and isinstance(var.get("name"), str)
+        and isinstance(var.get("flag"), str)
+    ]
+
+
 def _validate_cascade_captures(step_captures: list, cascade_variables: list) -> None:
     """Validate every step's captures, and that no name is defined twice.
 
@@ -9095,14 +9156,7 @@ class CascadeSidebar(QDockWidget):
             try:
                 data = json.loads(raw)
                 if isinstance(data, list) and data:
-                    loaded_slots = []
-                    for item in data:
-                        loaded_slots.append({
-                            "tool_path": item.get("tool_path") if isinstance(item, dict) else None,
-                            "preset_path": item.get("preset_path") if isinstance(item, dict) else None,
-                            "delay": item.get("delay", 0) if isinstance(item, dict) else 0,
-                            "captures": item.get("captures", []) if isinstance(item, dict) else [],
-                        })
+                    loaded_slots = [_restored_slot(item) for item in data]
             except (json.JSONDecodeError, TypeError, ValueError) as exc:
                 print(
                     f"[scaffold] cascade slots settings unreadable: {exc}",
@@ -9114,14 +9168,6 @@ class CascadeSidebar(QDockWidget):
                         5000,
                     )
                 loaded_slots = None
-
-        # Migrate renamed capture sources (stdout_full → stdout_tail, etc.)
-        _SOURCE_MIGRATION = {"stdout_full": "stdout_tail", "stderr_full": "stderr_tail"}
-        if loaded_slots:
-            for slot in loaded_slots:
-                for cap in slot.get("captures", []):
-                    if isinstance(cap, dict) and cap.get("source") in _SOURCE_MIGRATION:
-                        cap["source"] = _SOURCE_MIGRATION[cap["source"]]
 
         if loaded_slots is None:
             loaded_slots = [self._new_slot()
@@ -9155,7 +9201,7 @@ class CascadeSidebar(QDockWidget):
             try:
                 loaded_vars = json.loads(raw_vars)
                 if isinstance(loaded_vars, list):
-                    self._cascade_variables = loaded_vars
+                    self._cascade_variables = _restored_variables(loaded_vars)
             except (json.JSONDecodeError, TypeError, ValueError) as exc:
                 print(
                     f"[scaffold] cascade variables settings unreadable: {exc}",
@@ -9251,11 +9297,10 @@ class CascadeSidebar(QDockWidget):
             raise ValueError("Cascade 'variables' must be a list")
 
         # Migrate renamed capture sources before validation
-        _SOURCE_MIGRATION = {"stdout_full": "stdout_tail", "stderr_full": "stderr_tail"}
         for step in steps:
             for cap in step.get("captures", []):
-                if isinstance(cap, dict) and cap.get("source") in _SOURCE_MIGRATION:
-                    cap["source"] = _SOURCE_MIGRATION[cap["source"]]
+                if isinstance(cap, dict) and cap.get("source") in _CAPTURE_SOURCE_MIGRATION:
+                    cap["source"] = _CAPTURE_SOURCE_MIGRATION[cap["source"]]
 
         # Validate captures in all steps before making any changes
         _validate_cascade_captures([step.get("captures", []) for step in steps], cascade_vars)
@@ -9290,14 +9335,10 @@ class CascadeSidebar(QDockWidget):
             # Coerce to the spinbox's int range: a non-int would make
             # setValue raise mid-rebuild, and an out-of-range value would
             # differ from what the spinbox shows.
-            delay = step.get("delay", 0)
-            if not isinstance(delay, int) or isinstance(delay, bool):
-                delay = 0
-            delay = max(0, min(delay, 3600))
             new_slots.append({
                 "tool_path": tool_path,
                 "preset_path": preset_path,
-                "delay": delay,
+                "delay": _coerce_cascade_delay(step.get("delay", 0)),
                 "captures": step.get("captures", []),
             })
 
@@ -9316,16 +9357,7 @@ class CascadeSidebar(QDockWidget):
                 )
             if not isinstance(var["name"], str) or not isinstance(var["flag"], str):
                 raise ValueError("A cascade variable's 'name' and 'flag' must be strings")
-            # Sanitize apply_to
-            at = var.get("apply_to", "all")
-            if at in ("all", "none"):
-                var["apply_to"] = at
-            elif isinstance(at, list):
-                var["apply_to"] = [x for x in at if isinstance(x, int)]
-                if not var["apply_to"]:
-                    var["apply_to"] = "all"
-            else:
-                var["apply_to"] = "all"
+            var["apply_to"] = _sanitize_apply_to(var.get("apply_to", "all"))
             variables.append(var)
         return new_slots, variables
 
@@ -9370,6 +9402,16 @@ class CascadeSidebar(QDockWidget):
         format (absolute paths, no _format marker, flat slot dicts).
         Missing tool/preset files are silently nulled out (shown as empty slots).
         """
+        # Build new slots from config snapshot
+        new_slots: list[dict] = []
+        saved_slots = config.get("slots")
+        for saved in saved_slots if isinstance(saved_slots, list) else []:
+            slot = _restored_slot(saved)
+            for key in ("tool_path", "preset_path"):
+                if slot[key] and not Path(slot[key]).exists():
+                    slot[key] = None
+            new_slots.append(slot)
+
         # Tear down existing slot widgets
         for info in self._slot_widgets:
             info["widget"].hide()
@@ -9378,27 +9420,6 @@ class CascadeSidebar(QDockWidget):
         self._slot_widgets.clear()
         self._slot_buttons.clear()
         self._arrow_buttons.clear()
-
-        # Build new slots from config snapshot
-        _SOURCE_MIGRATION = {"stdout_full": "stdout_tail", "stderr_full": "stderr_tail"}
-        new_slots: list[dict] = []
-        for slot in config.get("slots", []):
-            tp = slot.get("tool_path")
-            if tp and not Path(tp).exists():
-                tp = None
-            pp = slot.get("preset_path")
-            if pp and not Path(pp).exists():
-                pp = None
-            captures = slot.get("captures", [])
-            for cap in captures:
-                if isinstance(cap, dict) and cap.get("source") in _SOURCE_MIGRATION:
-                    cap["source"] = _SOURCE_MIGRATION[cap["source"]]
-            new_slots.append({
-                "tool_path": tp,
-                "preset_path": pp,
-                "delay": slot.get("delay", 0),
-                "captures": captures,
-            })
 
         # Pad to minimum slot count
         while len(new_slots) < CASCADE_INITIAL_SLOTS:
@@ -9417,7 +9438,7 @@ class CascadeSidebar(QDockWidget):
         self._style_stop_on_error_btn()
 
         # Restore variables
-        self._cascade_variables = [dict(v) for v in config.get("variables", [])]
+        self._cascade_variables = _restored_variables(config.get("variables"))
 
         # Restore cascade name
         name = config.get("cascade_name", "")
