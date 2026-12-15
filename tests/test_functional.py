@@ -36704,6 +36704,72 @@ shutil.rmtree(_s260_dir, ignore_errors=True)
 
 
 # =====================================================================
+print("\n=== SECTION 261: --import-schema says when it takes a shipped tool's place ===")
+# =====================================================================
+
+
+def _s261_main(argv):
+    """Run scaffold.main() in-process; returns (exit code, stdout, stderr)."""
+    saved = sys.argv[:]
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    sys.argv = ["scaffold.py", *argv]
+    try:
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            try:
+                scaffold.main()
+                rc = 0
+            except SystemExit as exc:
+                rc = exc.code if isinstance(exc.code, int) else 1
+            except Exception as exc:  # e.g. fell through to the GUI launch
+                rc = -1
+                err_buf.write(f"{type(exc).__name__}: {exc}")
+    finally:
+        sys.argv = saved
+    return rc, out_buf.getvalue(), err_buf.getvalue()
+
+
+def _s261_schema(tool):
+    return json.dumps({"_format": "scaffold_schema", "tool": tool, "binary": "echo",
+                       "description": "Section 261 test tool",
+                       "arguments": [{"name": "Message", "flag": "--msg", "type": "string"}]})
+
+
+_s261_root = Path(tempfile.mkdtemp(prefix="scaffold_s261_"))
+_s261_orig_data_root = scaffold._user_data_root
+_s261_orig_bundled_root = scaffold._bundled_root
+# Stand-ins for the user data folder and Scaffold's own files, so the suite
+# writes nowhere real and the shipped tool's name is known.
+scaffold._user_data_root = lambda: _s261_root / "data"
+scaffold._bundled_root = lambda: _s261_root / "bundled"
+_s261_shipped = _s261_root / "bundled" / "tools" / "network" / "s261net.json"
+_s261_shipped.parent.mkdir(parents=True)
+_s261_shipped.write_text(_s261_schema("s261net"), encoding="utf-8")
+(_s261_root / "src").mkdir()
+try:
+    # 261a: importing a schema with a shipped tool's file name says it hides that tool
+    _s261_p = _s261_root / "src" / "s261net.json"
+    _s261_p.write_text(_s261_schema("s261 community"), encoding="utf-8")
+    _s261_rc, _s261_out, _s261_err = _s261_main(["--import-schema", str(_s261_p)])
+    _s261_dest = _s261_root / "data" / "tools" / "s261net.json"
+    check(_s261_rc == 0 and _s261_dest.is_file() and "Imported to" in _s261_out,
+          f"261a: the import still happens ({_s261_rc}, {_s261_out!r}, {_s261_err!r})")
+    _s261_note = _s261_out.split("Imported to", 1)[-1].split("\n", 1)[-1]
+    check("s261net.json" in _s261_note and str(_s261_dest) in _s261_note,
+          f"261a: a note names the shipped tool it hides and the file to delete ({_s261_out!r})")
+
+    # 261b: a name no shipped tool uses gets no note
+    _s261_p = _s261_root / "src" / "s261other.json"
+    _s261_p.write_text(_s261_schema("s261other"), encoding="utf-8")
+    _s261_rc, _s261_out, _s261_err = _s261_main(["--import-schema", str(_s261_p)])
+    check(_s261_rc == 0 and _s261_out.strip().count("\n") == 1,
+          f"261b: no note when nothing is hidden ({_s261_out!r})")
+finally:
+    scaffold._user_data_root = _s261_orig_data_root
+    scaffold._bundled_root = _s261_orig_bundled_root
+    shutil.rmtree(_s261_root, ignore_errors=True)
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
