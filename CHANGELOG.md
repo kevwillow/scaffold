@@ -3,6 +3,53 @@
 All notable changes to Scaffold are documented here.
 
 
+## [v2.16.0] — 2026-12-16
+
+Cascade steps get their own options: a timeout, what a failure does (stop, continue or retry), and a condition that runs or skips them. A cascade can also be stepped through or dry-run first. Arguments marked `dangerous` are now confirmed before they run, schemas can be validated in bulk and imported from the command line, a path can be dropped onto a file or folder field, and the output panel has a filter. The release also fixes the cascade bugs a red-team pass found, mostly in captures and in how values pass between steps. Regression checks are in `test_functional.py` §252–§272 and `test_security.py` §18–§20.
+
+### Added
+
+- **Step options.** Click a cascade step's ⚙ button to set them, or write them in the cascade file:
+  - `timeout`: replaces the tool's Timeout setting for that step.
+  - `on_error`: `stop` or `continue`, or `retry` with `retry_count` (1–10) and `retry_delay` (0–3600 s). A failure is a non-zero exit, a crash or a timeout. When the last retry still fails, the cascade stops. Without `on_error`, stop-on-error decides, as before.
+  - `run_if` / `skip_if`: tests the exit code of the last step that ran, or whether an earlier capture matches a regex. A skipped step sets no captures, doesn't wait its delay, and its history record says `"skipped": true`.
+
+  Load, Save and Run refuse a bad value and name the step. That includes a condition no earlier step can satisfy, and a regex that is invalid, too long or prone to catastrophic backtracking. The ⚙ button is outlined while its step has options. Older versions of Scaffold ignore these keys. Sections 262–265 and 268, security §19–§20.
+- **Step-through.** The cascade sidebar's **Step** toggle pauses before every step after the first, with that step loaded in the form, and Resume runs it. It's saved in settings, not in the cascade file, and a headless run ignores it. Section 266.
+- **Dry run.** The sidebar's **Dry run** button, and `--run-cascade ... --dry-run`, load each step and print its command (passwords masked) and options without running anything. Captures show as their `{name}`. A headless dry run makes one pass. It exits 0, or 2 if a step couldn't run. Section 267.
+- **Dangerous arguments are confirmed.** An argument marked `"dangerous": true` shows in red in the command preview while it's on, and Run asks before running it. A cascade asks before each such step, and declining stops the cascade. Section 253.
+- **`--validate-schema`**, the same command as `--validate`, which now takes several files and exits 1 if any of them fails. Section 254.
+- **`--import-schema FILE`** validates a schema, then copies it into your `tools/` folder. It never replaces a file: a different schema with the same name is saved as `(from import)`, and an identical one reports "Already imported". If the import hides a shipped tool of the same name in the picker, Scaffold prints a note saying so. Sections 255 and 261, security §18.
+- **Drop a path onto a file or folder field** (or its Browse button) to fill it in, even a `.json`. A drop anywhere else still opens a `.json` as a schema. Section 256.
+- **Output filter.** Show only stdout or stderr, or only the lines that contain some text (case-insensitive) or match a regex. Lines are hidden, not removed: clearing the filter shows them again, Save Output writes every line, and the output search skips hidden lines. The filter carries over between cascade steps. A regex goes through the same checks and time limit as validation patterns. Sections 257, 259 and 260.
+- An issue template for sharing a community schema.
+
+### Changed
+
+- **A headless cascade with a dangerous step now stops with exit code 2** unless you pass `--allow-dangerous`, since it can't ask. A scheduled cascade that runs such a step needs the flag added.
+- `--validate` now checks every file after it, so a stray extra argument fails where it used to be ignored.
+- A cascade file that defines the same capture name twice no longer loads. The error names the capture and the steps. The capture editor and Run refuse it too. Section 252e.
+- A preset or variable value that isn't one of a choice field's options now stops the cascade, naming the field and the value, instead of running with the default. A `{capture}` can't fill a choice field. Section 252d.
+- The cascade panel is 246 px wide instead of 220, to fit the ⚙ button without cutting step names short.
+- The README leads with installing from PyPI (`pipx install scaffold-gui`).
+
+### Fixed
+
+- **The action buttons overlapped at the window's minimum width.** Run, Clear Output, Copy Output and Save Output were squeezed into each other, and Run was cut off, because the minimum width was a fixed 530 px (850 with the cascade panel). The minimum now follows what the main area needs: 577 px on Windows at 100% scaling, or 897 px with the panel open. Section 271.
+- **A re-run's first step took the previous run's last-step values** when both steps used the same tool. This happened on Run again in the GUI, and on every pass after the first with `--loop N`. Section 252a.
+- **Corrupt saved cascade state stopped Scaffold from opening.** A bad delay or `captures` value in saved settings raised while the sidebar was built. Restore Cascade also cleared the slots before failing. Both paths now apply the same checks as import. Section 252j.
+- **On Windows a regex capture kept the `\r`** from `\r\n` line endings, so `{tok}.txt` became `report\r.txt`. Line endings are now `\n` before matching. The `stdout_tail` and `stderr_tail` captures change the same way. Section 252b.
+- **A captured password that looked like a flag was printed** in the flag guard's stop message, and history and `--summary` stored it unmasked. It's masked on both paths now. Section 252c.
+- **Captures in Additional Flags.** A quoted empty capture (`--x "{tok}"`) stopped the run with a wrong message, and a missed capture without quotes shifted the arguments. Quoted ones now pass an empty argument, and unquoted ones stop the run with a message saying to quote them. Section 252f.
+- **A NUL in a captured value cut the argument short.** It now counts as a capture error, and `--vars` refuses NULs and list or object values. Section 252g.
+- **Capture misses explain themselves.** The message now says when the match was outside the last 64 KB, when `^` or `$` was used as a line anchor without `(?m)`, or when the capture's step hasn't run yet. Sections 252h–252i.
+- `"group": true` in a capture, and `apply_to: [true]` in a variable, were accepted as 1. Section 252k.
+
+### Tests
+
+- New functional sections 252–272 and security sections 18–20. Phase 2 sections 262–272 share a test tool and a harness defined in section 262.
+
+
 ## [v2.15.1] — 2026-12-14
 
 The first release on PyPI, as `scaffold-gui`, and the first whose files come with a signed `SHA256SUMS`. It also fixes the crashes that the new fuzz targets found, and adds the contributing guide and security-policy links that OpenSSF's checks look for. Regression checks are in `test_security.py` §16–§17 and `test_functional.py` §251.

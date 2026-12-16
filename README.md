@@ -5,8 +5,8 @@ Scaffold: Your CLI Tools, but with Buttons
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![PySide6](https://img.shields.io/badge/GUI-PySide6-41CD52?logo=qt&logoColor=white)
 ![Single File](https://img.shields.io/badge/architecture-single%20file-blue)
-![Lines of Code](https://img.shields.io/badge/lines-14%2C000%2B-informational)
-![Tests](https://img.shields.io/badge/tests-4%2C422%20assertions-brightgreen)
+![Lines of Code](https://img.shields.io/badge/lines-15%2C000%2B-informational)
+![Tests](https://img.shields.io/badge/tests-4%2C747%20assertions-brightgreen)
 ![Test Suites](https://img.shields.io/badge/test%20suites-6-brightgreen)
 ![Bundled Tools](https://img.shields.io/badge/bundled%20tools-28%20schemas-orange)
 ![No Shell](https://img.shields.io/badge/shell%3DTrue-never-critical)
@@ -17,7 +17,7 @@ Scaffold turns command-line tools into desktop GUIs. You describe a tool's flags
 
 When a tool fits the flag/positional/subcommand model and the schema describes it accurately, the form ends up nicer to use than the CLI itself. Every flag is on screen, every value has the right type, and bad input gets caught before anything runs. The schema is what makes or breaks that, so the more precise it is, the better the form. Tools that depend on interactive prompts, terminal detection or piped stdin don't fit as well. See [Limitations](#limitations).
 
-Nothing runs through a shell. Every command goes through PySide6's QProcess with its arguments passed as a list, so there's never a command string for anything to parse. Pipes, semicolons and backticks in a schema or in user input stay literal characters, because no shell ever sees them, and an injected `; rm -rf ~` has nothing to run in. The security suite (331 assertions) checks this, and you can run it yourself with `python tests/test_security.py`. Output streams into the app live, a history window keeps past runs, and you can copy or save any output.
+Nothing runs through a shell. Every command goes through PySide6's QProcess with its arguments passed as a list, so there's never a command string for anything to parse. Pipes, semicolons and backticks in a schema or in user input stay literal characters, because no shell ever sees them, and an injected `; rm -rf ~` has nothing to run in. The security suite (377 assertions) checks this, and you can run it yourself with `python tests/test_security.py`. Output streams into the app live, a history window keeps past runs, and you can copy or save any output.
 
 You don't need a famous tool for this to be useful. If your team has a deploy script, a migration tool or a build script with 30 flags nobody remembers, write a schema for it and everyone gets a GUI. Big tools work too. The bundled curl schema has 271 arguments.
 
@@ -72,7 +72,7 @@ To upgrade later, run `pipx upgrade scaffold-gui` or `pip install --upgrade scaf
 To install a tagged release straight from GitHub instead:
 
 ```bash
-pipx install git+https://github.com/kevwillow/scaffold.git@v2.15.1
+pipx install git+https://github.com/kevwillow/scaffold.git@v2.16.0
 ```
 
 ### From source (for development)
@@ -177,7 +177,7 @@ To open a specific tool directly: `python scaffold.py scaffold_data/tools/nmap.j
 - **Syntax-colored command preview**: a live preview with color-coded tokens
 - **Light and dark themes**: a clean, modern look in both, following your system or set from View > Theme (Ctrl+D)
 - **Flags at a glance**: every field shows the real CLI flag under its name, so the form doubles as a cheat sheet
-- **Process execution**: run, stop, search the output, copy or save the results, with the exit code, run time and line count shown above the output
+- **Process execution**: run, stop, search or filter the output, copy or save the results, with the exit code, run time and line count shown above the output
 - **10 widget types**: checkbox, text, spinbox, dropdown, file picker, password with show/hide, and more
 - **Subcommand support**: multi-level commands like `git clone` or `ansible-galaxy role install`
 - **Command history**: browse and restore past runs per tool (Ctrl+H), with a filter bar
@@ -190,12 +190,12 @@ To open a specific tool directly: `python scaffold.py scaffold_data/tools/nmap.j
 - **Process timeout**: optional auto-kill after N seconds, per tool
 - **Mutual exclusivity and dependencies**: radio-style groups and conditional fields
 - **Validation**: regex patterns and required-field checks
-- **Drag and drop**: drop a `.json` schema on the window to load it
+- **Drag and drop**: drop a `.json` schema on the window to load it, or a path onto a file or folder field to fill it in
 - **Portable mode**: run from a USB stick with local settings via `portable.txt`
 - **Custom PATH directories**: let Scaffold find and run scripts and tools that aren't on your system PATH, without changing your system PATH
 - **Elevated execution**: optional `pkexec` (Linux) or `gsudo` (Windows) elevation per tool
 - **Cascade chaining**: chain up to 20 tool runs with per-step delays, loop mode, stop-on-error, runtime variables, output captures and saveable cascade files
-- **Headless cascades**: run a saved cascade from a terminal, script or scheduled task with `--run-cascade`
+- **Headless cascades**: run a saved cascade from a terminal, script or scheduled task with `--run-cascade`, or preview it with `--dry-run`
 - **LLM-powered preset generation**: generate presets from a plain-English description with `--preset-prompt` and `PRESET_PROMPT.txt`
 - **Copy as shell formats**: Bash, PowerShell or CMD, quoted correctly for each, via right-click
 - **Single Python file**: one file and one dependency (PySide6), works offline
@@ -373,7 +373,7 @@ The preview shows the exact command as you change fields, with the binary, flags
 
 ### Process execution
 
-Run commands right from the GUI. Output is colored, with stdout and stderr in different colors, and you get exit codes and timestamps. The output panel is searchable (Ctrl+Shift+F), and you can copy it or save it to a file. ANSI escape codes are stripped out. Stopping a process sends SIGTERM first and falls back to SIGKILL if it doesn't exit. You can also set an auto-kill timeout per tool. When a run ends, the Output header shows how it went: the exit code (or stopped, timed out or crashed), how long it ran and how many lines it printed.
+Run commands right from the GUI. Output is colored, with stdout and stderr in different colors, and you get exit codes and timestamps. The output panel is searchable (Ctrl+Shift+F), and you can copy it or save it to a file. ANSI escape codes are stripped out. The filter row above the output shows only stdout or stderr, or only the lines that contain some text (case-insensitive) or match a regex. Filtered lines are hidden, not removed: clearing the filter brings them back, Save Output still writes every line, and the output search skips hidden lines. Stopping a process sends SIGTERM first and falls back to SIGKILL if it doesn't exit. You can also set an auto-kill timeout per tool. When a run ends, the Output header shows how it went: the exit code (or stopped, timed out or crashed), how long it ran and how many lines it printed.
 
 ### 10 widget types
 
@@ -433,9 +433,9 @@ The main use is script-based tools. Write a schema with `"binary": "myscript.py"
 
 ### Additional features
 
-- **Deprecated and dangerous indicators**: schema flags can be marked `deprecated` (strikethrough plus a warning) or `dangerous` (a red caution symbol) so they stand out without being disabled
+- **Deprecated and dangerous indicators**: schema flags can be marked `deprecated` (strikethrough plus a warning) or `dangerous` (a red caution symbol) so they stand out without being disabled. A dangerous argument that's on shows in red in the command preview, and Run asks before running it. A cascade asks before each step that has one, and a headless cascade stops there unless you pass `--allow-dangerous`
 - **Min/max constraints**: optional `min` and `max` on integer and float arguments set the spinner's range
-- **Drag and drop**: drop a `.json` schema file onto the window to load it
+- **Drag and drop**: drop a `.json` schema file onto the window to load it. Drop a file or folder onto a file or folder field (or its Browse button) to fill in its path, even a `.json`
 - **Help menu**: an About dialog with version info and the GitHub link, a cascade guide and a keyboard shortcut reference
 - **Session persistence**: remembers your window size and position, theme and last opened tool
 - **Format markers**: the `_format` key keeps you from loading a preset as a tool schema (or the other way around), with a clear error message if you try
@@ -481,8 +481,13 @@ python scaffold.py
 # Open a specific tool directly
 python scaffold.py scaffold_data/tools/nmap.json
 
-# Validate a schema without launching the GUI
-python scaffold.py --validate tools/mytool.json
+# Validate one or more schemas without launching the GUI (--validate-schema
+# works too); exits 1 if any of them fails
+python scaffold.py --validate tools/mytool.json tools/other.json
+
+# Validate a schema, then copy it into your tools folder (it never replaces
+# a file: a different schema with the same name is saved as a new copy)
+python scaffold.py --import-schema ~/Downloads/mytool.json
 
 # Print the LLM prompt for schema generation
 python scaffold.py --prompt
@@ -518,6 +523,7 @@ python scaffold.py --run-cascade cascades/recon.json \
 | `--vars FILE` | Loads variables from a JSON object that uses the same names, for example `{"TARGET": "10.0.0.1", "--output": "scan.xml"}`. If a name is set both ways, `--var` wins. |
 | `--loop N` | Runs the whole cascade N times (1 to 1000). It's required when the cascade was saved with loop mode on, so a saved loop can't run forever from a cron job. Otherwise the cascade runs once. |
 | `--summary PATH` | Writes a JSON summary of the run to PATH. |
+| `--allow-dangerous` | Runs steps that have an argument marked `dangerous` turned on. Without it, the run stops at such a step with exit code 2, since there's no one to ask. |
 | `--dry-run` | Prints each step's command and options to stdout without running anything. It makes one pass, so a looping cascade needs no `--loop`. It exits 0, or 2 if a step couldn't run. |
 
 The options can go in any order.
@@ -526,7 +532,7 @@ The options can go in any order.
 |-----------|---------|
 | 0 | Every step finished with exit code 0 |
 | 1 | The run couldn't start or was aborted (bad arguments, an unreadable cascade file, missing variables) |
-| 2 | The cascade stopped early: stop-on-error or a step's own error setting halted it at a failing step, or a step couldn't run (a missing or invalid preset, a required field left empty, a variable value a number field can't take) |
+| 2 | The cascade stopped early: stop-on-error or a step's own error setting halted it at a failing step, or a step couldn't run (a missing or invalid preset, a required field left empty, a variable value a number field can't take, a dangerous argument without `--allow-dangerous`) |
 | 3 | The cascade finished, but at least one step exited non-zero |
 | 130 | Interrupted with Ctrl+C |
 
@@ -560,7 +566,7 @@ I built Scaffold the way a real team would build software, just with an AI writi
 
 1. **Architecture first.** It started with a design document for the widget type system, the schema format and the command assembly pipeline, before any code was written.
 2. **Staged deliverables.** It was built in phases: core engine, widget rendering, command execution, presets, subcommands, dark mode, elevated execution, UI polish, and the schema generation prompt.
-3. **Tests alongside features.** Tests were planned with each stage instead of added at the end. The suites (4,422 assertions across 6 suites) were written to check each feature as it was delivered.
+3. **Tests alongside features.** Tests were planned with each stage instead of added at the end. The suites (4,747 assertions across 6 suites) were written to check each feature as it was delivered.
 4. **Code review cycles.** Once the core was stable, the code went through several review passes: cleanup, an error-handling audit, performance profiling and linting.
 5. **A lot of iteration.** Most features took several rounds of build, test and fix. The dark mode scrollbar alone went through QSS, then QProxyStyle, and finally native `setColorScheme` before it worked right.
 6. **Manual QA on every release.** I tested every version by hand on real tools before tagging it.
