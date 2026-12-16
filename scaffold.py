@@ -6378,8 +6378,10 @@ class CascadeHeadlessRunner:
         loop_count: int = 1,
         summary_path: str | None = None,
         allow_dangerous: bool = False,
+        dry_run: bool = False,
     ) -> None:
         self.cascade_path = str(cascade_path)
+        self.dry_run = dry_run
         self.variables: dict = dict(variables or {})
         self.loop_count = max(1, int(loop_count))
         self.summary_path = str(summary_path) if summary_path else None
@@ -6845,6 +6847,7 @@ class CascadeHeadlessRunner:
         timer.timeout.connect(tick)
 
         try:
+            dock._chain_dry_run_requested = self.dry_run
             dock._on_run_chain()
         # broadly defensive — _on_run_chain → _chain_advance → _chain_execute_current
         # touches QProcess, file I/O, validation; any unexpected error class aborts
@@ -6894,6 +6897,9 @@ class CascadeHeadlessRunner:
                     "captures": dict(step.get("captures", {}) or {}),
                     "error": step.get("error"),
                 }
+                for key in ("attempts", "skipped"):
+                    if key in step:
+                        rec[key] = step[key]
                 self._step_records.append(rec)
                 ec = step.get("exit_code")
                 if ec is not None and ec != 0:
@@ -6936,7 +6942,7 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
     ``summary_path`` (str | None); ``error`` is ``None``. On failure
     ``parsed`` is ``{}`` and ``error`` is a usage message suitable for
     printing to stderr. ``allow_dangerous`` (bool) is True when
-    ``--allow-dangerous`` was passed.
+    ``--allow-dangerous`` was passed, ``dry_run`` (bool) when ``--dry-run`` was.
 
     ``loop_count`` is ``None`` when ``--loop`` was not on the command line, so
     callers can distinguish "user didn't pass --loop" from "user passed
@@ -6949,12 +6955,16 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
     loop_count: int | None = None
     summary_path: str | None = None
     allow_dangerous = False
+    dry_run = False
 
     i = 0
     while i < len(argv):
         a = argv[i]
         if a == "--allow-dangerous":
             allow_dangerous = True
+            i += 1
+        elif a == "--dry-run":
+            dry_run = True
             i += 1
         elif a == "--run-cascade":
             if i + 1 >= len(argv):
@@ -7040,6 +7050,7 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
             "loop_count": loop_count,
             "summary_path": summary_path,
             "allow_dangerous": allow_dangerous,
+            "dry_run": dry_run,
         },
         None,
     )
@@ -8289,11 +8300,157 @@ class CascadeCaptureDefinitionDialog(QDialog):
         return list(self._result_captures)
 
 
+class CascadeStepOptionsDialog(QDialog):
+    """Modal dialog for one cascade step's options: timeout, on error, run if / skip if."""
+
+    def __init__(self, options: dict, earlier_captures: list[str], slot_number: int = 1,
+                 parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Step Options \u2014 Step {slot_number}")
+        self.setMinimumWidth(420)
+        self._slot_number = slot_number
+        self._result_options: dict = {}
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        layout.addLayout(form)
+
+        self.timeout_spin = QSpinBox()
+        self.timeout_spin.setRange(0, 99999)
+        self.timeout_spin.setSuffix("s")
+        self.timeout_spin.setSpecialValueText("the tool's Timeout")
+        self.timeout_spin.setValue(options.get("timeout", 0))
+        self.timeout_spin.setToolTip("Kill this step after this many seconds, in place of the "
+                                     "tool's Timeout setting. A timeout counts as a failure.")
+        form.addRow("Timeout:", self.timeout_spin)
+
+        self.on_error_combo = QComboBox()
+        for label, value in (("the Err toggle decides", None), ("stop the cascade", "stop"),
+                             ("continue with the next step", "continue"),
+                             ("retry this step", "retry")):
+            self.on_error_combo.addItem(label, value)
+        self.on_error_combo.setCurrentIndex(self.on_error_combo.findData(options.get("on_error")))
+        self.on_error_combo.setToolTip("What a failure does: a non-zero exit, a crash or a timeout.")
+        form.addRow("On error:", self.on_error_combo)
+        self.retry_count_spin = QSpinBox()
+        self.retry_count_spin.setRange(1, 10)
+        self.retry_count_spin.setValue(options.get("retry_count", 1))
+        self.retry_count_spin.setToolTip("Retries after the first attempt; when the last one "
+                                         "still fails, the cascade stops.")
+        form.addRow("Retries:", self.retry_count_spin)
+        self.retry_delay_spin = QSpinBox()
+        self.retry_delay_spin.setRange(0, 3600)
+        self.retry_delay_spin.setSuffix("s")
+        self.retry_delay_spin.setValue(options.get("retry_delay", 0))
+        self.retry_delay_spin.setToolTip("Seconds to wait before each retry.")
+        form.addRow("Retry delay:", self.retry_delay_spin)
+
+        self.condition_combo = QComboBox()
+        for label, value in (("always run", None), ("run only if", "run_if"),
+                             ("skip if", "skip_if")):
+            self.condition_combo.addItem(label, value)
+        cond_key = next((k for k in ("run_if", "skip_if") if k in options), None)
+        cond = options.get(cond_key) or {}
+        self.condition_combo.setCurrentIndex(self.condition_combo.findData(cond_key))
+        form.addRow("This step:", self.condition_combo)
+        self.test_combo = QComboBox()
+        self.test_combo.addItem("the previous step's exit code is", "exit_code")
+        self.test_combo.addItem("a capture matches a regex", "capture")
+        self.test_combo.setCurrentIndex(self.test_combo.findData(
+            "capture" if "capture" in cond else "exit_code"))
+        self.test_combo.setToolTip("The previous step is the last one that ran; a crash or "
+                                   "timeout matches no exit code. A capture that isn't set "
+                                   "never matches.")
+        form.addRow("When:", self.test_combo)
+        self.exit_codes_edit = QLineEdit()
+        codes = cond.get("exit_code")
+        if codes is not None:
+            self.exit_codes_edit.setText(", ".join(
+                str(c) for c in (codes if isinstance(codes, list) else [codes])))
+        self.exit_codes_edit.setPlaceholderText("0, or a list such as 0, 1")
+        form.addRow("Exit codes:", self.exit_codes_edit)
+        self.capture_combo = QComboBox()
+        self.capture_combo.addItems(earlier_captures)
+        if cond.get("capture") in earlier_captures:
+            self.capture_combo.setCurrentText(cond["capture"])
+        self.capture_combo.setToolTip("Captures defined by earlier steps.")
+        form.addRow("Capture:", self.capture_combo)
+        self.matches_edit = QLineEdit(cond.get("matches", ""))
+        self.matches_edit.setMaxLength(200)
+        self.matches_edit.setPlaceholderText("regular expression, searched in the value")
+        form.addRow("Matches:", self.matches_edit)
+
+        for combo in (self.on_error_combo, self.condition_combo, self.test_combo):
+            combo.currentIndexChanged.connect(self._update_enabled)
+        self._update_enabled()
+
+        btn_box = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        btn_box.accepted.connect(self._on_accept)
+        btn_box.rejected.connect(self.reject)
+        layout.addWidget(btn_box)
+
+    def _update_enabled(self) -> None:
+        retry = self.on_error_combo.currentData() == "retry"
+        self.retry_count_spin.setEnabled(retry)
+        self.retry_delay_spin.setEnabled(retry)
+        conditional = self.condition_combo.currentData() is not None
+        test = self.test_combo.currentData()
+        self.test_combo.setEnabled(conditional)
+        self.exit_codes_edit.setEnabled(conditional and test == "exit_code")
+        self.capture_combo.setEnabled(conditional and test == "capture")
+        self.matches_edit.setEnabled(conditional and test == "capture")
+
+    def _built_options(self) -> dict:
+        """The options the fields describe; ValueError says what is wrong."""
+        options: dict = {}
+        if self.timeout_spin.value():
+            options["timeout"] = self.timeout_spin.value()
+        on_error = self.on_error_combo.currentData()
+        if on_error:
+            options["on_error"] = on_error
+        if on_error == "retry":
+            # Defaults (1 retry, no delay) aren't stored
+            if self.retry_count_spin.value() != 1:
+                options["retry_count"] = self.retry_count_spin.value()
+            if self.retry_delay_spin.value():
+                options["retry_delay"] = self.retry_delay_spin.value()
+        cond_key = self.condition_combo.currentData()
+        if cond_key and self.test_combo.currentData() == "exit_code":
+            if self._slot_number == 1:
+                raise ValueError("the first step has no previous step, so it can't "
+                                 "test an exit code")
+            try:
+                codes = [int(part) for part in self.exit_codes_edit.text().split(",")]
+            except ValueError:
+                raise ValueError("exit codes must be whole numbers separated by commas") from None
+            options[cond_key] = {"exit_code": codes[0] if len(codes) == 1 else codes}
+        elif cond_key:
+            if not self.capture_combo.currentText():
+                raise ValueError("no earlier step defines a capture to test")
+            options[cond_key] = {"capture": self.capture_combo.currentText(),
+                                 "matches": self.matches_edit.text()}
+        return _parse_step_options(options)
+
+    def _on_accept(self) -> None:
+        try:
+            self._result_options = self._built_options()
+        except ValueError as exc:
+            QMessageBox.warning(self, "Invalid Step Options", _no_markup(str(exc), limit=None))
+            return
+        self.accept()
+
+    def get_options(self) -> dict:
+        return dict(self._result_options)
+
+
 # ---------------------------------------------------------------------------
 # Cascade sidebar dock widget
 # ---------------------------------------------------------------------------
 
 CASCADE_MAX_SLOTS = 20
+# Width of the cascade panel's content. A step's second row (Delay, its
+# spinner, Captures... and the options button) needs about 220px of it.
+CASCADE_PANEL_WIDTH = 246
 CASCADE_INITIAL_SLOTS = 2
 
 # Chain runner states
@@ -8582,6 +8739,137 @@ def _coerce_cascade_delay(value) -> int:
     return max(0, min(value, 3600))
 
 
+# Optional cascade step keys. A missing key (or null) keeps the behaviour from
+# before they existed, so older files load and run unchanged.
+STEP_OPTION_KEYS = ("timeout", "on_error", "retry_count", "retry_delay", "run_if", "skip_if")
+_STEP_INT_RANGES = {"timeout": (1, 99999), "retry_count": (1, 10), "retry_delay": (0, 3600)}
+
+
+def _check_step_option(key: str, value) -> None:
+    """Raise ValueError unless value is valid for the step option key."""
+    if key in _STEP_INT_RANGES:
+        low, high = _STEP_INT_RANGES[key]
+        if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+            raise ValueError(f"'{key}' must be a whole number from {low} to {high}")
+    elif key == "on_error":
+        if value not in ("stop", "continue", "retry"):
+            raise ValueError("'on_error' must be \"stop\", \"continue\" or \"retry\"")
+    elif not isinstance(value, dict):
+        raise ValueError(f"'{key}' must be an object")
+    elif set(value) == {"exit_code"}:
+        codes = value["exit_code"] if isinstance(value["exit_code"], list) else [value["exit_code"]]
+        if not codes or not all(isinstance(c, int) and not isinstance(c, bool)
+                                and -2**31 <= c < 2**32 for c in codes):
+            raise ValueError(f"'{key}' exit_code must be a whole number or a non-empty list of them")
+    elif set(value) == {"capture", "matches"}:
+        name, pattern = value["capture"], value["matches"]
+        if not isinstance(name, str) or not _CAPTURE_NAME_RE.match(name):
+            raise ValueError(f"'{key}' capture must be a capture name")
+        if not isinstance(pattern, str) or not pattern or len(pattern) > 200:
+            raise ValueError(f"'{key}' matches must be a regex of 1 to 200 characters")
+        try:
+            re.compile(pattern)
+        except (re.error, OverflowError) as exc:  # OverflowError: a repeat count past re's limit
+            raise ValueError(f"'{key}' matches is not a valid regex: {exc}") from exc
+        prone, reason = _pattern_is_redos_prone(pattern)
+        if prone:
+            raise ValueError(f"'{key}' matches regex has {reason}")
+    else:
+        raise ValueError(f"'{key}' must be {{\"exit_code\": ...}} "
+                         f"or {{\"capture\": ..., \"matches\": ...}}")
+
+
+def _parse_step_options(step: dict) -> dict:
+    """A cascade step's options, checked. Raises ValueError naming the first bad one."""
+    opts = {k: step[k] for k in STEP_OPTION_KEYS if step.get(k) is not None}
+    for key, value in opts.items():
+        _check_step_option(key, value)
+    if "run_if" in opts and "skip_if" in opts:
+        raise ValueError("use 'run_if' or 'skip_if', not both")
+    for key in ("retry_count", "retry_delay"):
+        if key in opts and opts.get("on_error") != "retry":
+            raise ValueError(f"'{key}' needs \"on_error\": \"retry\"")
+    return opts
+
+
+def _restored_step_options(item: dict) -> dict:
+    """Step options from saved state: the sound ones, never an error."""
+    opts = {}
+    for key in STEP_OPTION_KEYS:
+        try:
+            _check_step_option(key, item[key])
+        except (KeyError, ValueError):
+            continue
+        opts[key] = item[key]
+    if "run_if" in opts and "skip_if" in opts:
+        del opts["run_if"], opts["skip_if"]
+    if opts.get("on_error") != "retry":
+        opts.pop("retry_count", None)
+        opts.pop("retry_delay", None)
+    return opts
+
+
+def _check_condition_order(steps) -> None:
+    """Raise ValueError when a step's run_if / skip_if can't work where it is.
+
+    steps: (number, step) pairs in run order, each step holding its options
+    and "captures". An exit-code condition needs a step before it; a capture
+    condition needs that capture from an earlier step.
+    """
+    earlier_captures: set = set()
+    for position, (number, step) in enumerate(steps):
+        for key in ("run_if", "skip_if"):
+            cond = step.get(key)
+            if not isinstance(cond, dict):
+                continue
+            if "exit_code" in cond and position == 0:
+                raise ValueError(
+                    f"Cascade step {number}: '{key}' tests the previous step's exit code, "
+                    f"and the first step has none")
+            if "capture" in cond and cond["capture"] not in earlier_captures:
+                raise ValueError(
+                    f"Cascade step {number}: '{key}' tests capture "
+                    f"'{cond['capture']}', which no earlier step defines")
+        earlier_captures.update(cap["name"] for cap in step.get("captures") or []
+                                if isinstance(cap, dict) and isinstance(cap.get("name"), str))
+
+
+def _condition_text(cond: dict) -> str:
+    """A run_if / skip_if condition in words."""
+    if "exit_code" in cond:
+        codes = cond["exit_code"] if isinstance(cond["exit_code"], list) else [cond["exit_code"]]
+        return (f"previous exit code is one of {codes}" if len(codes) > 1
+                else f"previous exit code is {codes[0]}")
+    return f"capture {cond['capture']} matches {cond['matches']!r}"
+
+
+def _step_options_text(slot: dict, *, at_run_time: bool = False) -> str:
+    """A step's options in words, for the dry run and its options button.
+
+    With at_run_time, conditions say they are decided at run time (a dry
+    run has nothing to test them on).
+    """
+    options = []
+    if "timeout" in slot:
+        options.append(f"timeout {slot['timeout']}s")
+    if slot.get("on_error") == "retry":
+        count, delay = slot.get("retry_count", 1), slot.get("retry_delay", 0)
+        options.append(f"on_error retry ({count} time{'s' if count != 1 else ''}"
+                       + (f", {delay}s apart)" if delay else ")"))
+    elif "on_error" in slot:
+        options.append(f"on_error {slot['on_error']}")
+    for key in ("run_if", "skip_if"):
+        if key in slot:
+            options.append(f"{key} {_condition_text(slot[key])}"
+                           + (" (decided at run time)" if at_run_time else ""))
+    return ", ".join(options)
+
+
+def _step_options_of(slot: dict) -> dict:
+    """The options a slot holds, for saving it (they were checked when set)."""
+    return {k: slot[k] for k in STEP_OPTION_KEYS if k in slot}
+
+
 def _sanitize_apply_to(value):
     """A cascade variable's apply_to: "all", "none" or a list of step indexes."""
     if value in ("all", "none"):
@@ -8619,6 +8907,7 @@ def _restored_slot(item) -> dict:
         "preset_path": preset if isinstance(preset, str) and preset else None,
         "delay": _coerce_cascade_delay(item.get("delay", 0)),
         "captures": captures,
+        **_restored_step_options(item),
     }
 
 
@@ -8922,6 +9211,8 @@ class CascadeSidebar(QDockWidget):
         chain_row1.setSpacing(4)
         chain_row2 = QHBoxLayout()
         chain_row2.setSpacing(4)
+        chain_row3 = QHBoxLayout()
+        chain_row3.setSpacing(4)
 
         self._loop_enabled = False
         self.loop_btn = QPushButton("Loop")
@@ -8933,6 +9224,16 @@ class CascadeSidebar(QDockWidget):
         self.stop_on_error_btn.setFixedWidth(65)
         self.stop_on_error_btn.setToolTip("<p>Toggle stop-on-error (halt cascade if any step fails)</p>")
         self.stop_on_error_btn.clicked.connect(self._toggle_stop_on_error)
+        self._step_through = False
+        self.step_through_btn = QPushButton("Step\u2717")
+        self.step_through_btn.setToolTip(
+            "<p>Toggle step-through (pause before each step so you can check its "
+            "command, then click Resume). Can be turned off mid-run.</p>")
+        self.step_through_btn.clicked.connect(self._toggle_step_through)
+        self.dry_run_btn = QPushButton("Dry run")
+        self.dry_run_btn.setToolTip(
+            "<p>Show each step's command, with its options, without running anything</p>")
+        self.dry_run_btn.clicked.connect(self._on_dry_run)
         self.run_chain_btn = QPushButton("Run")
         self.run_chain_btn.setToolTip("<p>Execute the cascade</p>")
         self.pause_chain_btn = QPushButton("Pause")
@@ -8954,8 +9255,8 @@ class CascadeSidebar(QDockWidget):
         self._chain_btn_body = "padding: 2px 8px; border-radius: 6px;"
         self._chain_qss = f"QPushButton {{ border: 1px solid {_border}; {self._chain_btn_body} }}"
         for _cbtn in (self.run_chain_btn, self.pause_chain_btn, self.stop_chain_btn,
-                      self.loop_btn, self.stop_on_error_btn, self.clear_all_btn,
-                      self.add_step_btn):
+                      self.loop_btn, self.stop_on_error_btn, self.step_through_btn,
+                      self.dry_run_btn, self.clear_all_btn, self.add_step_btn):
             _cbtn.setStyleSheet(self._chain_qss)
         self.run_chain_btn.clicked.connect(self._on_run_chain)
         self.pause_chain_btn.clicked.connect(self._on_pause_chain)
@@ -8970,10 +9271,14 @@ class CascadeSidebar(QDockWidget):
         chain_row2.addWidget(self.stop_on_error_btn)
         chain_row2.addWidget(self.clear_all_btn, 1)
 
+        chain_row3.addWidget(self.step_through_btn, 1)
+        chain_row3.addWidget(self.dry_run_btn, 1)
+
         chain_controls = QVBoxLayout()
         chain_controls.setSpacing(4)
         chain_controls.addLayout(chain_row1)
         chain_controls.addLayout(chain_row2)
+        chain_controls.addLayout(chain_row3)
         content_layout.addLayout(chain_controls)
 
         self._loaded_label = QLabel("")
@@ -8985,7 +9290,7 @@ class CascadeSidebar(QDockWidget):
         self._loaded_label.setWordWrap(True)
         content_layout.addWidget(self._loaded_label)
 
-        content.setFixedWidth(220)
+        content.setFixedWidth(CASCADE_PANEL_WIDTH)
         self.setWidget(content)
 
         # Chain state
@@ -9010,6 +9315,19 @@ class CascadeSidebar(QDockWidget):
         self._chain_resume_executes = False
         self._unset_warned_captures: set[str] = set()
         self._chain_paused = False
+        # Retries made so far for the current step (on_error "retry")
+        self._chain_attempt = 0
+        # The command the current step's last attempt ran; a retry that would
+        # run a different one is asked about its dangerous arguments again
+        self._chain_allowed_cmd: list | None = None
+        # Dry run: load each step and show its command instead of running it.
+        # The Dry run button (or headless --dry-run) sets the request, which
+        # the next _on_run_chain takes.
+        self._chain_dry_run = False
+        self._chain_dry_run_requested = False
+        # Exit code of the last step that ran in this pass, for run_if/skip_if;
+        # None before any step, or after a crash or timeout
+        self._chain_prev_exit: int | None = None
         # The last form the sidebar loaded for a step: (form, slot index,
         # values it held when the sidebar was done with it). Those values are
         # the step's preset and captures; only later changes are user input.
@@ -9114,6 +9432,11 @@ class CascadeSidebar(QDockWidget):
             lambda checked=False, b=captures_btn: self._on_edit_captures(self._find_slot_by_captures_btn(b))
         )
         delay_row.addWidget(captures_btn)
+        options_btn = QPushButton("\u2699")
+        options_btn.setFixedSize(24, 22)
+        options_btn.clicked.connect(lambda checked=False, b=options_btn: self._on_edit_step_options(
+            next((i for i, info in enumerate(self._slot_widgets) if info["options_btn"] is b), -1)))
+        delay_row.addWidget(options_btn)
         delay_row.addStretch()
         slot_layout.addLayout(delay_row)
 
@@ -9131,8 +9454,10 @@ class CascadeSidebar(QDockWidget):
             "delay_label": delay_label,
             "delay_spin": delay_spin,
             "captures_btn": captures_btn,
+            "options_btn": options_btn,
         }
         self._slot_widgets.append(info)
+        self._style_options_btn(len(self._slot_widgets) - 1)
         self._slot_buttons.append(main_btn)
         self._arrow_buttons.append(arrow_btn)
 
@@ -9240,6 +9565,21 @@ class CascadeSidebar(QDockWidget):
         self._style_stop_on_error_btn()
         self._save_cascade()
 
+    def _toggle_step_through(self) -> None:
+        """Toggle step-through; allowed mid-run, it applies from the next step."""
+        self._step_through = not self._step_through
+        self._style_step_through_btn()
+        self._main_window.settings.setValue("cascade/step_through", 1 if self._step_through else 0)
+
+    def _style_step_through_btn(self) -> None:
+        if self._step_through:
+            color = _c("success")
+            self.step_through_btn.setStyleSheet(f"QPushButton {{ border: 2px solid {color}; {self._chain_btn_body} }}")
+            self.step_through_btn.setText("Step\u2713")
+        else:
+            self.step_through_btn.setStyleSheet(self._chain_qss)
+            self.step_through_btn.setText("Step\u2717")
+
     def _style_stop_on_error_btn(self) -> None:
         """Update stop-on-error button appearance based on current state."""
         if self._stop_on_error:
@@ -9264,10 +9604,12 @@ class CascadeSidebar(QDockWidget):
                 "preset_path": slot.get("preset_path"),
                 "delay": slot.get("delay", 0),
                 "captures": slot.get("captures", []),
+                **_step_options_of(slot),
             })
         settings.setValue("cascade/slots", json.dumps(data))
         settings.setValue("cascade/loop_mode", 1 if self._loop_enabled else 0)
         settings.setValue("cascade/stop_on_error", 1 if self._stop_on_error else 0)
+        settings.setValue("cascade/step_through", 1 if self._step_through else 0)
         settings.setValue("cascade/variables", json.dumps(self._cascade_variables))
         settings.setValue("cascade/current_name", self._current_cascade_name or "")
 
@@ -9329,6 +9671,8 @@ class CascadeSidebar(QDockWidget):
         # Restore stop-on-error mode
         self._stop_on_error = _settings_int(self._main_window.settings, "cascade/stop_on_error", 0) == 1
         self._style_stop_on_error_btn()
+        self._step_through = _settings_int(self._main_window.settings, "cascade/step_through", 0) == 1
+        self._style_step_through_btn()
 
         # Restore cascade variables
         raw_vars = settings.value("cascade/variables")
@@ -9389,6 +9733,7 @@ class CascadeSidebar(QDockWidget):
                 "preset": preset_rel,
                 "delay": slot.get("delay", 0),
                 "captures": slot.get("captures", []),
+                **_step_options_of(slot),
             })
         return {
             "_format": "scaffold_cascade",
@@ -9440,6 +9785,16 @@ class CascadeSidebar(QDockWidget):
         # Validate captures in all steps before making any changes
         _validate_cascade_captures([step.get("captures", []) for step in steps], cascade_vars)
 
+        step_options = []
+        for step_idx, step in enumerate(steps, start=1):
+            try:
+                step_options.append(_parse_step_options(step))
+            except ValueError as exc:
+                raise ValueError(f"Cascade step {step_idx}: {exc}") from None
+        _check_condition_order(
+            (step_idx, {**opts, "captures": step.get("captures", [])})
+            for step_idx, (opts, step) in enumerate(zip(step_options, steps), start=1))
+
         user_base = _user_data_root()
 
         def _resolve_step_path(rel: str) -> str:
@@ -9475,6 +9830,7 @@ class CascadeSidebar(QDockWidget):
                 "preset_path": preset_path,
                 "delay": _coerce_cascade_delay(step.get("delay", 0)),
                 "captures": step.get("captures", []),
+                **step_options[step_idx - 1],
             })
 
         # Pad to minimum
@@ -9590,6 +9946,16 @@ class CascadeSidebar(QDockWidget):
         has_any = any(s.get("tool_path") for s in self._slots)
         if not has_any:
             self._main_window.statusBar().showMessage("No cascade steps to save")
+            return
+        # Removing a step, clearing its tool or editing captures can leave a
+        # condition the saved file would then fail to load with
+        try:
+            _check_condition_order(
+                (i + 1, slot) for i, slot in enumerate(self._slots) if slot.get("tool_path"))
+        except ValueError as exc:
+            QMessageBox.warning(self, "Cascade Not Saved", _no_markup(
+                f"{exc}.\n\nFix the step's options, then save the cascade again.",
+                limit=None))
             return
 
         name, ok = QInputDialog.getText(self, "Save Cascade", "Cascade name:")
@@ -9756,6 +10122,40 @@ class CascadeSidebar(QDockWidget):
         self._slots[slot_index]["captures"] = dlg.get_captures()
         self._save_cascade()
 
+    def _on_edit_step_options(self, slot_index: int) -> None:
+        """Open the step options dialog (timeout, on error, run if / skip if) for a slot."""
+        if not 0 <= slot_index < len(self._slots) or self._chain_state != CHAIN_IDLE:
+            return
+        earlier = [
+            cap["name"]
+            for slot in self._slots[:slot_index]
+            for cap in slot.get("captures") or []
+            if isinstance(cap, dict) and isinstance(cap.get("name"), str)
+        ]
+        slot = self._slots[slot_index]
+        dlg = CascadeStepOptionsDialog(_step_options_of(slot), earlier, slot_index + 1, parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        for key in STEP_OPTION_KEYS:
+            slot.pop(key, None)
+        slot.update(dlg.get_options())
+        self._style_options_btn(slot_index)
+        self._save_cascade()
+
+    def _style_options_btn(self, index: int) -> None:
+        """Accent the step's options button while it has options; its tooltip lists them."""
+        if index >= len(self._slots):
+            return
+        btn = self._slot_widgets[index]["options_btn"]
+        text = _step_options_text(self._slots[index])
+        if text:
+            btn.setStyleSheet(f"QPushButton {{ border: 2px solid {_c('success')}; "
+                              f"border-radius: 6px; padding: 0px; }}")
+            btn.setToolTip(f"Step options: {_no_markup(text, limit=None)}")
+        else:
+            btn.setStyleSheet(f"color: {_c('text_dim')}; padding: 0px;")
+            btn.setToolTip("Step options: timeout, what to do on an error, run if / skip if")
+
     def _on_import_cascade(self) -> None:
         """Import a cascade JSON file into the cascades directory."""
         path, _ = QFileDialog.getOpenFileName(
@@ -9833,6 +10233,7 @@ class CascadeSidebar(QDockWidget):
         """Update button text and tooltips to reflect current slot assignments."""
         for i, slot in enumerate(self._slots):
             info = self._slot_widgets[i]
+            self._style_options_btn(i)
             btn = info["main_btn"]
             arrow = info["arrow_btn"]
             remove = info["remove_btn"]
@@ -9846,9 +10247,10 @@ class CascadeSidebar(QDockWidget):
                     preset_name = None
                     label = tool_name
                 fm = btn.fontMetrics()
-                # Available width for text: 220 (content) - 12 (margins) - 16 (num) - 24 (arrow)
-                # - 24 (remove) - 6 (spacing) - ~24 (dark mode button padding) ≈ 114px; use 120.
-                max_text_width = 220 - 100
+                # Available width for text: content - 12 (margins) - 16 (num) - 24 (arrow)
+                # - 24 (remove) - 6 (spacing) - ~24 (dark mode button padding), about
+                # content - 106; use content - 100.
+                max_text_width = CASCADE_PANEL_WIDTH - 100
                 elided = fm.elidedText(label, Qt.TextElideMode.ElideRight, max_text_width)
                 btn.setText(elided)
                 # Build tooltip
@@ -10083,6 +10485,7 @@ class CascadeSidebar(QDockWidget):
                     "preset_path": s.get("preset_path"),
                     "delay": s.get("delay", 0),
                     "captures": s.get("captures", []),
+                    **_step_options_of(s),
                 }
                 for s in self._slots
             ],
@@ -10092,8 +10495,14 @@ class CascadeSidebar(QDockWidget):
             "cascade_name": self._current_cascade_name or "",
         }
 
+    def _on_dry_run(self) -> None:
+        self._chain_dry_run_requested = True
+        self._on_run_chain()
+
     def _on_run_chain(self) -> None:
         """Start running all assigned cascade steps sequentially."""
+        dry_run = self._chain_dry_run_requested
+        self._chain_dry_run_requested = False
         queue = []
         for i, slot in enumerate(self._slots):
             if slot.get("tool_path") and Path(slot["tool_path"]).exists():
@@ -10116,6 +10525,13 @@ class CascadeSidebar(QDockWidget):
                 f"{exc}.\n\nFix the step's captures, then run the cascade again.",
                 limit=None))
             return
+        try:
+            _check_condition_order((i + 1, self._slots[i]) for i in queue)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Cascade Not Started", _no_markup(
+                f"{exc}.\n\nFix the step's options, then run the cascade again.",
+                limit=None))
+            return
 
         # Prompt for cascade variable values if any are defined
         if self._cascade_variables:
@@ -10133,8 +10549,16 @@ class CascadeSidebar(QDockWidget):
             if isinstance(cap, dict) and isinstance(cap.get("name"), str)
         }
         self._chain_capture_names = set(self._chain_capture_step)
+        self._chain_dry_run = dry_run
+        if dry_run:
+            # Nothing runs, so no capture gets a value: show each as {name}
+            self._chain_variable_values = {
+                **self._chain_variable_values,
+                **{name: f"{{{name}}}" for name in self._chain_capture_names},
+            }
         self._chain_current = -1
         self._chain_loop_count = 0
+        self._chain_prev_exit = None
         self._chain_state = CHAIN_LOADING
         self._chain_gen += 1
 
@@ -10143,22 +10567,25 @@ class CascadeSidebar(QDockWidget):
         self._cascade_steps = []
         self._cascade_step_start = None
         self._cascade_finish_status = None
-        self._cascade_run_id = uuid.uuid4().hex
-        run_entry = {
-            "id": self._cascade_run_id,
-            "name": self._current_cascade_name or "",
-            "status": "running",
-            "started_at": time.time(),
-            "finished_at": None,
-            "loop_index": 0,
-            "stop_on_error": self._stop_on_error,
-            "steps": [],
-            "config": self._build_cascade_config_snapshot(),
-        }
-        self._main_window._append_cascade_run(run_entry)
+        # A dry run keeps no history: with no run id nothing is recorded
+        self._cascade_run_id = None if dry_run else uuid.uuid4().hex
+        if not dry_run:
+            run_entry: dict = {
+                "id": self._cascade_run_id,
+                "name": self._current_cascade_name or "",
+                "status": "running",
+                "started_at": time.time(),
+                "finished_at": None,
+                "loop_index": 0,
+                "stop_on_error": self._stop_on_error,
+                "steps": [],
+                "config": self._build_cascade_config_snapshot(),
+            }
+            self._main_window._append_cascade_run(run_entry)
 
         # Disable UI during chain
         self.run_chain_btn.setEnabled(False)
+        self.dry_run_btn.setEnabled(False)
         self.run_chain_btn.setText("Running...")
         self.stop_chain_btn.setEnabled(True)
         self.pause_chain_btn.setEnabled(True)
@@ -10172,6 +10599,7 @@ class CascadeSidebar(QDockWidget):
             info["arrow_btn"].setEnabled(False)
             info["remove_btn"].setEnabled(False)
             info["delay_spin"].setEnabled(False)
+            info["options_btn"].setEnabled(False)
 
         # Disable File menu actions to prevent manual interference
         self._main_window.act_load.setEnabled(False)
@@ -10510,7 +10938,7 @@ class CascadeSidebar(QDockWidget):
         self._chain_current += 1
 
         if self._chain_current >= len(self._chain_queue):
-            if self._loop_enabled:
+            if self._loop_enabled and not self._chain_dry_run:
                 # Finish current cascade run record
                 if self._cascade_run_id is not None:
                     self._main_window._update_cascade_run(self._cascade_run_id, {
@@ -10520,6 +10948,7 @@ class CascadeSidebar(QDockWidget):
                     })
                 self._chain_loop_count += 1
                 self._chain_current = -1
+                self._chain_prev_exit = None
                 # Each pass captures afresh: a value from the last pass
                 # must not stand in for one that fails to match this time.
                 for _cap_name in self._chain_capture_names or ():
@@ -10552,6 +10981,12 @@ class CascadeSidebar(QDockWidget):
             else:
                 runs = self._chain_loop_count + 1
                 self._cascade_finish_status = "completed"
+                if self._chain_dry_run:
+                    message = (f"Dry run complete: {len(self._chain_queue)} step(s) shown, "
+                               f"nothing was run")
+                    self._chain_note(f"[dry run] {message}", COLOR_OK, stdout=True)
+                    self._chain_cleanup(message)
+                    return
                 self._chain_cleanup(f"Cascade complete ({runs} run(s))")
                 return
 
@@ -10559,6 +10994,7 @@ class CascadeSidebar(QDockWidget):
         self._argv_warned_captures.clear()
         self._unset_warned_captures.clear()
         self._flag_pause_pending = None
+        self._chain_attempt = 0
         slot = self._slots[slot_index]
         tool_path = slot["tool_path"]
         preset_path = slot.get("preset_path")
@@ -10585,6 +11021,15 @@ class CascadeSidebar(QDockWidget):
         elif self._chain_current > 0 and hasattr(self._main_window, 'output'):
             sep = "\n" + "\u2500" * 60 + "\n"
             self._main_window._append_output(sep, "gray")
+
+        # run_if / skip_if decide before the step's tool is loaded
+        # (a dry run shows the condition instead; nothing ran to test it on)
+        skip = None if self._chain_dry_run else self._step_skip_reason(slot)
+        if self._chain_state == CHAIN_IDLE:
+            return  # the condition's regex failed and stopped the cascade
+        if skip:
+            self._skip_step(slot, skip)
+            return
 
         # Clear stale recovery file before loading next tool
         if hasattr(self._main_window, '_clear_recovery_file'):
@@ -10883,6 +11328,20 @@ class CascadeSidebar(QDockWidget):
             )
             return
 
+        # Step-through: pause with this step loaded, before every step but
+        # the run's first; Resume runs it. Headless never pauses.
+        if (self._step_through and not self._headless and not self._chain_dry_run
+                and (self._chain_current > 0 or self._chain_loop_count > 0)):
+            self._chain_state = CHAIN_PAUSED
+            self._chain_resume_executes = True
+            self.pause_chain_btn.setEnabled(True)
+            self.pause_chain_btn.setText("Resume")
+            self._main_window.statusBar().showMessage(
+                f"Cascade paused before step {self._chain_current + 1} (step-through). "
+                f"Check the command, then click Resume."
+            )
+            return
+
         # Small delay to let the form render before executing
         self._chain_schedule(150, self._chain_execute_current)
 
@@ -10901,6 +11360,12 @@ class CascadeSidebar(QDockWidget):
         # Fields that fail their schema validation pattern block a run in the
         # GUI (_on_run_stop); name them here instead of "failed to start".
         invalid = self._main_window.form.invalid_fields()
+        if self._chain_dry_run:
+            # A field holding a capture's {name} is checked when a run fills it in
+            form = self._main_window.form
+            invalid = [key for key in invalid if not any(
+                f"{{{name}}}" in str(form.get_field_value(key))
+                for name in self._chain_capture_names or ())]
         if invalid:
             names = ", ".join(
                 self._main_window.form.fields[key]["arg"]["name"] for key in invalid
@@ -10909,7 +11374,17 @@ class CascadeSidebar(QDockWidget):
             self._chain_cleanup(f"Cascade stopped: invalid input in {names}")
             return
 
+        if self._chain_dry_run:
+            self._dry_run_show_step()
+            self._chain_schedule(0, self._chain_advance)
+            return
+
+        # A retry of the command already allowed isn't asked about again, but
+        # the form stays editable while a retry waits, so compare the command
+        cmd = self._main_window.form.build_command()[0]
         dangerous = self._main_window.form.dangerous_summary()
+        if self._chain_attempt and cmd == self._chain_allowed_cmd:
+            dangerous = ""
         if dangerous:
             step = self._chain_current + 1
             tool_name = Path(self._slots[self._chain_queue[self._chain_current]]["tool_path"]).stem
@@ -10936,6 +11411,7 @@ class CascadeSidebar(QDockWidget):
                 return
             if self._chain_state != CHAIN_LOADING:
                 return  # Chain was stopped while the question was open
+        self._chain_allowed_cmd = cmd
 
         self._chain_state = CHAIN_RUNNING
 
@@ -10955,9 +11431,44 @@ class CascadeSidebar(QDockWidget):
                         return  # Chain was stopped externally; don't re-disable
                     # Re-disable run_btn (original handler re-enables it)
                     self._main_window.run_btn.setEnabled(False)
-                    # Extract captures from this step's output
                     slot_idx = self._chain_queue[self._chain_current]
-                    slot_captures = self._slots[slot_idx].get("captures", [])
+                    step_slot = self._slots[slot_idx]
+                    on_error = step_slot.get("on_error")
+                    timed_out = self._main_window._timed_out
+                    crashed = exit_status == QProcess.ExitStatus.CrashExit
+                    failed = timed_out or crashed or exit_code != 0
+                    why = ("timed out" if timed_out else "crashed" if crashed
+                           else f"exited with code {exit_code}")
+                    step_label = (f"step {self._chain_current + 1} "
+                                  f"({Path(step_slot['tool_path']).stem})")
+                    # A step the user stopped is not run again
+                    user_stopped = self._main_window._killed and not timed_out
+                    if (failed and on_error == "retry" and not user_stopped
+                            and self._chain_state == CHAIN_RUNNING
+                            and self._chain_attempt < step_slot.get("retry_count", 1)):
+                        self._chain_attempt += 1
+                        delay = step_slot.get("retry_delay", 0)
+                        self._chain_note(
+                            f"[cascade] {step_label} {why}: retry {self._chain_attempt} of "
+                            f"{step_slot.get('retry_count', 1)}"
+                            + (f" in {delay}s" if delay and not self._chain_paused else ""))
+                        if self._chain_paused:
+                            # Pause holds the retry, step-through or not;
+                            # Resume runs it with the step still loaded
+                            self._chain_state = CHAIN_PAUSED
+                            self._chain_resume_executes = True
+                            self.pause_chain_btn.setEnabled(True)
+                            self.pause_chain_btn.setText("Resume")
+                            self._main_window.statusBar().showMessage(
+                                f"Cascade paused before retry {self._chain_attempt} of "
+                                f"{step_label}. Click Resume to retry it.")
+                            return
+                        self._chain_state = CHAIN_LOADING
+                        self._chain_schedule(max(delay * 1000, 300), self._chain_execute_current)
+                        return
+                    self._chain_prev_exit = None if (timed_out or crashed) else exit_code
+                    # Extract captures from this step's output
+                    slot_captures = step_slot.get("captures", [])
                     captured = {}
                     capture_errors: list = []
                     if slot_captures:
@@ -10999,6 +11510,8 @@ class CascadeSidebar(QDockWidget):
                             self._chain_current, _cslot, exit_code, _err_tok,
                             captures=dict(captured),
                         )
+                        if self._chain_attempt:
+                            _step["attempts"] = self._chain_attempt + 1
                         self._cascade_steps.append(_step)
                         self._main_window._update_cascade_run(
                             self._cascade_run_id,
@@ -11023,17 +11536,25 @@ class CascadeSidebar(QDockWidget):
                             )
                             return
                     if self._chain_state == CHAIN_RUNNING:
-                        if self._stop_on_error and exit_code != 0:
-                            slot_idx = self._chain_queue[self._chain_current]
-                            step_num = self._chain_current + 1
-                            tool_name = Path(self._slots[slot_idx]["tool_path"]).stem
+                        # on_error decides for its step; without it the Err toggle does
+                        if failed and on_error == "retry":
                             self._cascade_finish_status = "error_halted"
                             self._chain_cleanup(
-                                f"Cascade stopped: step {step_num} ({tool_name}) "
-                                f"exited with code {exit_code}"
+                                f"Cascade stopped: {step_label} was stopped"
+                                if user_stopped else
+                                f"Cascade stopped: {step_label} failed after "
+                                f"{self._chain_attempt + 1} attempts ({why})"
                             )
                             return
-                        if self._chain_paused:
+                        if (failed and on_error == "stop") or (
+                                on_error is None and self._stop_on_error and exit_code != 0):
+                            self._cascade_finish_status = "error_halted"
+                            self._chain_cleanup(f"Cascade stopped: {step_label} {why}")
+                            return
+                        if failed and on_error == "continue":
+                            self._chain_note(f"[cascade] {step_label} {why}; continuing")
+                        # Step-through pauses once the next step is loaded instead
+                        if self._chain_paused and not self._step_through:
                             self._chain_state = CHAIN_PAUSED
                             self.pause_chain_btn.setEnabled(True)
                             self.pause_chain_btn.setText("Resume")
@@ -11096,8 +11617,13 @@ class CascadeSidebar(QDockWidget):
                 self._cascade_finish_status = "error_halted"
                 self._chain_cleanup("Cascade stopped: process failed to start")
 
-            # Start the command
-            self._main_window._on_run_stop()
+            # Start the command, with the step's own timeout if it has one
+            self._main_window._timeout_override = self._slots[
+                self._chain_queue[self._chain_current]].get("timeout")
+            try:
+                self._main_window._on_run_stop()
+            finally:
+                self._main_window._timeout_override = None
 
             # If process failed to even start (e.g. binary not found),
             # _on_error fires and sets process=None without _on_finished.
@@ -11149,6 +11675,71 @@ class CascadeSidebar(QDockWidget):
                 self._chain_schedule(100, self._chain_execute_current)
             else:
                 self._chain_schedule(100, self._chain_advance)
+
+    def _chain_note(self, text: str, color: str = COLOR_WARN, *, stdout: bool = False) -> None:
+        """A cascade message in the output panel; a headless run puts it on stderr
+        (on stdout with stdout=True)."""
+        if hasattr(self._main_window, "output"):
+            self._main_window._append_output(text + "\n", color)
+        if self._headless:
+            print(text, file=sys.stdout if stdout else sys.stderr, flush=True)
+
+    def _dry_run_show_step(self) -> None:
+        """Show the loaded step's command, passwords masked, and its options."""
+        form = self._main_window.form
+        slot = self._slots[self._chain_queue[self._chain_current]]
+        mark = " [dangerous]" if form.dangerous_summary() else ""
+        self._chain_note(
+            f"[dry run] step {self._chain_current + 1} ({Path(slot['tool_path']).stem}){mark}: "
+            f"{form.build_command(mask_passwords=True)[1]}", COLOR_CMD, stdout=True)
+        options = _step_options_text(slot, at_run_time=True)
+        if options:
+            self._chain_note(f"[dry run]   {options}", "gray", stdout=True)
+
+    def _step_skip_reason(self, slot: dict) -> str | None:
+        """Why the step's run_if or skip_if skips it, or None to run it.
+
+        An exit-code condition looks at the last step that ran in this pass
+        (none, after a crash or timeout, matches no code). A capture
+        condition looks at the capture's value; one that isn't set never
+        matches. A regex that fails in the worker stops the cascade.
+        """
+        for key in ("run_if", "skip_if"):
+            cond = slot.get(key)
+            if cond is None:
+                continue
+            if "exit_code" in cond:
+                codes = cond["exit_code"] if isinstance(cond["exit_code"], list) else [cond["exit_code"]]
+                matched = self._chain_prev_exit in codes
+            else:
+                value = self._chain_variable_values.get(cond["capture"])
+                matched = False
+                if isinstance(value, str):
+                    ok, result, kind = _bounded_regex_search(cond["matches"], value, 0)
+                    if not ok:
+                        self._cascade_finish_status = "error_halted"
+                        self._chain_cleanup(
+                            f"Cascade stopped: step {self._chain_current + 1}'s {key} "
+                            f"regex failed ({kind}): {result}")
+                        return None
+                    matched = kind != "no_match"
+            if matched == (key == "skip_if"):
+                return f"{key} {'met' if matched else 'not met'}: {_condition_text(cond)}"
+        return None
+
+    def _skip_step(self, slot: dict, reason: str) -> None:
+        """Record a step its condition skipped, then go on without its delay."""
+        self._chain_note(
+            f"[cascade] step {self._chain_current + 1} ({Path(slot['tool_path']).stem}) "
+            f"skipped ({reason})", "gray")
+        if self._cascade_run_id is not None:
+            self._cascade_step_start = time.time()
+            record = self._build_chain_step_record(self._chain_current, slot, None, None)
+            record.update(command="", skipped=True)
+            self._cascade_steps.append(record)
+            self._main_window._update_cascade_run(
+                self._cascade_run_id, {"steps": self._steps_for_history()})
+        self._chain_schedule(0, self._chain_advance)
 
     def _build_chain_step_record(
         self,
@@ -11231,6 +11822,9 @@ class CascadeSidebar(QDockWidget):
         self._chain_state = CHAIN_IDLE
         self._chain_gen += 1
         self._chain_paused = False
+        self._chain_attempt = 0
+        self._chain_allowed_cmd = None
+        self._chain_dry_run = False
         self._chain_queue = []
         self._chain_current = -1
         self._chain_variable_values = {}
@@ -11246,6 +11840,7 @@ class CascadeSidebar(QDockWidget):
 
         # Re-enable UI
         self.run_chain_btn.setEnabled(True)
+        self.dry_run_btn.setEnabled(True)
         self.run_chain_btn.setText("Run")
         self.pause_chain_btn.setEnabled(False)
         self.pause_chain_btn.setText("Pause")
@@ -11259,6 +11854,7 @@ class CascadeSidebar(QDockWidget):
             info["arrow_btn"].setEnabled(True)
             info["remove_btn"].setEnabled(True)
             info["delay_spin"].setEnabled(True)
+            info["options_btn"].setEnabled(True)
         self._update_remove_button_state()
         self._main_window.run_btn.setEnabled(True)
         self._main_window.act_load.setEnabled(True)
@@ -11299,11 +11895,12 @@ class CascadeSidebar(QDockWidget):
         self._refresh_button_labels()
         self._style_loop_btn()
         self._style_stop_on_error_btn()
+        self._style_step_through_btn()
         dim_color = _c("text_dim")
         for info in self._slot_widgets:
             info["delay_label"].setStyleSheet(f"font-size: 11px; color: {dim_color};")
         for _cbtn in (self.run_chain_btn, self.pause_chain_btn, self.stop_chain_btn,
-                      self.clear_all_btn, self.add_step_btn):
+                      self.dry_run_btn, self.clear_all_btn, self.add_step_btn):
             _cbtn.setStyleSheet(self._chain_qss)
 
 
@@ -11328,6 +11925,9 @@ class MainWindow(QMainWindow):
         self._killed = False
         self._error_reported = False
         self._timed_out = False
+        # Set by a cascade step with its own timeout, for the one run it starts
+        self._timeout_override: int | None = None
+        self._run_timeout_secs = 0
         self._run_line_count = 0
         self._reset_stream_decoders()
         self._elevated_run = False
@@ -11598,13 +12198,13 @@ class MainWindow(QMainWindow):
 
     def _apply_cascade_minwidth(self, visible: bool) -> None:
         """Set the window minimum width based on cascade dock visibility."""
-        if visible:
-            min_needed = MIN_WINDOW_WIDTH + 320
-            if self.width() < min_needed:
-                self.resize(min_needed, self.height())
-            self.setMinimumWidth(min_needed)
-        else:
-            self.setMinimumWidth(MIN_WINDOW_WIDTH)
+        # The main area is never narrower than its contents need: below that,
+        # Qt squeezes the action bar's buttons into each other
+        main_area = max(MIN_WINDOW_WIDTH, self.stack.minimumSizeHint().width())
+        min_needed = main_area + 320 if visible else main_area
+        if self.width() < min_needed:
+            self.resize(min_needed, self.height())
+        self.setMinimumWidth(min_needed)
 
     def _on_cascade_visibility_changed(self, visible: bool) -> None:
         """React to cascade dock visibility changes (native X, menu, or programmatic)."""
@@ -11749,7 +12349,26 @@ class MainWindow(QMainWindow):
             "<h3>Stop on Error</h3>"
             "<p>When enabled, the cascade halts if any step exits with a non-zero exit "
             "code. Timed-out steps count as errors. When disabled, the cascade continues "
-            "to the next step regardless of exit codes.</p>"
+            "to the next step regardless of exit codes. A step's own On error setting "
+            "(below) overrides it for that step.</p>"
+
+            "<h3>Step Options</h3>"
+            "<p>The \u2699 button on a step opens its options: a timeout of its own, in "
+            "place of the tool's Timeout setting; what a failure (a non-zero exit, a "
+            "crash or a timeout) does: stop the cascade, continue, or retry the step up "
+            "to 10 times with a delay between tries, stopping if the last try fails; "
+            "and whether the step runs only if, or is skipped if, the previous step's "
+            "exit code is one of a list or an earlier capture matches a regex. The "
+            "previous step is the last one that ran. A skipped step sets no captures "
+            "and doesn't wait its delay. The button is outlined while its step has "
+            "options.</p>"
+
+            "<h3>Dry Run and Step-Through</h3>"
+            "<p>Dry run shows each step's command, passwords masked, with its options, "
+            "without running anything. Captures show as <code>{name}</code> and "
+            "conditions are left for the real run. With Step on, the cascade pauses "
+            "before every step after the first, with that step loaded, so you can check "
+            "its command; Resume runs it.</p>"
 
             "<h3>Pause / Resume</h3>"
             "<p>Clicking Pause requests the cascade to pause after the <b>current</b> step "
@@ -12694,6 +13313,7 @@ class MainWindow(QMainWindow):
         self.tool_path = path
         self._build_form_view()
         self.stack.setCurrentIndex(1)
+        self._apply_cascade_minwidth(not self.cascade_dock.isHidden())
         self._record_recent_tool(path)
         self.setWindowTitle(f"Scaffold \u2014 {data['tool']}")
         saved_timeout = _settings_int(self.settings, f"timeout/{data['tool']}", 0)
@@ -13702,10 +14322,9 @@ class MainWindow(QMainWindow):
     def _on_timeout_fired(self) -> None:
         """Kill the running process because the timeout expired."""
         if self.process and self.process.state() != QProcess.ProcessState.NotRunning:
-            timeout_val = self.timeout_spin.value()
             self._timed_out = True
             self._append_output(
-                f"\n--- Process timed out after {timeout_val} seconds ---\n",
+                f"\n--- Process timed out after {self._run_timeout_secs} seconds ---\n",
                 COLOR_WARN,
             )
             self.run_btn.setText("Stopping...")
@@ -13828,7 +14447,8 @@ class MainWindow(QMainWindow):
         self._style_run_btn()
         self._progress_label.setText("Running... (0s)")
         self._elapsed_timer.start()
-        timeout_secs = self.timeout_spin.value()
+        timeout_secs = self._timeout_override or self.timeout_spin.value()
+        self._run_timeout_secs = timeout_secs
         if timeout_secs > 0:
             self._timeout_timer.start(timeout_secs * 1000)
         self.process.start()
@@ -14321,7 +14941,7 @@ class MainWindow(QMainWindow):
             if not self.cascade_dock.isVisible():
                 self.cascade_dock.setVisible(True)
                 self.act_cascade_toggle.setChecked(True)
-                self.setMinimumWidth(MIN_WINDOW_WIDTH + 320)
+                self._apply_cascade_minwidth(True)
             self._show_status("Cascade restored from history")
 
     def _append_output(self, text: str, color: str) -> None:
@@ -14520,6 +15140,9 @@ def main() -> None:
             "                     [--allow-dangerous]             Run steps with arguments marked\n"
             "                                                     dangerous; without it such a step\n"
             "                                                     stops the run (exit code 2)\n"
+            "                     [--dry-run]                     Print each step's command and options\n"
+            "                                                     without running anything; one pass,\n"
+            "                                                     no --loop needed\n"
 "                     Options may appear in any order.\n"
             "\n"
             "Portable mode:  Place portable.txt next to scaffold.py to store settings locally\n"
@@ -14559,7 +15182,7 @@ def main() -> None:
             print(
                 "  python scaffold.py --run-cascade <cascade.json>\n"
                 "                     [--var name=value] [--vars file.json]\n"
-                "                     [--loop N] [--summary path] [--allow-dangerous]",
+                "                     [--loop N] [--summary path] [--allow-dangerous] [--dry-run]",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -14580,7 +15203,7 @@ def main() -> None:
             pass
 
         loop_explicit = parsed["loop_count"] is not None
-        if loop_mode_in_file and not loop_explicit:
+        if loop_mode_in_file and not loop_explicit and not parsed["dry_run"]:
             print(
                 "Error: cascade has loop_mode enabled; specify --loop N to set "
                 "the iteration count.\n"
@@ -14591,13 +15214,15 @@ def main() -> None:
             )
             sys.exit(1)
 
-        loop_count = parsed["loop_count"] if loop_explicit else 1
+        # A dry run is one pass: every loop would show the same commands
+        loop_count = parsed["loop_count"] if loop_explicit and not parsed["dry_run"] else 1
         runner = CascadeHeadlessRunner(
             cascade_path=parsed["cascade_path"],
             variables=parsed["variables"],
             loop_count=loop_count,
             summary_path=parsed["summary_path"],
             allow_dangerous=parsed["allow_dangerous"],
+            dry_run=parsed["dry_run"],
         )
         sys.exit(runner.run())
 

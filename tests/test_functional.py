@@ -748,7 +748,9 @@ if preset_dir.exists() and not any(preset_dir.iterdir()):
 print("\n=== SECTION 6: Session Persistence ===")
 # =====================================================================
 
-# Resize window and save geometry
+# Resize window and save geometry. Only the height is checked: the window's
+# minimum width follows the width its contents need, which on the offscreen
+# test platform is more than that platform's 800 px screen.
 window.resize(800, 600)
 window.move(100, 100)
 app.processEvents()
@@ -756,8 +758,6 @@ window.settings.setValue("window/geometry", window.saveGeometry())
 
 # Create a new window and check it restores
 window4 = scaffold.MainWindow()
-check(window4.width() == 800 or abs(window4.width() - 800) < 80,
-      f"window width restored: {window4.width()} (expected ~800)")
 check(window4.height() == 600 or abs(window4.height() - 600) < 80,
       f"window height restored: {window4.height()} (expected ~600)")
 window4.close()
@@ -7123,11 +7123,11 @@ check("not found" in _s62_win.statusBar().currentMessage().lower() or
       "Preset" in _s62_win.statusBar().currentMessage(),
       "62o: status message mentions missing preset")
 
-# 62p: Sidebar content widget has fixed width of 220
+# 62p: Sidebar content widget has fixed width of 246 (220 before the step
+# options button joined each step's second row)
 _s62_content_widget = _s62_dock.widget()
-check(_s62_content_widget.fixedWidth() if hasattr(_s62_content_widget, 'fixedWidth') else
-      _s62_content_widget.maximumWidth() == 220,
-      f"62p: sidebar content fixed width is 220 (got {_s62_content_widget.maximumWidth()})")
+check(_s62_content_widget.minimumWidth() == _s62_content_widget.maximumWidth() == 246,
+      f"62p: sidebar content fixed width is 246 (got {_s62_content_widget.maximumWidth()})")
 
 # 62q: Sidebar survives theme toggle (no crash, dock still visible)
 _s62_win.cascade_dock.show()
@@ -7263,8 +7263,9 @@ check(_s62_win.minimumWidth() >= scaffold.MIN_WINDOW_WIDTH + 220,
       f"62ad: min width increased with sidebar (got {_s62_win.minimumWidth()})")
 _s62_win._toggle_cascade(False)
 app.processEvents()
-check(_s62_win.minimumWidth() == scaffold.MIN_WINDOW_WIDTH,
-      f"62ad: min width restored without sidebar (got {_s62_win.minimumWidth()})")
+_s62_ad_main = max(scaffold.MIN_WINDOW_WIDTH, _s62_win.centralWidget().minimumSizeHint().width())
+check(_s62_win.minimumWidth() == _s62_ad_main,
+      f"62ad: min width restored without sidebar ({_s62_win.minimumWidth()}, want {_s62_ad_main})")
 
 # Cleanup — reset cascade slots in QSettings
 _s62_test_settings.remove("cascade")
@@ -7471,19 +7472,21 @@ _s64_win._check_for_recovery()
 _s64_win._chain_preserve_output = False
 check(True, "64b: _check_for_recovery returns early during chain (no crash)")
 
-# 64c: Window minimum width is MIN_WINDOW_WIDTH + 320 when sidebar opens
+# 64c: Window minimum width is the main area's (MIN_WINDOW_WIDTH, or what its
+# contents need when that is more) + 320 when sidebar opens
+_s64_main = max(scaffold.MIN_WINDOW_WIDTH, _s64_win.centralWidget().minimumSizeHint().width())
 _s64_win.cascade_dock.setVisible(False)
 app.processEvents()
 _s64_win._toggle_cascade(True)
 app.processEvents()
-check(_s64_win.minimumWidth() == scaffold.MIN_WINDOW_WIDTH + 320,
-      f"64c: min width with sidebar = {scaffold.MIN_WINDOW_WIDTH + 320} (got {_s64_win.minimumWidth()})")
+check(_s64_win.minimumWidth() == _s64_main + 320,
+      f"64c: min width with sidebar = {_s64_main + 320} (got {_s64_win.minimumWidth()})")
 
-# 64d: Window minimum width resets to MIN_WINDOW_WIDTH when sidebar closes
+# 64d: Window minimum width resets to the main area's when sidebar closes
 _s64_win._toggle_cascade(False)
 app.processEvents()
-check(_s64_win.minimumWidth() == scaffold.MIN_WINDOW_WIDTH,
-      f"64d: min width without sidebar = {scaffold.MIN_WINDOW_WIDTH} (got {_s64_win.minimumWidth()})")
+check(_s64_win.minimumWidth() == _s64_main,
+      f"64d: min width without sidebar = {_s64_main} (got {_s64_win.minimumWidth()})")
 
 # 64e: Arrow buttons exist (CASCADE_INITIAL_SLOTS of them initially)
 check(hasattr(_s64_dock, "_arrow_buttons"),
@@ -14735,32 +14738,36 @@ _s128_win.show()
 _s128_win.cascade_dock.setVisible(False)
 app.processEvents()
 
-# 128a: Initial min-width with dock hidden equals MIN_WINDOW_WIDTH
-check(_s128_win.minimumWidth() == scaffold.MIN_WINDOW_WIDTH,
-      f"128a: initial min-width is MIN_WINDOW_WIDTH ({_s128_win.minimumWidth()} vs {scaffold.MIN_WINDOW_WIDTH})")
+# The main area's minimum: MIN_WINDOW_WIDTH, or what its contents need
+# when that is more
+_s128_main = max(scaffold.MIN_WINDOW_WIDTH, _s128_win.centralWidget().minimumSizeHint().width())
 
-# 128b: After _toggle_cascade(True), min-width equals MIN_WINDOW_WIDTH + 320
+# 128a: Initial min-width with dock hidden equals the main area's
+check(_s128_win.minimumWidth() == _s128_main,
+      f"128a: initial min-width is the main area's ({_s128_win.minimumWidth()} vs {_s128_main})")
+
+# 128b: After _toggle_cascade(True), min-width equals the main area's + 320
 _s128_win._toggle_cascade(True)
 app.processEvents()
-check(_s128_win.minimumWidth() == scaffold.MIN_WINDOW_WIDTH + 320,
-      f"128b: min-width after toggle show is MIN_WINDOW_WIDTH+320 ({_s128_win.minimumWidth()})")
+check(_s128_win.minimumWidth() == _s128_main + 320,
+      f"128b: min-width after toggle show is the main area's + 320 ({_s128_win.minimumWidth()})")
 
-# 128c: After _toggle_cascade(False), min-width returns to MIN_WINDOW_WIDTH
+# 128c: After _toggle_cascade(False), min-width returns to the main area's
 _s128_win._toggle_cascade(False)
 app.processEvents()
-check(_s128_win.minimumWidth() == scaffold.MIN_WINDOW_WIDTH,
-      f"128c: min-width after toggle hide is MIN_WINDOW_WIDTH ({_s128_win.minimumWidth()})")
+check(_s128_win.minimumWidth() == _s128_main,
+      f"128c: min-width after toggle hide is the main area's ({_s128_win.minimumWidth()})")
 
 # 128d: Show via toggle, then hide via setVisible(False) (simulating native X)
 _s128_win._toggle_cascade(True)
 app.processEvents()
-check(_s128_win.minimumWidth() == scaffold.MIN_WINDOW_WIDTH + 320,
+check(_s128_win.minimumWidth() == _s128_main + 320,
       "128d-pre: min-width expanded after toggle show")
 # Simulate native X button: directly set visibility on the dock
 _s128_win.cascade_dock.setVisible(False)
 app.processEvents()
-check(_s128_win.minimumWidth() == scaffold.MIN_WINDOW_WIDTH,
-      f"128d: min-width restored after native X close ({_s128_win.minimumWidth()} vs {scaffold.MIN_WINDOW_WIDTH})")
+check(_s128_win.minimumWidth() == _s128_main,
+      f"128d: min-width restored after native X close ({_s128_win.minimumWidth()} vs {_s128_main})")
 
 # 128e: Menu checkmark stays in sync for both paths
 _s128_win._toggle_cascade(True)
@@ -36767,6 +36774,1234 @@ finally:
     scaffold._user_data_root = _s261_orig_data_root
     scaffold._bundled_root = _s261_orig_bundled_root
     shutil.rmtree(_s261_root, ignore_errors=True)
+
+
+# =====================================================================
+# Section 262
+# =====================================================================
+print("\n=== SECTION 262: Cascade step options load, save and are checked ===")
+
+# Shared by the Phase 2 cascade sections (262 onwards): a test tool that logs
+# the argv it receives and can print, sleep, exit with a given code, or fail
+# a set number of times. The last of those sections removes _p2_dir.
+_p2_dir = Path(tempfile.mkdtemp(prefix="scaffold_p2_"))
+_p2_log = _p2_dir / "argv.jsonl"
+_p2_script = _p2_dir / "p2_tool.py"
+_p2_script.write_text(
+    "import json, os, sys, time\n"
+    "args = sys.argv[1:]\n"
+    f"with open({str(_p2_log)!r}, 'a', encoding='utf-8') as f:\n"
+    "    f.write(json.dumps(args) + '\\n')\n"
+    "def opt(flag):\n"
+    "    return args[args.index(flag) + 1] if flag in args[:-1] else None\n"
+    "if opt('--say') is not None:\n"
+    "    print(opt('--say'), flush=True)\n"
+    "if opt('--sleep') is not None:\n"
+    "    time.sleep(float(opt('--sleep')))\n"
+    "if opt('--counter') is not None:\n"
+    "    path = opt('--counter')\n"
+    "    n = int(open(path).read()) if os.path.exists(path) else 0\n"
+    "    open(path, 'w').write(str(n + 1))\n"
+    "    sys.exit(1 if n < int(opt('--fail-times') or 0) else 0)\n"
+    "sys.exit(int(opt('--exit') or 0))\n",
+    encoding="utf-8",
+)
+_p2_tool = _p2_dir / "p2t.json"
+_p2_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "p2t", "binary": sys.executable,
+    "description": "Phase 2 cascade test tool",
+    "arguments": [
+        {"name": "Launch", "flag": "-c", "type": "string",
+         "default": f"import runpy; runpy.run_path({str(_p2_script)!r}, run_name='__main__')"},
+        {"name": "Label", "flag": "--label", "type": "string"},
+        {"name": "Say", "flag": "--say", "type": "string"},
+        {"name": "Sleep", "flag": "--sleep", "type": "string"},
+        {"name": "Exit", "flag": "--exit", "type": "string"},
+        {"name": "Counter", "flag": "--counter", "type": "string"},
+        {"name": "Fail times", "flag": "--fail-times", "type": "string"},
+        {"name": "Secret", "flag": "--secret", "type": "password"},
+        {"name": "Force", "flag": "--force", "type": "boolean", "dangerous": True},
+    ],
+}), encoding="utf-8")
+_p2_n = [0]
+
+
+def _p2_next():
+    _p2_n[0] += 1
+    return _p2_n[0]
+
+
+def _p2_cascade(*steps, stop_on_error=False, loop_mode=False, variables=None):
+    """Each step is a dict: "values" (preset values), "captures", plus step options."""
+    out = []
+    for spec in steps:
+        spec = dict(spec)
+        values = spec.pop("values", None)
+        step = {"tool": str(_p2_tool), "delay": 0, "captures": spec.pop("captures", [])}
+        if values is not None:
+            p = _p2_dir / f"preset{_p2_next()}.json"
+            p.write_text(json.dumps({"_format": "scaffold_preset", "_tool": "p2t", **values}),
+                         encoding="utf-8")
+            step["preset"] = str(p)
+        step.update(spec)
+        out.append(step)
+    return {"_format": "scaffold_cascade", "name": "p2", "loop_mode": loop_mode,
+            "stop_on_error": stop_on_error, "steps": out, "variables": variables or []}
+
+
+def _p2_rows():
+    """The argv of every step run since the last call, oldest first."""
+    if not _p2_log.exists():
+        return []
+    rows = [json.loads(line) for line in _p2_log.read_text(encoding="utf-8").splitlines()]
+    _p2_log.unlink()
+    return rows
+
+
+def _p2_labels(rows):
+    return [r[r.index("--label") + 1] if "--label" in r[:-1] else None for r in rows]
+
+
+_p2_win = scaffold.MainWindow()
+_p2_dock = _p2_win.cascade_dock
+
+
+def _p2_wait(dock, timeout=60):
+    deadline = time.time() + timeout
+    while dock._chain_state not in (scaffold.CHAIN_IDLE, scaffold.CHAIN_PAUSED) \
+            and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+
+
+def _p2_gui(data, var_values=None, *, before=None, start=None, wait=True):
+    """Run a cascade through _p2_win's sidebar; returns what happened."""
+    dock = _p2_dock
+    dock._import_cascade_data(json.loads(json.dumps(data)))
+    if before is not None:
+        before()
+    orig_exec = scaffold.CascadeVariableDialog.exec
+    orig_get = scaffold.CascadeVariableDialog.get_values
+    scaffold.CascadeVariableDialog.exec = lambda self: QDialog.DialogCode.Accepted
+    scaffold.CascadeVariableDialog.get_values = lambda self: dict(var_values or {})
+    _p2_win.output.clear()
+    try:
+        with _patch_qmb("warning") as warns, _patch_qmb("critical") as crits:
+            (start or dock._on_run_chain)()
+            if wait:
+                _p2_wait(dock)
+    finally:
+        scaffold.CascadeVariableDialog.exec = orig_exec
+        scaffold.CascadeVariableDialog.get_values = orig_get
+    text = _p2_win.output.toPlainText()
+    return {
+        "rows": _p2_rows(),
+        "state": dock._chain_state,
+        "status": dock._cascade_finish_status,
+        "message": _p2_win.statusBar().currentMessage(),
+        "text": text,
+        "lines": [l for l in text.splitlines() if l.startswith("[cascade]")],
+        "boxes": warns + crits,
+    }
+
+
+def _p2_headless(data, variables=None, loop=1, **kwargs):
+    n = _p2_next()
+    path = _p2_dir / f"cascade{n}.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    summary = _p2_dir / f"summary{n}.json"
+    runner = scaffold.CascadeHeadlessRunner(str(path), dict(variables or {}), loop, str(summary),
+                                            **kwargs)
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+        rc = runner.run()
+    return {"rc": rc, "out": out_buf.getvalue(), "err": err_buf.getvalue(), "rows": _p2_rows(),
+            "summary": json.loads(summary.read_text(encoding="utf-8")) if summary.exists() else None}
+
+
+_s262_opts = {
+    "timeout": 600,
+    "on_error": "retry", "retry_count": 2, "retry_delay": 30,
+    "skip_if": {"capture": "status", "matches": "^up-to-date$"},
+}
+_s262_data = _p2_cascade(
+    {"values": {"--label": "a"}, "captures": [{"name": "status", "source": "stdout_tail"}]},
+    dict(_s262_opts, values={"--label": "b"}),
+    {"values": {"--label": "c"}, "run_if": {"exit_code": [0, 1]}, "on_error": "continue"},
+)
+
+
+def _s262_step_opts(steps):
+    return [{k: s[k] for k in scaffold.STEP_OPTION_KEYS if k in s} for s in steps]
+
+
+_s262_want = [{}, _s262_opts, {"run_if": {"exit_code": [0, 1]}, "on_error": "continue"}]
+
+# 262a: import, then export, keeps every step's options
+_p2_dock._import_cascade_data(json.loads(json.dumps(_s262_data)))
+_s262_exported = _p2_dock._export_cascade_data("p2")
+check(_s262_step_opts(_s262_exported["steps"]) == _s262_want,
+      f"262a: export keeps each step's options ({_s262_step_opts(_s262_exported['steps'])!r})")
+
+# 262b: settings save and load keep them
+_p2_dock._save_cascade()
+_p2_dock._slots = [_p2_dock._new_slot() for _ in range(3)]
+_p2_dock._load_cascade()
+check(_s262_step_opts(_p2_dock._slots[:3]) == _s262_want,
+      f"262b: saved settings bring the options back ({_s262_step_opts(_p2_dock._slots[:3])!r})")
+
+# 262c: a history snapshot restores them
+_s262_snap = json.loads(json.dumps(_p2_dock._build_cascade_config_snapshot()))
+_p2_dock._import_cascade_data(_p2_cascade({"values": {"--label": "x"}}))
+_p2_dock._restore_cascade_config(_s262_snap)
+check(_s262_step_opts(_p2_dock._slots[:3]) == _s262_want,
+      f"262c: restoring from history brings the options back ({_s262_step_opts(_p2_dock._slots[:3])!r})")
+
+# 262d: a cascade without options exports exactly the keys it always had
+_p2_dock._import_cascade_data(_p2_cascade({"values": {"--label": "x"}}))
+check(set(_p2_dock._export_cascade_data("p2")["steps"][0]) == {"tool", "preset", "delay", "captures"},
+      f"262d: no options means no new keys ({_p2_dock._export_cascade_data('p2')['steps'][0]!r})")
+
+# 262e: null is the same as leaving the key out
+_s262_null = _p2_cascade({"values": {"--label": "x"}, "timeout": None, "run_if": None})
+_s262_slots, _ = _p2_dock._parse_cascade_data(_s262_null)
+check(_s262_step_opts(_s262_slots[:1]) == [{}],
+      f"262e: null options are no options ({_s262_step_opts(_s262_slots[:1])!r})")
+
+
+def _s262_refused(*steps):
+    try:
+        _p2_dock._parse_cascade_data(_p2_cascade(*steps))
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+# 262f: a bad option is refused, naming the step and the key
+_s262_cap = {"captures": [{"name": "tok", "source": "stdout_tail"}]}
+for _s262_what, _s262_bad, _s262_key in [
+    ("timeout 0", {"timeout": 0}, "timeout"),
+    ("timeout as text", {"timeout": "5"}, "timeout"),
+    ("timeout true", {"timeout": True}, "timeout"),
+    ("on_error unknown", {"on_error": "ignore"}, "on_error"),
+    ("retry_count 11", {"on_error": "retry", "retry_count": 11}, "retry_count"),
+    ("retry_delay -1", {"on_error": "retry", "retry_delay": -1}, "retry_delay"),
+    ("retry_count without retry", {"on_error": "stop", "retry_count": 2}, "retry_count"),
+    ("run_if and skip_if", {"run_if": {"exit_code": 0}, "skip_if": {"exit_code": 1}}, "skip_if"),
+    ("empty exit code list", {"run_if": {"exit_code": []}}, "run_if"),
+    ("two kinds in one condition", {"run_if": {"exit_code": 0, "capture": "tok"}}, "run_if"),
+    ("bad regex", {"skip_if": {"capture": "tok", "matches": "("}}, "skip_if"),
+]:
+    _s262_msg = _s262_refused(dict(_s262_cap, values={"--label": "a"}),
+                              dict(_s262_bad, values={"--label": "b"}))
+    check(_s262_msg is not None and "step 2" in _s262_msg and _s262_key in _s262_msg,
+          f"262f: {_s262_what}: refused, naming step 2 and {_s262_key} ({_s262_msg!r})")
+
+# 262g: a condition needs something before it to look at
+_s262_msg = _s262_refused({"values": {"--label": "a"}, "run_if": {"exit_code": 0}})
+check(_s262_msg is not None and "step 1" in _s262_msg,
+      f"262g: an exit-code condition on the first step is refused ({_s262_msg!r})")
+_s262_msg = _s262_refused({"values": {"--label": "a"}},
+                          {"values": {"--label": "b"},
+                           "run_if": {"capture": "nope", "matches": "x"}})
+check(_s262_msg is not None and "nope" in _s262_msg,
+      f"262g: a condition on a capture no earlier step defines is refused ({_s262_msg!r})")
+_s262_msg = _s262_refused(dict(_s262_cap, values={"--label": "a"},
+                               run_if={"capture": "tok", "matches": "x"}))
+check(_s262_msg is not None and "tok" in _s262_msg,
+      f"262g: a step can't test its own capture ({_s262_msg!r})")
+
+# 262h: restoring saved state drops a bad option instead of failing, and
+# keeps the good ones
+_s262_slot = scaffold._restored_slot({
+    "tool_path": str(_p2_tool), "timeout": "soon", "on_error": "continue",
+    "retry_count": 3, "run_if": {"exit_code": 0}, "skip_if": {"exit_code": 1},
+})
+check({k: _s262_slot[k] for k in scaffold.STEP_OPTION_KEYS if k in _s262_slot}
+      == {"on_error": "continue"},
+      f"262h: restore keeps only the sound options ({_s262_slot!r})")
+
+
+# =====================================================================
+# Section 263
+# =====================================================================
+print("\n=== SECTION 263: A cascade step's timeout kills that step only ===")
+
+_p2_win._load_tool_path(str(_p2_tool))
+_p2_win.timeout_spin.setValue(0)
+_s263_saved = _p2_win.settings.value("timeout/p2t")
+
+# 263a: "timeout": 1 kills a step that would sleep for 20 seconds
+_s263_t0 = time.time()
+_s263 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "slow", "--sleep": "20"}, "timeout": 1},
+    {"values": {"--label": "next"}},
+))
+_s263_took = time.time() - _s263_t0
+check(_p2_labels(_s263["rows"]) == ["slow", "next"] and _s263_took < 15
+      and "timed out after 1 seconds" in _s263["text"],
+      f"263a: the step is killed after its 1 second timeout, then the next runs "
+      f"({_p2_labels(_s263['rows'])!r}, {_s263_took:.1f}s)")
+
+# 263b: the tool's own Timeout setting is untouched
+check(_p2_win.timeout_spin.value() == 0 and _p2_win.settings.value("timeout/p2t") == _s263_saved,
+      f"263b: the tool's Timeout stays as it was ({_p2_win.timeout_spin.value()}, "
+      f"{_p2_win.settings.value('timeout/p2t')!r})")
+
+# 263c: a step without a timeout keeps using the tool's Timeout
+_p2_win.timeout_spin.setValue(1)
+_s263 = _p2_gui(_p2_cascade({"values": {"--label": "own", "--sleep": "20"}}))
+check("timed out after 1 seconds" in _s263["text"],
+      "263c: a step without a timeout uses the tool's Timeout")
+_p2_win.timeout_spin.setValue(0)
+
+# 263d: a step's timeout overrides a shorter tool Timeout too
+_p2_win.timeout_spin.setValue(1)
+_s263 = _p2_gui(_p2_cascade({"values": {"--label": "long", "--sleep": "2"}, "timeout": 30}))
+check("timed out" not in _s263["text"] and _s263["status"] == "completed",
+      f"263d: a 30 second step timeout lets a 2 second step finish "
+      f"({_s263['status']!r})")
+_p2_win.timeout_spin.setValue(0)
+
+# 263e: headless records the step as timed out and exits 3 (a step failed)
+_s263_h = _p2_headless(_p2_cascade(
+    {"values": {"--label": "slow", "--sleep": "20"}, "timeout": 1},
+    {"values": {"--label": "next"}},
+))
+_s263_steps = (_s263_h["summary"] or {}).get("steps", [])
+check(_s263_h["rc"] == 3 and [s.get("error") for s in _s263_steps] == ["timed_out", None],
+      f"263e: headless marks the step timed out and exits 3 "
+      f"({_s263_h['rc']}, {[s.get('error') for s in _s263_steps]!r})")
+
+
+# =====================================================================
+# Section 264
+# =====================================================================
+print("\n=== SECTION 264: on_error stops, continues or retries a failed step ===")
+
+_p2_win._load_tool_path(str(_p2_tool))  # _p2_gui reads the output panel
+
+
+def _s264_counter():
+    return str(_p2_dir / f"counter{_p2_next()}.txt")
+
+
+# 264a: "continue" goes on past a failed step even with the Err toggle on
+_s264 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "bad", "--exit": "3"}, "on_error": "continue"},
+    {"values": {"--label": "next"}},
+    stop_on_error=True,
+))
+check(_p2_labels(_s264["rows"]) == ["bad", "next"] and _s264["status"] == "completed",
+      f"264a: continue runs the next step under Err ({_p2_labels(_s264['rows'])!r}, {_s264['status']!r})")
+
+# 264b: "stop" halts after a failed step even with the Err toggle off
+_s264 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "bad", "--exit": "3"}, "on_error": "stop"},
+    {"values": {"--label": "next"}},
+))
+check(_p2_labels(_s264["rows"]) == ["bad"] and _s264["status"] == "error_halted"
+      and "step 1" in _s264["message"] and "3" in _s264["message"],
+      f"264b: stop halts at the failed step ({_p2_labels(_s264['rows'])!r}, {_s264['message']!r})")
+
+# 264c: "stop" counts a timeout as a failure
+_s264 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "slow", "--sleep": "20"}, "timeout": 1, "on_error": "stop"},
+    {"values": {"--label": "next"}},
+))
+check(_p2_labels(_s264["rows"]) == ["slow"] and _s264["status"] == "error_halted"
+      and "timed out" in _s264["message"],
+      f"264c: a timed-out step stops the cascade ({_s264['message']!r})")
+
+# 264d: "retry" runs the step again until it passes, then goes on
+_s264_c = _s264_counter()
+_s264 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "flaky", "--counter": _s264_c, "--fail-times": "2"},
+     "on_error": "retry", "retry_count": 2},
+    {"values": {"--label": "next"}},
+))
+check(_p2_labels(_s264["rows"]) == ["flaky", "flaky", "flaky", "next"]
+      and _s264["status"] == "completed",
+      f"264d: two failures, two retries, then the next step "
+      f"({_p2_labels(_s264['rows'])!r}, {_s264['status']!r})")
+check(any("retry 1 of 2" in l for l in _s264["lines"])
+      and any("retry 2 of 2" in l for l in _s264["lines"]),
+      f"264d: each retry is announced ({_s264['lines']!r})")
+
+# 264e: retries that run out stop the cascade
+_s264_c = _s264_counter()
+_s264 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "broken", "--counter": _s264_c, "--fail-times": "9"},
+     "on_error": "retry", "retry_count": 2},
+    {"values": {"--label": "next"}},
+))
+check(_p2_labels(_s264["rows"]) == ["broken"] * 3 and _s264["status"] == "error_halted"
+      and "3 attempts" in _s264["message"],
+      f"264e: three failed attempts stop the cascade "
+      f"({_p2_labels(_s264['rows'])!r}, {_s264['message']!r})")
+
+# 264f: retry_delay waits before each attempt
+_s264_c = _s264_counter()
+_s264_t0 = time.time()
+_p2_gui(_p2_cascade(
+    {"values": {"--label": "wait", "--counter": _s264_c, "--fail-times": "1"},
+     "on_error": "retry", "retry_count": 1, "retry_delay": 2},
+))
+check(time.time() - _s264_t0 >= 2,
+      f"264f: a 2 second retry_delay is waited ({time.time() - _s264_t0:.1f}s)")
+
+# 264g: only the attempt that counts sets the step's captures
+_s264_c = _s264_counter()
+_p2_gui(_p2_cascade(
+    {"values": {"--label": "flaky", "--counter": _s264_c, "--fail-times": "1"},
+     "on_error": "retry", "retry_count": 1,
+     "captures": [{"name": "code", "source": "exit_code"}]},
+    {"values": {"--label": "got {code}"}},
+))
+_s264_rows = _p2_labels(_p2_rows())
+_s264_hist = _p2_win._load_cascade_history()[0]["steps"]
+check([s.get("attempts") for s in _s264_hist] == [2, None]
+      and _s264_hist[0].get("captures") == {"code": "0"},
+      f"264g: history keeps one record per step, with its attempts and the last "
+      f"attempt's captures ({_s264_hist!r})")
+
+# 264h: without on_error, the Err toggle decides as before
+_s264 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "bad", "--exit": "3"}},
+    {"values": {"--label": "next"}},
+    stop_on_error=True,
+))
+check(_p2_labels(_s264["rows"]) == ["bad"] and _s264["status"] == "error_halted",
+      f"264h: no on_error, Err on: halts as before ({_p2_labels(_s264['rows'])!r})")
+
+# 264i: a retried dangerous step is asked about once
+_s264_asked = []
+_s264_orig_q = QMessageBox.question
+
+
+def _s264_yes(*a, **kw):
+    _s264_asked.append(a[1] if len(a) > 1 else "")
+    return QMessageBox.StandardButton.Yes
+
+
+QMessageBox.question = _s264_yes
+try:
+    _s264_c = _s264_counter()
+    _s264 = _p2_gui(_p2_cascade(
+        {"values": {"--label": "risky", "--force": True, "--counter": _s264_c,
+                    "--fail-times": "1"},
+         "on_error": "retry", "retry_count": 1},
+    ))
+finally:
+    QMessageBox.question = _s264_orig_q
+check(_p2_labels(_s264["rows"]) == ["risky", "risky"] and len(_s264_asked) == 1,
+      f"264i: two attempts, one question ({_p2_labels(_s264['rows'])!r}, {_s264_asked!r})")
+
+# 264j: a step the user stops is not retried
+_s264 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "hung", "--sleep": "20"}, "on_error": "retry", "retry_count": 3},
+    {"values": {"--label": "next"}},
+), wait=False)
+_s264_deadline = time.time() + 30
+# Wait for the tool's own log line too: stopped before it writes it, the step
+# leaves no row (seen on Linux and macOS)
+while (_p2_win.process is None
+       or _p2_win.process.state() != QProcess.ProcessState.Running
+       or not _p2_log.exists()) \
+        and time.time() < _s264_deadline:
+    app.processEvents()
+    time.sleep(0.01)
+_p2_win._on_run_stop()
+_p2_wait(_p2_dock)
+_s264_rows = _p2_labels(_p2_rows())
+check(_s264_rows == ["hung"] and _p2_dock._cascade_finish_status == "error_halted",
+      f"264j: stopping the step stops the cascade, no retry "
+      f"({_s264_rows!r}, {_p2_dock._cascade_finish_status!r})")
+
+# 264k: headless retries too, records the attempts, and says so on stderr
+_s264_c = _s264_counter()
+_s264_h = _p2_headless(_p2_cascade(
+    {"values": {"--label": "flaky", "--counter": _s264_c, "--fail-times": "1"},
+     "on_error": "retry", "retry_count": 1},
+    {"values": {"--label": "next"}},
+))
+_s264_steps = (_s264_h["summary"] or {}).get("steps", [])
+check(_s264_h["rc"] == 0 and [s.get("attempts") for s in _s264_steps] == [2, None]
+      and "retry 1 of 1" in _s264_h["err"],
+      f"264k: headless retries, exits 0, records attempts "
+      f"({_s264_h['rc']}, {_s264_steps!r}, {_s264_h['err'][-200:]!r})")
+
+
+# =====================================================================
+# Section 265
+# =====================================================================
+print("\n=== SECTION 265: run_if and skip_if decide whether a step runs ===")
+
+_p2_win._load_tool_path(str(_p2_tool))  # _p2_gui reads the output panel
+
+
+def _s265_after(first_exit, cond_key, cond, *, first=None):
+    """Three steps: one exiting first_exit (continue), one with the condition, one plain."""
+    return _p2_gui(_p2_cascade(
+        first or {"values": {"--label": "one", "--exit": str(first_exit)}, "on_error": "continue"},
+        {"values": {"--label": "two"}, cond_key: cond},
+        {"values": {"--label": "three"}},
+    ))
+
+
+# 265a: run_if on the exit code
+_s265 = _s265_after(0, "run_if", {"exit_code": 0})
+check(_p2_labels(_s265["rows"]) == ["one", "two", "three"],
+      f"265a: run_if exit 0 runs after success ({_p2_labels(_s265['rows'])!r})")
+_s265 = _s265_after(3, "run_if", {"exit_code": 0})
+check(_p2_labels(_s265["rows"]) == ["one", "three"] and _s265["status"] == "completed"
+      and any("step 2 (p2t) skipped" in l for l in _s265["lines"]),
+      f"265a: run_if exit 0 skips after a failure, and says so "
+      f"({_p2_labels(_s265['rows'])!r}, {_s265['lines']!r})")
+
+# 265b: skip_if exit 0 runs a step only after a failure
+_s265 = _s265_after(3, "skip_if", {"exit_code": 0})
+check(_p2_labels(_s265["rows"]) == ["one", "two", "three"],
+      f"265b: skip_if exit 0 runs after a failure ({_p2_labels(_s265['rows'])!r})")
+_s265 = _s265_after(0, "skip_if", {"exit_code": 0})
+check(_p2_labels(_s265["rows"]) == ["one", "three"],
+      f"265b: skip_if exit 0 skips after success ({_p2_labels(_s265['rows'])!r})")
+
+# 265c: a list of exit codes
+_s265 = _s265_after(1, "run_if", {"exit_code": [0, 1]})
+check(_p2_labels(_s265["rows"]) == ["one", "two", "three"],
+      f"265c: run_if [0, 1] runs after exit 1 ({_p2_labels(_s265['rows'])!r})")
+
+# 265d: "previous" is the last step that ran, not a skipped one
+_s265 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "one", "--exit": "3"}, "on_error": "continue"},
+    {"values": {"--label": "two"}, "run_if": {"exit_code": 0}},
+    {"values": {"--label": "three"}, "skip_if": {"exit_code": 0}},
+))
+check(_p2_labels(_s265["rows"]) == ["one", "three"],
+      f"265d: step 3 looks past skipped step 2 to step 1's exit 3 "
+      f"({_p2_labels(_s265['rows'])!r})")
+
+# 265e: a capture matching a regex
+_s265_status = {"captures": [{"name": "status", "source": "stdout",
+                              "pattern": r"state=(\S+)", "group": 1}]}
+for _s265_said, _s265_want in (("state=up-to-date", ["one", "three"]),
+                               ("state=stale", ["one", "two", "three"])):
+    _s265 = _s265_after(0, "skip_if", {"capture": "status", "matches": "^up-to-date$"},
+                        first=dict(_s265_status, values={"--label": "one", "--say": _s265_said}))
+    check(_p2_labels(_s265["rows"]) == _s265_want,
+          f"265e: skip_if on a capture, after {_s265_said!r} ({_p2_labels(_s265['rows'])!r})")
+
+# 265f: a capture that wasn't set never matches
+_s265_miss = {"captures": [{"name": "tok", "source": "stdout",
+                            "pattern": r"never-(\d+)", "group": 1}]}
+_s265 = _s265_after(0, "run_if", {"capture": "tok", "matches": "."},
+                    first=dict(_s265_miss, values={"--label": "one", "--say": "nothing"}))
+check(_p2_labels(_s265["rows"]) == ["one", "three"],
+      f"265f: run_if on an unset capture skips ({_p2_labels(_s265['rows'])!r})")
+_s265 = _s265_after(0, "skip_if", {"capture": "tok", "matches": "."},
+                    first=dict(_s265_miss, values={"--label": "one", "--say": "nothing"}))
+check(_p2_labels(_s265["rows"]) == ["one", "two", "three"],
+      f"265f: skip_if on an unset capture runs ({_p2_labels(_s265['rows'])!r})")
+
+# 265g: a skipped step sets no captures and doesn't wait its delay
+_s265_t0 = time.time()
+_s265 = _p2_gui(_p2_cascade(
+    {"values": {"--label": "one", "--exit": "3"}, "on_error": "continue"},
+    {"values": {"--label": "two", "--say": "v=filled"}, "run_if": {"exit_code": 0}, "delay": 8,
+     "captures": [{"name": "v", "source": "stdout", "pattern": r"v=(\S+)", "group": 1}]},
+    {"values": {"--label": "three-{v}"}},
+))
+check(_p2_labels(_s265["rows"]) == ["one", "three-"] and time.time() - _s265_t0 < 8,
+      f"265g: no capture and no delay from a skipped step "
+      f"({_p2_labels(_s265['rows'])!r}, {time.time() - _s265_t0:.1f}s)")
+
+# 265h: history records the skipped step as skipped, not as run
+_s265_hist = _p2_win._load_cascade_history()[0]["steps"]
+check([(s.get("skipped"), s.get("exit_code"), s.get("command")) for s in _s265_hist][1]
+      == (True, None, ""),
+      f"265h: the skipped step's record ({_s265_hist[1] if len(_s265_hist) > 1 else None!r})")
+
+# 265i: headless skips too, notes it on stderr and in the summary
+_s265_h = _p2_headless(_p2_cascade(
+    {"values": {"--label": "one", "--exit": "3"}, "on_error": "continue"},
+    {"values": {"--label": "two"}, "run_if": {"exit_code": 0}},
+))
+_s265_steps = (_s265_h["summary"] or {}).get("steps", [])
+check(_p2_labels(_s265_h["rows"]) == ["one"] and "step 2 (p2t) skipped" in _s265_h["err"]
+      and [s.get("skipped") for s in _s265_steps] == [None, True],
+      f"265i: headless skips, says so, records it "
+      f"({_p2_labels(_s265_h['rows'])!r}, {_s265_steps!r})")
+
+# 265j: an exit-code condition restored onto the first step stops the run
+# before it starts, as import would (saved state can still hold it)
+_p2_dock._import_cascade_data(_p2_cascade({"values": {"--label": "one"}},
+                                          {"values": {"--label": "two"}}))
+_s265_snap = json.loads(json.dumps(_p2_dock._build_cascade_config_snapshot()))
+_s265_snap["slots"][0]["run_if"] = {"exit_code": 0}
+_p2_dock._restore_cascade_config(_s265_snap)
+_p2_win.output.clear()
+with _patch_qmb("warning") as _s265_warns, _patch_qmb("critical"):
+    _p2_dock._on_run_chain()
+    _p2_wait(_p2_dock)
+check(_p2_rows() == [] and len(_s265_warns) == 1
+      and "first step has none" in _s265_warns[0][1],
+      f"265j: a first-step exit-code condition stops the run before it starts "
+      f"({_s265_warns!r})")
+
+scaffold._reset_regex_pool()  # 265e started the regex worker
+
+
+# =====================================================================
+# Section 266
+# =====================================================================
+print("\n=== SECTION 266: Step-through pauses before each step ===")
+
+_p2_win._load_tool_path(str(_p2_tool))  # _p2_gui reads the output panel
+_s266_data = _p2_cascade(
+    {"values": {"--label": "one"}},
+    {"values": {"--label": "two"}},
+    {"values": {"--label": "three"}},
+)
+
+
+def _s266_label_field():
+    return _p2_win.form.get_field_value((_p2_win.form.GLOBAL, "--label"))
+
+
+def _s266_resume():
+    _p2_dock._on_pause_chain()
+    _p2_wait(_p2_dock)
+
+
+_p2_dock._step_through = False
+_p2_dock.step_through_btn.click()
+check(_p2_dock._step_through, "266a: the Step button turns step-through on")
+
+# 266b: the cascade pauses before step 2, with step 2 loaded in the form
+_s266 = _p2_gui(_s266_data)
+check(_p2_labels(_s266["rows"]) == ["one"] and _s266["state"] == scaffold.CHAIN_PAUSED
+      and "step 2" in _s266["message"] and _s266_label_field() == "two",
+      f"266b: paused before step 2 with its values shown "
+      f"({_p2_labels(_s266['rows'])!r}, {_s266['state']!r}, {_s266['message']!r}, "
+      f"{_s266_label_field()!r})")
+
+# 266c: Resume runs exactly one more step
+_s266_resume()
+check(_p2_labels(_p2_rows()) == ["two"] and _p2_dock._chain_state == scaffold.CHAIN_PAUSED
+      and _s266_label_field() == "three",
+      f"266c: Resume runs step 2, then pauses before step 3 ({_p2_dock._chain_state!r})")
+_s266_resume()
+check(_p2_labels(_p2_rows()) == ["three"] and _p2_dock._chain_state == scaffold.CHAIN_IDLE
+      and _p2_dock._cascade_finish_status == "completed",
+      f"266c: Resume runs the last step and the cascade completes "
+      f"({_p2_dock._cascade_finish_status!r})")
+
+# 266d: the button stays usable during a run, and turning it off lets the
+# rest run straight through
+_s266 = _p2_gui(_s266_data)
+check(_p2_dock.step_through_btn.isEnabled(),
+      "266d: the Step button stays enabled while the cascade runs")
+_p2_dock.step_through_btn.click()
+_s266_resume()
+check(_p2_labels(_p2_rows()) == ["two", "three"]
+      and _p2_dock._cascade_finish_status == "completed",
+      f"266d: with step-through turned off mid-run the rest runs on "
+      f"({_p2_dock._cascade_finish_status!r})")
+
+# 266e: it's saved in settings, not in the cascade file
+_p2_dock.step_through_btn.click()
+_p2_dock._save_cascade()
+_p2_dock._step_through = False
+_p2_dock._load_cascade()
+check(_p2_dock._step_through and "step_through" not in json.dumps(
+          _p2_dock._export_cascade_data("p2")),
+      "266e: settings keep step-through; the exported cascade doesn't mention it")
+
+# 266f: headless ignores it
+_s266_h = _p2_headless(_s266_data)
+check(_s266_h["rc"] == 0 and _p2_labels(_s266_h["rows"]) == ["one", "two", "three"],
+      f"266f: headless runs every step without pausing ({_s266_h['rc']}, "
+      f"{_p2_labels(_s266_h['rows'])!r})")
+_p2_dock.step_through_btn.click()
+_p2_dock._save_cascade()
+
+
+# =====================================================================
+# Section 267
+# =====================================================================
+print("\n=== SECTION 267: Dry run shows each step's command without running it ===")
+
+_p2_win._load_tool_path(str(_p2_tool))  # _p2_gui reads the output panel
+
+
+def _s267_dry(data, var_values=None):
+    return _p2_gui(data, var_values, start=_p2_dock.dry_run_btn.click)
+
+
+def _s267_step_lines(result):
+    return [l for l in result["text"].splitlines() if l.startswith("[dry run] step ")]
+
+
+# 267a: the Dry run button lists every step's command and runs nothing
+_s267_hist_before = len(_p2_win._load_cascade_history())
+_s267 = _s267_dry(_p2_cascade(
+    {"values": {"--label": "one"}},
+    {"values": {"--label": "two"}},
+    {"values": {"--label": "three"}},
+))
+_s267_lines = _s267_step_lines(_s267)
+check(_p2_labels(_s267["rows"]) == [] and _s267["state"] == scaffold.CHAIN_IDLE
+      and "Dry run complete" in _s267["message"],
+      f"267a: nothing runs and the dry run completes ({_p2_labels(_s267['rows'])!r}, "
+      f"{_s267['message']!r})")
+check(len(_s267_lines) == 3
+      and all(l.startswith(f"[dry run] step {n} (p2t): ") and l.endswith(f"--label {w}")
+              for n, w, l in zip((1, 2, 3), ("one", "two", "three"), _s267_lines)),
+      f"267a: one line per step with its command ({_s267_lines!r})")
+check(len(_p2_win._load_cascade_history()) == _s267_hist_before,
+      "267a: a dry run adds no history entry")
+
+# 267b: a capture shows as {name}; variables use their values; passwords are masked
+_s267_hidden = "hunter2"
+_s267 = _s267_dry(_p2_cascade(
+    {"values": {"--label": "one"},
+     "captures": [{"name": "tok", "source": "stdout", "pattern": r"tok=(\S+)", "group": 1}]},
+    {"values": {"--label": "got-{tok}"}},
+    variables=[{"name": "Say", "flag": "--say"}, {"name": "Key", "flag": "--secret"}],
+), {"--say": "hello", "--secret": _s267_hidden})
+_s267_lines = _s267_step_lines(_s267)
+check(len(_s267_lines) == 2 and "--label got-{tok}" in _s267_lines[1],
+      f"267b: an unknown capture shows as {{tok}} ({_s267_lines!r})")
+check(all("--say hello" in l and "--secret ********" in l for l in _s267_lines)
+      and _s267_hidden not in _s267["text"],
+      f"267b: variables are filled in and the password is masked ({_s267_lines!r})")
+
+# 267c: each step's options are shown; conditions are left for the real run
+_s267_asked = []
+_s267_orig_q = QMessageBox.question
+
+
+def _s267_no(*a, **kw):
+    _s267_asked.append(a[1] if len(a) > 1 else "")
+    return QMessageBox.StandardButton.No
+
+
+QMessageBox.question = _s267_no
+try:
+    _s267 = _s267_dry(_p2_cascade(
+        {"values": {"--label": "one", "--exit": "3"}, "timeout": 30,
+         "on_error": "retry", "retry_count": 2, "retry_delay": 5},
+        {"values": {"--label": "two", "--force": True}, "run_if": {"exit_code": 0}},
+        {"values": {"--label": "three"}, "skip_if": {"exit_code": [0, 1]}},
+    ))
+finally:
+    QMessageBox.question = _s267_orig_q
+_s267_text = _s267["text"]
+check(len(_s267_step_lines(_s267)) == 3 and _p2_labels(_s267["rows"]) == [],
+      f"267c: all three steps are listed, none run, whatever the conditions "
+      f"({_s267_step_lines(_s267)!r})")
+check("timeout 30s" in _s267_text and "on_error retry (2 times, 5s apart)" in _s267_text,
+      f"267c: timeout and on_error are shown ({_s267_text!r})")
+check("run_if previous exit code is 0 (decided at run time)" in _s267_text
+      and "skip_if previous exit code is one of [0, 1] (decided at run time)" in _s267_text,
+      f"267c: conditions are shown as decided at run time ({_s267_text!r})")
+check("[dry run] step 2 (p2t) [dangerous]: " in _s267_text and _s267_asked == [],
+      f"267c: the dangerous step is marked and nothing is asked ({_s267_asked!r})")
+
+# 267d: loop mode and step-through don't apply to a dry run
+_p2_dock.step_through_btn.click()
+try:
+    _s267 = _s267_dry(_p2_cascade(
+        {"values": {"--label": "one"}}, {"values": {"--label": "two"}}, loop_mode=True))
+finally:
+    _p2_dock.step_through_btn.click()
+check(len(_s267_step_lines(_s267)) == 2 and _s267["state"] == scaffold.CHAIN_IDLE
+      and "Loop 2" not in _s267["text"],
+      f"267d: one pass, no pause ({_s267['state']!r}, {_s267_step_lines(_s267)!r})")
+
+# 267e: a step that couldn't run stops the dry run, as it would stop a run;
+# a validated field that holds a capture is left for the real run to check
+_s267_vtool = _p2_dir / "p2v.json"
+_s267_vtool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "p2v", "binary": sys.executable,
+    "description": "validated fields",
+    "arguments": [
+        {"name": "Name", "flag": "--name", "type": "string", "required": True},
+        {"name": "Port", "flag": "--port", "type": "string", "validation": r"^\d+$"},
+    ],
+}), encoding="utf-8")
+
+
+def _s267_vstep(values):
+    p = _p2_dir / f"preset{_p2_next()}.json"
+    p.write_text(json.dumps({"_format": "scaffold_preset", "_tool": "p2v", **values}),
+                 encoding="utf-8")
+    return {"tool": str(_s267_vtool), "preset": str(p), "delay": 0, "captures": []}
+
+
+def _s267_vcascade(values):
+    data = _p2_cascade({"values": {"--label": "one"},
+                        "captures": [{"name": "port", "source": "stdout_tail"}]})
+    data["steps"].append(_s267_vstep(values))
+    return data
+
+
+_s267 = _s267_dry(_s267_vcascade({"--name": "x", "--port": "{port}"}))
+check(_s267["status"] == "completed" and len(_s267_step_lines(_s267)) == 2,
+      f"267e: a capture in a validated field doesn't stop the dry run ({_s267['message']!r})")
+_s267 = _s267_dry(_s267_vcascade({"--name": "x", "--port": "abc"}))
+check(_s267["status"] == "error_halted" and "invalid input in Port" in _s267["message"],
+      f"267e: an invalid value stops it ({_s267['status']!r}, {_s267['message']!r})")
+_s267 = _s267_dry(_s267_vcascade({"--port": "80"}))
+check(_s267["status"] == "error_halted" and "required fields missing" in _s267["message"],
+      f"267e: a missing required field stops it ({_s267['message']!r})")
+
+# 267f: the Run button still runs for real afterwards
+_s267 = _p2_gui(_p2_cascade({"values": {"--label": "real"}}))
+check(_p2_labels(_s267["rows"]) == ["real"] and "[dry run]" not in _s267["text"],
+      f"267f: the next Run is a real run ({_p2_labels(_s267['rows'])!r})")
+
+# 267g: headless --dry-run prints to stdout, runs nothing, exits 0
+_s267_h = _p2_headless(_p2_cascade(
+    {"values": {"--label": "one"}}, {"values": {"--label": "two"}, "timeout": 9},
+), dry_run=True)
+check(_s267_h["rc"] == 0 and _p2_labels(_s267_h["rows"]) == []
+      and "[dry run] step 1 (p2t): " in _s267_h["out"] and "timeout 9s" in _s267_h["out"]
+      and (_s267_h["summary"] or {}).get("steps") == [],
+      f"267g: headless dry run ({_s267_h['rc']}, {_s267_h['out'][-300:]!r}, "
+      f"{_s267_h['err'][-300:]!r})")
+
+# 267h: headless --dry-run that hits a step that couldn't run exits 2
+_s267_h = _p2_headless(_s267_vcascade({"--port": "80"}), dry_run=True)
+check(_s267_h["rc"] == 2 and "required fields missing" in _s267_h["err"],
+      f"267h: headless dry run stops on a missing required field "
+      f"({_s267_h['rc']}, {_s267_h['err'][-300:]!r})")
+
+# 267i: the command line takes --dry-run, which doesn't need --loop for a
+# looping cascade, and --help lists it
+_s267_parsed, _s267_err = scaffold._parse_run_cascade_args(["--run-cascade", "c.json", "--dry-run"])
+check(_s267_err is None and _s267_parsed.get("dry_run") is True
+      and scaffold._parse_run_cascade_args(["--run-cascade", "c.json"])[0].get("dry_run") is False,
+      f"267i: --dry-run parses ({_s267_parsed!r}, {_s267_err!r})")
+_s267_loop_path = _p2_dir / "loop_dry.json"
+_s267_loop_path.write_text(json.dumps(_p2_cascade({"values": {"--label": "one"}}, loop_mode=True)),
+                           encoding="utf-8")
+_s267_rc, _s267_out, _s267_err = _s253_main(["--run-cascade", str(_s267_loop_path), "--dry-run"])
+check(_s267_rc == 0 and "[dry run] step 1 (p2t): " in _s267_out and _p2_labels(_p2_rows()) == [],
+      f"267i: a looping cascade dry-runs without --loop ({_s267_rc}, {_s267_err[-300:]!r})")
+_s267_rc, _s267_out, _s267_err = _s253_main(["--help"])
+check("--dry-run" in _s267_out, "267i: --help lists --dry-run")
+
+
+# =====================================================================
+# Section 268
+# =====================================================================
+print("\n=== SECTION 268: The step options dialog and its button ===")
+
+_p2_win._load_tool_path(str(_p2_tool))
+_s268_dlg_cls = scaffold.CascadeStepOptionsDialog
+
+
+def _s268_accept(dlg):
+    """Press OK; returns (accepted, warnings shown)."""
+    with _patch_qmb("warning") as warns:
+        dlg._on_accept()
+    return dlg.result() == QDialog.DialogCode.Accepted, list(warns)
+
+
+def _s268_pick(combo, data):
+    combo.setCurrentIndex(combo.findData(data))
+
+
+# 268a: each option kind is built from the dialog's fields
+_s268 = _s268_dlg_cls({}, ["tok"], slot_number=2)
+_s268.timeout_spin.setValue(30)
+_s268_pick(_s268.on_error_combo, "retry")
+_s268.retry_count_spin.setValue(3)
+_s268.retry_delay_spin.setValue(5)
+_s268_pick(_s268.condition_combo, "run_if")
+_s268_pick(_s268.test_combo, "exit_code")
+_s268.exit_codes_edit.setText("0, 1")
+_s268_ok, _s268_warns = _s268_accept(_s268)
+check(_s268_ok and _s268.get_options() == {
+          "timeout": 30, "on_error": "retry", "retry_count": 3, "retry_delay": 5,
+          "run_if": {"exit_code": [0, 1]}},
+      f"268a: timeout, retry and an exit-code condition ({_s268.get_options()!r}, {_s268_warns!r})")
+
+_s268 = _s268_dlg_cls({}, ["tok", "other"], slot_number=3)
+_s268_pick(_s268.on_error_combo, "continue")
+_s268_pick(_s268.condition_combo, "skip_if")
+_s268_pick(_s268.test_combo, "capture")
+_s268.capture_combo.setCurrentText("other")
+_s268.matches_edit.setText("^done$")
+_s268_ok, _ = _s268_accept(_s268)
+check(_s268_ok and _s268.get_options() == {
+          "on_error": "continue", "skip_if": {"capture": "other", "matches": "^done$"}},
+      f"268a: continue and a capture condition ({_s268.get_options()!r})")
+
+# 268b: defaults leave nothing set, and one exit code is stored as a number
+_s268 = _s268_dlg_cls({}, [], slot_number=2)
+_s268_ok, _ = _s268_accept(_s268)
+check(_s268_ok and _s268.get_options() == {}, f"268b: an untouched dialog sets nothing "
+      f"({_s268.get_options()!r})")
+_s268 = _s268_dlg_cls({}, [], slot_number=2)
+_s268_pick(_s268.on_error_combo, "retry")
+_s268_pick(_s268.condition_combo, "skip_if")
+_s268.exit_codes_edit.setText(" 0 ")
+_s268_ok, _ = _s268_accept(_s268)
+check(_s268_ok and _s268.get_options() == {"on_error": "retry", "skip_if": {"exit_code": 0}},
+      f"268b: default retry count and delay aren't stored; one code is a number "
+      f"({_s268.get_options()!r})")
+
+# 268c: opening the dialog on a step's options shows them, and OK keeps them
+for _s268_opts in (
+    {"timeout": 9, "on_error": "retry", "retry_count": 2, "retry_delay": 4,
+     "skip_if": {"exit_code": [1, 2]}},
+    {"on_error": "stop", "run_if": {"capture": "tok", "matches": "x+"}},
+    {"run_if": {"exit_code": 3}},
+):
+    _s268 = _s268_dlg_cls(_s268_opts, ["tok"], slot_number=2)
+    _s268_ok, _ = _s268_accept(_s268)
+    check(_s268_ok and _s268.get_options() == _s268_opts,
+          f"268c: {_s268_opts!r} survives the dialog ({_s268.get_options()!r})")
+
+# 268d: retry fields are only usable with retry; condition fields with their test
+_s268 = _s268_dlg_cls({}, ["tok"], slot_number=2)
+_s268_states = [(_s268.retry_count_spin.isEnabled(), _s268.exit_codes_edit.isEnabled(),
+                 _s268.matches_edit.isEnabled())]
+_s268_pick(_s268.on_error_combo, "retry")
+_s268_pick(_s268.condition_combo, "run_if")
+_s268_pick(_s268.test_combo, "capture")
+_s268_states.append((_s268.retry_count_spin.isEnabled(), _s268.exit_codes_edit.isEnabled(),
+                     _s268.matches_edit.isEnabled()))
+check(_s268_states == [(False, False, False), (True, False, True)],
+      f"268d: fields follow the choices ({_s268_states!r})")
+
+# 268e: bad input is refused with a message and the dialog stays open
+_s268_bad = {
+    "exit codes that aren't numbers": ("exit_code", "0, x", 2, ["tok"]),
+    "no exit code": ("exit_code", "", 2, ["tok"]),
+    "an exit code on the first step": ("exit_code", "0", 1, ["tok"]),
+    "a ReDoS regex": ("capture", "(a+)+$", 2, ["tok"]),
+    "an empty regex": ("capture", "", 2, ["tok"]),
+    "no earlier capture": ("capture", "x", 2, []),
+}
+for _s268_what, (_s268_test, _s268_text, _s268_num, _s268_caps) in _s268_bad.items():
+    _s268 = _s268_dlg_cls({}, _s268_caps, slot_number=_s268_num)
+    _s268_pick(_s268.condition_combo, "run_if")
+    _s268_pick(_s268.test_combo, _s268_test)
+    (_s268.exit_codes_edit if _s268_test == "exit_code" else _s268.matches_edit).setText(_s268_text)
+    _s268_ok, _s268_warns = _s268_accept(_s268)
+    check(not _s268_ok and len(_s268_warns) == 1,
+          f"268e: {_s268_what} is refused with one message ({_s268_ok}, {_s268_warns!r})")
+
+# 268f: the ⚙ button opens the dialog for its step; OK stores and saves the
+# options and the button shows them; Cancel changes nothing
+_p2_dock._import_cascade_data(_p2_cascade(
+    {"values": {"--label": "one"}, "captures": [{"name": "tok", "source": "stdout_tail"}]},
+    {"values": {"--label": "two"}},
+))
+_s268_btn = _p2_dock._slot_widgets[1]["options_btn"]
+check(_s268_btn.text() == "⚙" and "border" not in _s268_btn.styleSheet(),
+      f"268f: each step has a plain options button ({_s268_btn.styleSheet()!r})")
+_s268_seen = {}
+_s268_orig_exec = _s268_dlg_cls.exec
+
+
+def _s268_exec_ok(dlg):
+    _s268_seen.update(slot=dlg.windowTitle(), captures=[dlg.capture_combo.itemText(i)
+                                                        for i in range(dlg.capture_combo.count())])
+    dlg.timeout_spin.setValue(12)
+    _s268_pick(dlg.condition_combo, "skip_if")
+    _s268_pick(dlg.test_combo, "capture")
+    dlg.matches_edit.setText("^no$")
+    dlg._on_accept()
+    return dlg.result()
+
+
+_s268_dlg_cls.exec = _s268_exec_ok
+try:
+    _s268_btn.click()
+finally:
+    _s268_dlg_cls.exec = _s268_orig_exec
+_s268_saved = json.loads(_p2_win.settings.value("cascade/slots"))[1]
+check(_s268_seen == {"slot": "Step Options — Step 2", "captures": ["tok"]}
+      and scaffold._step_options_of(_p2_dock._slots[1]) == {
+          "timeout": 12, "skip_if": {"capture": "tok", "matches": "^no$"}}
+      and scaffold._step_options_of(_s268_saved) == scaffold._step_options_of(_p2_dock._slots[1]),
+      f"268f: OK stores and saves the options ({_s268_seen!r}, {_p2_dock._slots[1]!r})")
+check("timeout 12s" in _s268_btn.toolTip() and "skip_if" in _s268_btn.toolTip()
+      and _s268_btn.styleSheet() != _p2_dock._slot_widgets[0]["options_btn"].styleSheet(),
+      f"268f: the button shows the step has options ({_s268_btn.toolTip()!r})")
+_s268_dlg_cls.exec = lambda dlg: QDialog.DialogCode.Rejected
+try:
+    _p2_dock._slot_widgets[1]["options_btn"].click()
+finally:
+    _s268_dlg_cls.exec = _s268_orig_exec
+check(scaffold._step_options_of(_p2_dock._slots[1]) == {
+          "timeout": 12, "skip_if": {"capture": "tok", "matches": "^no$"}},
+      "268f: Cancel leaves the options as they were")
+
+# 268g: an imported cascade's options show on its buttons
+_p2_dock._import_cascade_data(_p2_cascade(
+    {"values": {"--label": "one"}}, {"values": {"--label": "two"}, "on_error": "continue"}))
+check("on_error continue" in _p2_dock._slot_widgets[1]["options_btn"].toolTip()
+      and "on_error" not in _p2_dock._slot_widgets[0]["options_btn"].toolTip(),
+      "268g: imported options show on the right step's button")
+
+# 268h: the button is disabled while a cascade runs, then enabled again
+_s268_during = []
+_s268 = _p2_gui(_p2_cascade({"values": {"--label": "slow", "--sleep": "1"}}), wait=False)
+_s268_during.append(_p2_dock._slot_widgets[0]["options_btn"].isEnabled())
+_p2_wait(_p2_dock)
+_p2_rows()
+check(_s268_during == [False] and _p2_dock._slot_widgets[0]["options_btn"].isEnabled(),
+      f"268h: disabled during the run, enabled after ({_s268_during!r})")
+
+
+# =====================================================================
+# Section 269
+# =====================================================================
+print("\n=== SECTION 269: A retry asks again about dangerous arguments when its command changed ===")
+
+_p2_win._load_tool_path(str(_p2_tool))  # _p2_gui reads the output panel
+
+_s269_asked = []
+_s269_answers = []
+_s269_orig_q = QMessageBox.question
+
+
+def _s269_question(*a, **kw):
+    _s269_asked.append(a[2] if len(a) > 2 else "")
+    return _s269_answers.pop(0) if _s269_answers else QMessageBox.StandardButton.No
+
+
+def _s269_set(flag, value):
+    form = _p2_win.form
+    form._set_field_value(form._field_key("__global__", flag), value)
+
+
+def _s269_run(step, change):
+    """Run one retried step; change() edits the form while the retry waits."""
+    def note(text, *a, **kw):
+        type(_p2_dock)._chain_note(_p2_dock, text, *a, **kw)
+        if ": retry " in text:
+            change()
+    _s269_asked.clear()
+    _p2_dock._chain_note = note
+    QMessageBox.question = _s269_question
+    try:
+        return _p2_gui(_p2_cascade(step))
+    finally:
+        QMessageBox.question = _s269_orig_q
+        del _p2_dock._chain_note
+
+
+# 269a: a dangerous argument turned on during the retry wait is asked about,
+# and No stops the cascade before the retry runs
+_s269_answers[:] = [QMessageBox.StandardButton.No]
+_s269 = _s269_run(
+    {"values": {"--label": "safe", "--counter": str(_p2_dir / f"c{_p2_next()}.txt"),
+                "--fail-times": "1"},
+     "on_error": "retry", "retry_count": 1},
+    lambda: _s269_set("--force", True),
+)
+check(_p2_labels(_s269["rows"]) == ["safe"] and len(_s269_asked) == 1
+      and "--force" in _s269_asked[0] and _s269["status"] == "stopped"
+      and "weren't confirmed" in _s269["message"],
+      f"269a: the retry asks and No stops it ({_p2_labels(_s269['rows'])!r}, "
+      f"{_s269_asked!r}, {_s269['status']!r}, {_s269['message']!r})")
+
+# 269b: a step allowed with its dangerous argument on is asked about again when
+# another of its fields changed during the wait; Yes runs the changed command
+_s269_answers[:] = [QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.Yes]
+_s269 = _s269_run(
+    {"values": {"--label": "risky", "--force": True,
+                "--counter": str(_p2_dir / f"c{_p2_next()}.txt"), "--fail-times": "1"},
+     "on_error": "retry", "retry_count": 1},
+    lambda: _s269_set("--label", "changed"),
+)
+check(_p2_labels(_s269["rows"]) == ["risky", "changed"] and len(_s269_asked) == 2
+      and _s269["status"] == "completed",
+      f"269b: a changed command is asked about again ({_p2_labels(_s269['rows'])!r}, "
+      f"{len(_s269_asked)} questions, {_s269['status']!r})")
+
+# 269c: the command a step was allowed to run isn't kept after the cascade ends
+_s269_kept = getattr(_p2_dock, "_chain_allowed_cmd", "no such attribute")
+check(_s269_kept is None, f"269c: no command kept after the run ({_s269_kept!r})")
+
+
+# =====================================================================
+# Section 270
+# =====================================================================
+print("\n=== SECTION 270: A condition left out of place by an edit stops Save and Run ===")
+
+_p2_win._load_tool_path(str(_p2_tool))  # _p2_gui reads the output panel
+
+
+def _s270_cleared_first_tool():
+    # The picker cleared step 1's tool: step 2's exit-code condition now has
+    # no step before it
+    _p2_dock._slots[0]["tool_path"] = None
+
+
+def _s270_dropped_capture():
+    # The capture editor removed the capture step 2's condition tests
+    _p2_dock._slots[0]["captures"] = []
+
+
+_s270_cases = {
+    "an exit-code condition with no step before it": (
+        _p2_cascade({"values": {"--label": "one"}},
+                    {"values": {"--label": "two"}, "run_if": {"exit_code": 0}}),
+        _s270_cleared_first_tool, "first step has none"),
+    "a capture condition whose capture is gone": (
+        _p2_cascade({"values": {"--label": "one"},
+                     "captures": [{"name": "tok", "source": "stdout_tail"}]},
+                    {"values": {"--label": "two"},
+                     "skip_if": {"capture": "tok", "matches": "x"}}),
+        _s270_dropped_capture, "'tok', which no earlier step defines"),
+}
+_s270_orig_get_text = scaffold.QInputDialog.getText
+
+
+def _s270_save(name):
+    """Save the sidebar as name; returns (warnings, getText prompts, file)."""
+    prompts = []
+
+    def get_text(*a, **kw):
+        prompts.append(a[2] if len(a) > 2 else "")
+        return (name, True) if len(prompts) == 1 else ("", True)
+    path = scaffold._cascades_dir() / f"{name}.json"
+    scaffold.QInputDialog.getText = staticmethod(get_text)
+    try:
+        with _patch_qmb("warning") as warns:
+            _p2_dock._on_save_cascade_file()
+        saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    finally:
+        scaffold.QInputDialog.getText = _s270_orig_get_text
+        path.unlink(missing_ok=True)
+    return warns, prompts, saved
+
+
+for _s270_what, (_s270_data, _s270_edit, _s270_why) in _s270_cases.items():
+    # 270a: Save says what's wrong before asking for a name, and writes nothing
+    _p2_dock._import_cascade_data(json.loads(json.dumps(_s270_data)))
+    _s270_edit()
+    _s270_warns, _s270_prompts, _s270_saved = _s270_save("s270_refused")
+    check(_s270_saved is None and not _s270_prompts and len(_s270_warns) == 1
+          and _s270_why in _s270_warns[0][1] and "step 2" in _s270_warns[0][1],
+          f"270a: {_s270_what}: Save refuses ({_s270_warns!r}, {_s270_prompts!r}, "
+          f"saved={_s270_saved is not None})")
+
+    # 270b: Run says what's wrong and runs nothing
+    _s270 = _p2_gui(_s270_data, before=_s270_edit)
+    check(_s270["rows"] == [] and len(_s270["boxes"]) == 1
+          and _s270_why in _s270["boxes"][0][1] and _s270["state"] == scaffold.CHAIN_IDLE,
+          f"270b: {_s270_what}: Run refuses ({_p2_labels(_s270['rows'])!r}, {_s270['boxes']!r})")
+
+# 270c: conditions in place still save, and the saved file loads
+_p2_dock._import_cascade_data(_p2_cascade(
+    {"values": {"--label": "one"}, "captures": [{"name": "tok", "source": "stdout_tail"}]},
+    {"values": {"--label": "two"}, "run_if": {"exit_code": [0, 1]}},
+    {"values": {"--label": "three"}, "skip_if": {"capture": "tok", "matches": "x"}},
+))
+_s270_warns, _s270_prompts, _s270_saved = _s270_save("s270_saved")
+try:
+    _p2_dock._parse_cascade_data(_s270_saved)
+    _s270_loads = True
+except (TypeError, ValueError) as _s270_e:
+    _s270_loads = repr(_s270_e)
+check(not _s270_warns and _s270_saved is not None and _s270_loads is True,
+      f"270c: conditions in place save and load ({_s270_warns!r}, {_s270_loads!r})")
+
+
+# =====================================================================
+# Section 271
+# =====================================================================
+print("\n--- Section 271: At its minimum width the window fits its action bar ---")
+
+# The window's minimum width was a fixed 530 px (850 with the cascade panel),
+# but Run, Clear Output, Copy Output, Save Output and the timeout spinner
+# need 577 px on Windows at 100%, so a window at its minimum squeezed the
+# buttons into each other.
+for _s271_dark in (False, True):
+    scaffold.apply_theme(_s271_dark)
+    _s271_win = scaffold.MainWindow(tool_path=str(_ROOT / "scaffold_data" / "tools" / "ping.json"))
+    _s271_win.show()
+    for _s271_panel in (False, True):
+        _s271_win.cascade_dock.setVisible(_s271_panel)
+        app.processEvents()
+        _s271_win.resize(_s271_win.minimumWidth(), _s271_win.height())
+        app.processEvents()
+        _s271_bar = _s271_win.run_btn.parentWidget()
+        _s271_btns = [_s271_win.run_btn, _s271_win.clear_btn,
+                      _s271_win.copy_output_btn, _s271_win.save_output_btn]
+        _s271_where = (f"{'dark' if _s271_dark else 'light'} mode, cascade panel "
+                       f"{'open' if _s271_panel else 'closed'}")
+        check(_s271_bar.width() >= _s271_bar.minimumSizeHint().width(),
+              f"271a: {_s271_where}: the action bar gets the width it needs "
+              f"({_s271_bar.width()} of {_s271_bar.minimumSizeHint().width()})")
+        check(all(b.width() >= b.minimumWidth() for b in _s271_btns)
+              and all(a.geometry().right() < b.geometry().left()
+                      for a, b in zip(_s271_btns, _s271_btns[1:])),
+              f"271b: {_s271_where}: no button is squeezed or overlaps the next "
+              f"({[(b.text(), b.x(), b.width(), b.minimumWidth()) for b in _s271_btns]!r})")
+    _s271_win.close()
+    _s271_win.deleteLater()
+    app.processEvents()
+scaffold.apply_theme(False)
+
+
+# =====================================================================
+# Section 272
+# =====================================================================
+print("\n=== SECTION 272: Pause holds a step's retry until Resume ===")
+
+_p2_win._load_tool_path(str(_p2_tool))  # _p2_gui reads the output panel
+
+
+def _s272_until(states, timeout=30):
+    deadline = time.time() + timeout
+    while _p2_dock._chain_state not in states and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+
+
+for _s272_step_through in (False, True):
+    _s272_where = "step-through " + ("on" if _s272_step_through else "off")
+    _p2_dock._step_through = _s272_step_through
+    try:
+        # 272a: Pause pressed while the first attempt runs pauses before the
+        # retry, with Resume offered, instead of retrying
+        _p2_gui(_p2_cascade(
+            {"values": {"--label": "flaky", "--sleep": "0.5",
+                        "--counter": str(_p2_dir / f"c{_p2_next()}.txt"), "--fail-times": "1"},
+             "on_error": "retry", "retry_count": 3},
+        ), wait=False)
+        _s272_until((scaffold.CHAIN_RUNNING,))
+        _p2_dock._on_pause_chain()
+        _p2_wait(_p2_dock)
+        _s272_rows = _p2_rows()
+        check(_p2_dock._chain_state == scaffold.CHAIN_PAUSED and _p2_labels(_s272_rows) == ["flaky"]
+              and _p2_dock.pause_chain_btn.isEnabled() and _p2_dock.pause_chain_btn.text() == "Resume",
+              f"272a: {_s272_where}: paused before the retry ({_p2_dock._chain_state!r}, "
+              f"{_p2_labels(_s272_rows)!r}, {_p2_dock.pause_chain_btn.text()!r})")
+
+        # 272b: Resume runs the retry, and the cascade finishes
+        if _p2_dock._chain_state == scaffold.CHAIN_PAUSED:
+            _p2_dock._on_pause_chain()
+            _p2_wait(_p2_dock)
+        _s272_rows = _p2_rows()
+        check(_p2_labels(_s272_rows) == ["flaky"] and _p2_dock._cascade_finish_status == "completed",
+              f"272b: {_s272_where}: Resume runs the retry ({_p2_labels(_s272_rows)!r}, "
+              f"{_p2_dock._cascade_finish_status!r})")
+    finally:
+        _p2_dock._step_through = False
+        if _p2_dock._chain_state != scaffold.CHAIN_IDLE:
+            _p2_dock._on_stop_chain()
+            app.processEvents()
 
 
 # =====================================================================

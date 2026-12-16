@@ -391,6 +391,10 @@ Open the cascade sidebar with Ctrl+G to chain tool runs into a sequence. A casca
 
 A regex capture searches the last 64 KB of its stream. As in Python, `^` and `$` match at the start and end of the whole output, so start the pattern with `(?m)` to match them at each line. When a capture misses for either reason, the output panel says so. Each capture name can be used once per cascade. A capture can't fill a choice field, and a step whose preset or variable gives a choice field a value that isn't one of its choices stops the cascade. In Additional Flags, quote a capture that may be empty (`--out "{name}"`), because unquoted an empty value would drop the argument, so the cascade stops instead. A captured value that contains a NUL character counts as a failed capture.
 
+**Step options** change how one step runs. Click a step's ⚙ button to give it its own timeout in place of the tool's Timeout setting, to decide what a failure does, or to make it conditional. A failure is a non-zero exit, a crash or a timeout. It can stop the cascade, let it continue, or retry the step up to 10 times with a delay between tries; when the last try still fails, the cascade stops. Without that setting, stop-on-error decides. A step can also run only if, or be skipped if, the previous step's exit code is one of a list, or an earlier capture matches a regex. The previous step is the last one that actually ran, and a capture that wasn't set never matches. A skipped step sets no captures and doesn't wait its delay, and history marks it as skipped. The ⚙ button is outlined while its step has options, and its tooltip lists them. Step options are saved in the cascade file and need Scaffold 2.16 or later; older versions ignore them.
+
+**Dry run** shows each step's command, with passwords masked and its options listed, without running anything. A capture shows as its `{name}`, because nothing has run to fill it, and conditions are left for the real run. A step that couldn't run, such as one with a missing preset or an empty required field, stops the dry run as it would stop a run. **Step** turns on step-through: the cascade pauses before every step after the first, with that step loaded in the form so you can check its command, and Resume runs it. You can turn it off at a pause to let the rest run. Step-through is a setting, not part of the cascade file, and a headless run ignores it.
+
 You can save, load, import, export and delete cascade files from the sidebar, and the sidebar remembers its state between sessions. Cascades run through the same list-based QProcess pipeline as single runs, with no shell involved and the same security guarantees. Six example cascades come in the repo's `cascades/` folder: `recon_basic`, `ping_then_nmap`, `cascade_archive_playlist`, `cascade_pandoc_dual_output`, `cascade_ssh_scp` and `cascade_nmap_ncat`.
 
 Saved cascades can also run without the GUI. See [Running cascades headless](#running-cascades-headless).
@@ -477,6 +481,9 @@ python scaffold.py --preset-prompt
 # Run a saved cascade without the GUI
 python scaffold.py --run-cascade cascades/my_cascade.json
 
+# Show what a saved cascade would run, without running it
+python scaffold.py --run-cascade cascades/my_cascade.json --dry-run
+
 # Show the version and exit
 python scaffold.py --version
 ```
@@ -499,6 +506,7 @@ python scaffold.py --run-cascade cascades/recon.json \
 | `--vars FILE` | Loads variables from a JSON object that uses the same names, for example `{"TARGET": "10.0.0.1", "--output": "scan.xml"}`. If a name is set both ways, `--var` wins. |
 | `--loop N` | Runs the whole cascade N times (1 to 1000). It's required when the cascade was saved with loop mode on, so a saved loop can't run forever from a cron job. Otherwise the cascade runs once. |
 | `--summary PATH` | Writes a JSON summary of the run to PATH. |
+| `--dry-run` | Prints each step's command and options to stdout without running anything. It makes one pass, so a looping cascade needs no `--loop`. It exits 0, or 2 if a step couldn't run. |
 
 The options can go in any order.
 
@@ -506,7 +514,7 @@ The options can go in any order.
 |-----------|---------|
 | 0 | Every step finished with exit code 0 |
 | 1 | The run couldn't start or was aborted (bad arguments, an unreadable cascade file, missing variables) |
-| 2 | The cascade stopped early: stop-on-error halted it at a failing step, or a step couldn't run (a missing or invalid preset, a required field left empty, a variable value a number field can't take) |
+| 2 | The cascade stopped early: stop-on-error or a step's own error setting halted it at a failing step, or a step couldn't run (a missing or invalid preset, a required field left empty, a variable value a number field can't take) |
 | 3 | The cascade finished, but at least one step exited non-zero |
 | 130 | Interrupted with Ctrl+C |
 

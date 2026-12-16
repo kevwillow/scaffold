@@ -2157,6 +2157,113 @@ finally:
 
 
 # =====================================================================
+print("\n=== SECTION 19: Hostile cascade step options are refused, not run ===")
+# =====================================================================
+# The optional step keys (timeout, on_error, retry_*, run_if/skip_if) come
+# from shared cascade files. Each bad value must be refused at import with
+# ValueError, which every loader catches, and never crash a restore.
+_s19_cap = [{"name": "tok", "source": "stdout_tail"}]
+_s19_bad = {
+    "ReDoS regex": {"run_if": {"capture": "tok", "matches": "(a+)+$"}},
+    "nested-quantifier regex": {"skip_if": {"capture": "tok", "matches": "(a|aa)*b"}},
+    "regex over 200 chars": {"run_if": {"capture": "tok", "matches": "a" * 201}},
+    "regex that is a number": {"run_if": {"capture": "tok", "matches": 5}},
+    "capture name with a brace": {"run_if": {"capture": "{tok}", "matches": "x"}},
+    "timeout 10**12": {"timeout": 10 ** 12},
+    "timeout as a float": {"timeout": 1.5},
+    "timeout as a list": {"timeout": [5]},
+    "retry_count 10**6": {"on_error": "retry", "retry_count": 10 ** 6},
+    "retry_delay 10**9": {"on_error": "retry", "retry_delay": 10 ** 9},
+    "on_error as an object": {"on_error": {"retry": 3}},
+    "condition as a list": {"run_if": [{"exit_code": 0}]},
+    "condition as text": {"skip_if": "exit_code == 0"},
+    "exit code 2**64": {"run_if": {"exit_code": 2 ** 64}},
+    "exit code true": {"run_if": {"exit_code": True}},
+    "exit code nested list": {"run_if": {"exit_code": [[0]]}},
+    "extra key in a condition": {"run_if": {"exit_code": 0, "shell": "rm -rf /"}},
+}
+
+# 19a: each is refused with ValueError
+_win19 = scaffold.MainWindow()
+for _s19_what, _s19_opts in _s19_bad.items():
+    _s19_d = {"_format": "scaffold_cascade", "steps": [
+        {"tool": "tools/a.json", "captures": copy.deepcopy(_s19_cap)},
+        dict(copy.deepcopy(_s19_opts), tool="tools/b.json")]}
+    try:
+        _win19.cascade_dock._parse_cascade_data(_s19_d)
+        _s19_got = "accepted"
+    except Exception as _s19_e:  # noqa: BLE001 - any other exception is the failure
+        _s19_got = type(_s19_e).__name__
+    check(_s19_got == "ValueError", f"19a: {_s19_what}: refused with ValueError (got {_s19_got})")
+_win19.close()
+_win19.deleteLater()
+
+# 19b: restoring the same values from settings or history drops the bad
+# ones quietly (a sound "on_error": "retry" beside a bad count stays)
+
+
+def _s19_unsound(slot):
+    bad = []
+    for key in scaffold.STEP_OPTION_KEYS:
+        if key in slot:
+            try:
+                scaffold._check_step_option(key, slot[key])
+            except ValueError:
+                bad.append(key)
+    return bad
+
+
+for _s19_what, _s19_opts in _s19_bad.items():
+    try:
+        _s19_slot = scaffold._restored_slot(dict(copy.deepcopy(_s19_opts), tool_path="x.json"))
+        _s19_got = f"kept {_s19_unsound(_s19_slot)}" if _s19_unsound(_s19_slot) else "ok"
+    except Exception as _s19_e:  # noqa: BLE001
+        _s19_got = type(_s19_e).__name__
+    check(_s19_got == "ok", f"19b: {_s19_what}: restore drops it without an error (got {_s19_got})")
+
+# 19c: --run-cascade refuses the file and exits 1 before running anything
+_s19_path = Path(_shared_tmp) / "s19.json"
+_s19_path.write_text(json.dumps({"_format": "scaffold_cascade", "steps": [
+    {"tool": "tools/a.json", "captures": _s19_cap},
+    {"tool": "tools/b.json", "run_if": {"capture": "tok", "matches": "(a+)+$"}}]}),
+    encoding="utf-8")
+_s19_runner = scaffold.CascadeHeadlessRunner(
+    cascade_path=str(_s19_path), variables={}, loop_count=1, summary_path=None)
+_s19_err = io.StringIO()
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_s19_err):
+    _s19_rc = _s19_runner.run()
+check(_s19_rc == 1 and "step 2" in _s19_err.getvalue(),
+      f"19c: --run-cascade refuses a ReDoS condition and exits 1 ({_s19_rc}, {_s19_err.getvalue()!r})")
+
+
+# =====================================================================
+print("\n=== SECTION 20: A regex with a huge repeat count is refused, not raised ===")
+# =====================================================================
+# Python's re raises OverflowError, not re.error, for a repeat count past
+# its limit. A step condition's regex comes from shared cascade files, so
+# it must still be refused with ValueError, which every loader catches.
+_s20_win = scaffold.MainWindow()
+for _s20_pattern in ("a{4294967296}", "(?:ab){0,4294967296}"):
+    _s20_d = {"_format": "scaffold_cascade", "steps": [
+        {"tool": "tools/a.json", "captures": [{"name": "tok", "source": "stdout_tail"}]},
+        {"tool": "tools/b.json", "run_if": {"capture": "tok", "matches": _s20_pattern}}]}
+    try:
+        _s20_win.cascade_dock._parse_cascade_data(_s20_d)
+        _s20_got = "accepted"
+    except Exception as _s20_e:  # noqa: BLE001 - any other exception is the failure
+        _s20_got = type(_s20_e).__name__
+    check(_s20_got == "ValueError", f"20a: {_s20_pattern}: refused with ValueError (got {_s20_got})")
+    try:
+        _s20_kept = scaffold._restored_step_options(
+            {"skip_if": {"capture": "tok", "matches": _s20_pattern}, "timeout": 5})
+    except Exception as _s20_e:  # noqa: BLE001
+        _s20_kept = type(_s20_e).__name__
+    check(_s20_kept == {"timeout": 5},
+          f"20b: {_s20_pattern}: restore drops the condition and keeps the rest (got {_s20_kept!r})")
+_s20_win.close()
+
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 _cleanup_recovery_files()
