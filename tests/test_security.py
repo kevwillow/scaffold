@@ -2392,6 +2392,81 @@ finally:
         _s21_settings.remove(_s21_key)
     _s21_settings.sync()
 
+
+# =====================================================================
+print("\n=== SECTION 22: --import-schema copes with odd names, and CLI modes don't mix ===")
+# =====================================================================
+_s22_root = Path(_shared_tmp) / "s22"
+_s22_src = _s22_root / "src"
+_s22_src.mkdir(parents=True)
+_s22_tools = _s22_root / "data" / "tools"
+_s22_orig_data_root = scaffold._user_data_root
+scaffold._user_data_root = lambda: _s22_root / "data"
+
+
+def _s22_schema_file(file_name, tool):
+    path = _s22_src / file_name
+    path.write_text(json.dumps({"_format": "scaffold_schema", "tool": tool, "binary": "echo",
+                                "description": "s22", "arguments": []}), encoding="utf-8")
+    return path
+
+
+def _s22_listing():
+    return sorted(p.name for p in _s22_tools.iterdir()) if _s22_tools.is_dir() else []
+
+
+try:
+    # 22a: a temp folder that can't be made is an error message, not a traceback
+    _s22_ok = _s22_schema_file("s22ok.json", "s22ok")
+    _s22_orig_mkdtemp = tempfile.mkdtemp
+
+    def _s22_no_space(*a, **kw):
+        raise OSError(28, "No space left on device")
+
+    tempfile.mkdtemp = _s22_no_space
+    try:
+        _s22_rc, _s22_out, _s22_err = _s18_main(["--import-schema", str(_s22_ok)])
+    finally:
+        tempfile.mkdtemp = _s22_orig_mkdtemp
+    check(_s22_rc == 1 and "couldn't import" in _s22_err and _s22_listing() == [],
+          f"22a: no temp folder: exit 1 with a message ({_s22_rc}, {_s22_err!r})")
+
+    # 22b: a long file name imports under that name (the atomic write's temp
+    # file used to add to it and pass the 255-byte limit)
+    _s22_long = "s22" + "x" * 237 + ".json"
+    try:
+        _s22_long_path = _s22_schema_file(_s22_long, "s22long")
+    except OSError:
+        _s22_long_path = None
+    if _s22_long_path is None:
+        check(True, "22b: skipped (this file system can't hold the long source name)")
+    else:
+        _s22_rc, _s22_out, _s22_err = _s18_main(["--import-schema", str(_s22_long_path)])
+        check(_s22_rc == 0 and _s22_long in _s22_listing(),
+              f"22b: a {len(_s22_long)}-byte name imports ({_s22_rc}, {_s22_err[-160:]!r})")
+
+    # 22c: a file named just ".json" takes the schema's tool name
+    _s22_dot = _s22_schema_file(".json", "s22dot")
+    _s22_rc, _s22_out, _s22_err = _s18_main(["--import-schema", str(_s22_dot)])
+    check(_s22_rc == 0 and "s22dot.json" in _s22_listing() and ".json.json" not in _s22_listing(),
+          f"22c: '.json' imports as s22dot.json ({_s22_rc}, {_s22_listing()!r}, {_s22_err!r})")
+
+    # 22d: two modes at once is an error that names both; nothing is imported
+    # or validated as if the other flag weren't there
+    _s22_b = _s22_schema_file("s22b.json", "s22b")
+    _s22_before = _s22_listing()
+    for _s22_argv in (["--import-schema", str(_s22_b), "--validate", str(_s22_ok)],
+                      ["--validate", str(_s22_ok), "--import-schema", str(_s22_b)],
+                      ["--validate", str(_s22_ok), "--validate-schema", str(_s22_b)],
+                      ["--run-cascade", str(_s22_ok), "--import-schema", str(_s22_b)]):
+        _s22_rc, _s22_out, _s22_err = _s18_main(_s22_argv)
+        _s22_modes = [a for a in _s22_argv if a.startswith("--")]
+        check(_s22_rc == 1 and all(m in _s22_err for m in _s22_modes) and "together" in _s22_err
+              and _s22_listing() == _s22_before and "Valid:" not in _s22_out,
+              f"22d: {' '.join(_s22_modes)}: refused, naming both ({_s22_rc}, {_s22_out!r}, {_s22_err!r})")
+finally:
+    scaffold._user_data_root = _s22_orig_data_root
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
