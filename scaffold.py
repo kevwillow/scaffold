@@ -11806,18 +11806,28 @@ class CascadeSidebar(QDockWidget):
         # the process.  Must happen before _on_run_stop() so that the async
         # _chain_on_finished callback (which early-returns on CHAIN_IDLE)
         # won't duplicate the record.
+        # A step waiting for a retry (or paused before one) has failed at
+        # least once and has no record yet either.
+        retry_waiting = (
+            was_running in (CHAIN_LOADING, CHAIN_PAUSED)
+            and self._chain_attempt > 0
+            and not any(r.get("index") == self._chain_current for r in self._cascade_steps or ())
+        )
         try:
             if (
-                was_running == CHAIN_RUNNING
+                (was_running == CHAIN_RUNNING or retry_waiting)
                 and self._cascade_run_id is not None
                 and self._cascade_steps is not None
                 and 0 <= self._chain_current < len(self._chain_queue)
             ):
                 _sidx = self._chain_queue[self._chain_current]
                 _sslot = self._slots[_sidx]
-                self._cascade_steps.append(self._build_chain_step_record(
+                _record = self._build_chain_step_record(
                     self._chain_current, _sslot, None, "stopped",
-                ))
+                )
+                if self._chain_attempt:
+                    _record["attempts"] = self._chain_attempt + (was_running == CHAIN_RUNNING)
+                self._cascade_steps.append(_record)
         # broadly defensive — stop handler must not itself throw; any error during teardown is logged elsewhere or swallowed to guarantee the chain reaches an idle state.
         except Exception:
             pass  # Never crash the stop path
