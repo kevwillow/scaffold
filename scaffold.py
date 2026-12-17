@@ -15108,17 +15108,22 @@ def _import_schema(path: str) -> int:
 
     The copy is written from the data that was checked, so the file can't
     change in between. It is named after the file (as .json, which the
-    picker lists) and never replaces anything, a symlink included: a
-    different schema of the same name gets a "(from import)" name.
-    Returns the exit code.
+    picker lists; a file named just ".json" takes the schema's tool name)
+    and never replaces anything, a symlink included: a different schema of
+    the same name gets a "(from import)" name. Returns the exit code.
     """
     data = _validate_schema_file(path)
     if data is None:
         return 1
-    name = Path(path).stem + ".json"
-    tmp_dir = Path(tempfile.mkdtemp(prefix="scaffold_import_"))
+    file_name = Path(path).name
+    stem = file_name[:-5] if file_name.lower().endswith(".json") else Path(path).stem
+    name = (stem or _sanitize_filename_component(data["tool"]) or "imported") + ".json"
+    tmp_dir = None
     try:
-        checked = tmp_dir / name
+        tmp_dir = Path(tempfile.mkdtemp(prefix="scaffold_import_"))
+        # A short name: the atomic write's temp file name adds to it, and a
+        # long schema file name would push that past the 255-byte limit.
+        checked = tmp_dir / "schema.json"
         _atomic_write_json(checked, data)
         tools = _tools_dir()
         for n in range(100):
@@ -15139,7 +15144,8 @@ def _import_schema(path: str) -> int:
     except (OSError, RuntimeError) as e:
         print(f"Error: couldn't import {path}: {e}", file=sys.stderr)
     finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+        if tmp_dir is not None:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
     return 1
 
 
