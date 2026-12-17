@@ -38179,6 +38179,133 @@ _s273_win.deleteLater()
 app.processEvents()
 shutil.rmtree(_s273_dir, ignore_errors=True)
 
+
+# =====================================================================
+# Section 274
+# =====================================================================
+print("\n=== SECTION 274: A cascade step that can't start stops before it asks, and dry run says so ===")
+_s274_dir = Path(tempfile.mkdtemp(prefix="scaffold_s274_"))
+_s274_log = _s274_dir / "argv.jsonl"
+_s274_script = _s274_dir / "s274_tool.py"
+_s274_script.write_text(
+    "import json, sys\n"
+    f"with open({str(_s274_log)!r}, 'a', encoding='utf-8') as f:\n"
+    "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n",
+    encoding="utf-8",
+)
+_s274_tool = _s274_dir / "s274t.json"
+_s274_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s274t", "binary": sys.executable,
+    "description": "Section 274 test tool", "elevated": "optional",
+    "arguments": [
+        {"name": "Launch", "flag": "-c", "type": "string",
+         "default": f"import runpy; runpy.run_path({str(_s274_script)!r}, run_name='__main__')"},
+        {"name": "Label", "flag": "--label", "type": "string"},
+        {"name": "Force", "flag": "--force", "type": "boolean", "dangerous": True},
+    ],
+}), encoding="utf-8")
+_s274_n = [0]
+
+
+def _s274_rows():
+    if not _s274_log.exists():
+        return []
+    rows = [json.loads(line) for line in _s274_log.read_text(encoding="utf-8").splitlines()]
+    _s274_log.unlink()
+    return rows
+
+
+def _s274_cascade(*presets):
+    steps = []
+    for values in presets:
+        _s274_n[0] += 1
+        preset = _s274_dir / f"p{_s274_n[0]}.json"
+        preset.write_text(json.dumps({"_format": "scaffold_preset", "_tool": "s274t", **values}),
+                          encoding="utf-8")
+        steps.append({"tool": str(_s274_tool), "delay": 0, "captures": [], "preset": str(preset)})
+    return {"_format": "scaffold_cascade", "name": "s274", "loop_mode": False,
+            "stop_on_error": False, "variables": [], "steps": steps}
+
+
+def _s274_main(argv):
+    saved = sys.argv[:]
+    sys.argv = ["scaffold.py", *argv]
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                scaffold.main()
+                rc = 0
+            except SystemExit as exc:
+                rc = exc.code if isinstance(exc.code, int) else 1
+    finally:
+        sys.argv = saved
+    return rc, out.getvalue(), err.getvalue()
+
+
+_s274_win = scaffold.MainWindow(tool_path=str(_s274_tool))
+_s274_dock = _s274_win.cascade_dock
+_s274_has_elevation = _s274_win.form.elevation_check is not None
+_s274_orig_find = scaffold._find_elevation_tool
+_s274_bad_quote = {"--label": "s1", "--force": True, "_extra_flags": '--label "x'}
+_s274_no_elev = {"--label": "s1", "--force": True, "_elevated": True}
+_s274_cases = [("unmatched quote in extra flags", _s274_bad_quote, "unmatched")]
+if _s274_has_elevation:
+    _s274_cases.append(("elevation unavailable", _s274_no_elev, "Elevat"))
+else:
+    check(True, "274: elevation cases skipped (Scaffold is already elevated)")
+scaffold._find_elevation_tool = lambda: None
+try:
+    # 274a: GUI cascade: the step stops with the reason, before the
+    # dangerous question, and nothing runs
+    for _s274_what, _s274_values, _s274_why in _s274_cases:
+        _s274_dock._import_cascade_data(_s274_cascade(_s274_values))
+        _s274_rows()
+        _s274_asked = []
+        _s274_orig_q = QMessageBox.question
+        QMessageBox.question = lambda *a, **kw: (_s274_asked.append(a[2] if len(a) > 2 else ""),
+                                                 QMessageBox.StandardButton.Yes)[1]
+        try:
+            with _patch_qmb("warning"), _patch_qmb("critical"):
+                _s274_dock._on_run_chain()
+                _s274_deadline = time.time() + 60
+                while _s274_dock._chain_state != scaffold.CHAIN_IDLE and time.time() < _s274_deadline:
+                    app.processEvents()
+                    time.sleep(0.01)
+        finally:
+            QMessageBox.question = _s274_orig_q
+        _s274_msg = _s274_win.statusBar().currentMessage()
+        check(not _s274_asked and not _s274_rows()
+              and _s274_dock._cascade_finish_status == "error_halted"
+              and "step 1" in _s274_msg and _s274_why in _s274_msg,
+              f"274a: {_s274_what}: stops with the reason, not asked "
+              f"({_s274_asked!r}, {_s274_dock._cascade_finish_status!r}, {_s274_msg!r})")
+
+    # 274b: --dry-run stops at such a step, exits 2, names why, and prints
+    # no command for it
+    for _s274_what, _s274_values, _s274_why in _s274_cases:
+        _s274_c = _s274_dir / "dry.json"
+        _s274_c.write_text(json.dumps(_s274_cascade({"--label": "ok"}, _s274_values)), encoding="utf-8")
+        _s274_rc, _s274_out, _s274_err = _s274_main(["--run-cascade", str(_s274_c), "--dry-run"])
+        check(_s274_rc == 2 and _s274_why in _s274_err and "step 2" in _s274_err
+              and "[dry run] step 1" in _s274_out and "[dry run] step 2" not in _s274_out
+              and not _s274_rows(),
+              f"274b: dry run, {_s274_what}: stops at step 2, exit 2 "
+              f"({_s274_rc}, {_s274_out[-200:]!r}, {_s274_err[-200:]!r})")
+finally:
+    scaffold._find_elevation_tool = _s274_orig_find
+
+# 274c: a step that can start still dry-runs, exit 0
+_s274_c.write_text(json.dumps(_s274_cascade({"--label": "ok"}, {"--label": "two"})), encoding="utf-8")
+_s274_rc, _s274_out, _s274_err = _s274_main(["--run-cascade", str(_s274_c), "--dry-run"])
+check(_s274_rc == 0 and "[dry run] step 2" in _s274_out and not _s274_rows(),
+      f"274c: a cascade that can start still dry-runs ({_s274_rc}, {_s274_err[-200:]!r})")
+
+_s274_win.close()
+_s274_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s274_dir, ignore_errors=True)
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
