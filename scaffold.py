@@ -3218,7 +3218,9 @@ class ToolForm(QWidget):
 
         With mask_passwords, each password value is ******** in the result.
         With a dangerous list, appends (arg, token indices in cmd_list) for
-        each active argument marked "dangerous".
+        each active argument marked "dangerous", and for each Additional
+        Flags token that is such an argument's flag or short flag, alone or
+        as flag=value.
         """
         cmd = [self.data["binary"]]
         positional: list = []
@@ -3246,7 +3248,17 @@ class ToolForm(QWidget):
         cmd.extend(positional)
 
         # Extra flags at very end
-        cmd.extend(self.get_extra_flags())
+        extra = self.get_extra_flags()
+        if dangerous is not None and extra:
+            in_scope = self.data["arguments"] + (sub_data["arguments"] if sub else [])
+            by_flag = {f: arg for arg in in_scope
+                       if arg.get("dangerous") and not arg["positional"]
+                       for f in (arg["flag"], arg.get("short_flag")) if f}
+            for i, token in enumerate(extra, start=len(cmd)):
+                arg = by_flag.get(token) or by_flag.get(token.split("=", 1)[0])
+                if arg is not None:
+                    dangerous.append((arg, range(i, i + 1)))
+        cmd.extend(extra)
 
         # Build display string
         display = _format_display(cmd)
@@ -3296,10 +3308,10 @@ class ToolForm(QWidget):
         """Name the active arguments marked "dangerous", or "" when there are none."""
         dangerous: list = []
         self.build_command(dangerous=dangerous)
-        return ", ".join(
+        return ", ".join(dict.fromkeys(
             arg["name"] if arg["positional"] else f"{arg['name']} ({arg['flag']})"
             for arg, _ in dangerous
-        )
+        ))
 
     def _assemble_args(self, args: list, scope: str, cmd: list, positional: list,
                        *, mask_passwords: bool = False, dangerous: list | None = None) -> None:
@@ -3607,11 +3619,11 @@ def _colored_preview_html(cmd: list[str], extra_count: int, subcommand: str | No
         if i == 0:
             # Binary
             parts.append(_span(display_token, colors["binary"], bold=True))
+        elif i in dangerous:
+            parts.append(_span(display_token, colors["dangerous"], bold=True))
         elif i >= core_len:
             # Extra flags section
             parts.append(_span(display_token, colors["extra"], italic=True))
-        elif i in dangerous:
-            parts.append(_span(display_token, colors["dangerous"], bold=True))
         elif sub_idx < len(sub_parts) and token == sub_parts[sub_idx]:
             # Subcommand part
             parts.append(_span(display_token, colors["subcommand"], bold=True))
