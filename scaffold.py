@@ -15205,6 +15205,15 @@ def main() -> None:
         print_preset_prompt()
         sys.exit(0)
 
+    # Each mode takes the rest of argv as its own, so with two of them one
+    # would run alone or read the other's flag as a file name.
+    modes = [f for f in ("--validate", "--validate-schema", "--import-schema", "--run-cascade")
+             if f in sys.argv]
+    if len(modes) > 1:
+        print(f"Error: {modes[0]} and {modes[1]} can't be used together (see --help)",
+              file=sys.stderr)
+        sys.exit(1)
+
     validate_flag = next((f for f in ("--validate", "--validate-schema") if f in sys.argv), None)
     if validate_flag:
         paths = sys.argv[sys.argv.index(validate_flag) + 1:]
