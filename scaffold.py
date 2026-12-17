@@ -1785,21 +1785,34 @@ class _PathField(QWidget):
     def __init__(self, pick_directory: bool) -> None:
         super().__init__()
         self._pick_directory = pick_directory
+        self._drag_path: str | None = None
         self._line_edit = QLineEdit()
         # The text box would otherwise take a drop as text (or pass it on).
         self._line_edit.installEventFilter(self)
         self.setAcceptDrops(True)
 
-    def _take_drop(self, event) -> bool:
-        """Accept a drag or drop that carries a path for this field."""
+    def _path_for_field(self, event) -> str | None:
+        """The first local path the drag carries that is of this field's kind."""
         for url in event.mimeData().urls():
             path = url.toLocalFile()
             if path and os.path.isdir(path) == self._pick_directory:
-                if event.type() == QEvent.Type.Drop:
-                    self._line_edit.setText(path)
-                event.acceptProposedAction()
-                return True
-        return False
+                return path
+        return None
+
+    def _take_drop(self, event) -> bool:
+        """Accept a drag or drop that carries a path for this field."""
+        if event.type() == QEvent.Type.DragMove:
+            # Decided at DragEnter: moves come many times a second, and
+            # isdir can block on a slow network path
+            path = self._drag_path
+        else:
+            path = self._drag_path = self._path_for_field(event)
+        if path is None:
+            return False
+        if event.type() == QEvent.Type.Drop:
+            self._line_edit.setText(path)
+        event.acceptProposedAction()
+        return True
 
     def eventFilter(self, obj, event) -> bool:
         if event.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop):
