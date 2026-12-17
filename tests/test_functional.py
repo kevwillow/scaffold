@@ -38306,6 +38306,82 @@ _s274_win.deleteLater()
 app.processEvents()
 shutil.rmtree(_s274_dir, ignore_errors=True)
 
+
+# =====================================================================
+# Section 275
+# =====================================================================
+print("\n=== SECTION 275: A skipped step's capture says it was skipped, and history shows the skip ===")
+_s275_cap = [{"name": "tok", "source": "stdout", "pattern": r"TOKEN=(\S+)"}]
+_s275_data = _p2_cascade(
+    {"values": {"--label": "one"}},
+    {"values": {"--label": "two", "--say": "TOKEN=abc"}, "captures": _s275_cap,
+     "skip_if": {"exit_code": 0}},
+    {"values": {"--label": "three-{tok}"}},
+)
+
+# 275a: GUI: the unset capture's warning names the skipped step, not "did not match"
+_s275_r = _p2_gui(_s275_data)
+_s275_warn = [l for l in _s275_r["lines"] if "capture 'tok'" in l]
+check(_p2_labels(_s275_r["rows"]) == ["one", "three-"]
+      and len(_s275_warn) == 1 and "step 2, which was skipped" in _s275_warn[0]
+      and "did not match" not in _s275_warn[0],
+      f"275a: GUI warning names the skipped step ({_p2_labels(_s275_r['rows'])!r}, {_s275_warn!r})")
+
+# 275b: with stop_on_error the stop message says so too
+_s275_r = _p2_gui(dict(_s275_data, stop_on_error=True))
+check(_s275_r["status"] == "error_halted"
+      and "capture 'tok' was not set (it comes from step 2, which was skipped)" in _s275_r["message"],
+      f"275b: stop message names the skipped step ({_s275_r['status']!r}, {_s275_r['message']!r})")
+
+# 275c: headless prints the same reason
+_s275_h = _p2_headless(_s275_data)
+check(_s275_h["rc"] == 0 and _p2_labels(_s275_h["rows"]) == ["one", "three-"]
+      and "capture 'tok' comes from step 2, which was skipped" in _s275_h["out"] + _s275_h["err"],
+      f"275c: headless names the skipped step ({_s275_h['rc']}, {_s275_h['err'][-300:]!r})")
+
+# 275d: a step skipped in one pass but run in the next is "did not match"
+# when it runs and misses: the skip doesn't carry over
+_s275_counter = _p2_dir / "s275_counter.txt"
+_s275_loop = _p2_cascade(
+    {"values": {"--label": "one", "--counter": str(_s275_counter), "--fail-times": "1"},
+     "on_error": "continue"},
+    {"values": {"--label": "two", "--say": "nothing"}, "captures": _s275_cap,
+     "run_if": {"exit_code": 0}},
+    {"values": {"--label": "three-{tok}"}},
+    loop_mode=True,
+)
+_s275_h = _p2_headless(_s275_loop, loop=2)
+_s275_text = _s275_h["out"] + _s275_h["err"]
+check(_p2_labels(_s275_h["rows"]) == ["one", "three-", "one", "two", "three-"]
+      and _s275_text.count("capture 'tok' comes from step 2, which was skipped") == 1
+      and "capture 'tok' did not match" in _s275_text,
+      f"275d: the skip is per pass ({_p2_labels(_s275_h['rows'])!r}, {_s275_text[-400:]!r})")
+
+# 275e: Cascade History shows a skipped step as skipped, not as a blank command
+_s275_r = _p2_gui(_s275_data)
+_s275_hist = _p2_win._load_cascade_history()
+_s275_dlg = scaffold.CascadeHistoryDialog(_s275_hist)
+_s275_item = _s275_dlg.tree.topLevelItem(0)
+_s275_texts = [_s275_item.child(i).text(2) for i in range(_s275_item.childCount())]
+check(len(_s275_texts) == 3 and _s275_texts[1] == "(skipped)" and "--label one" in _s275_texts[0],
+      f"275e: history names the skip ({_s275_texts!r})")
+_s275_dlg.close()
+_s275_dlg.deleteLater()
+app.processEvents()
+
+# 275f: headless prints the other capture warnings the output panel shows:
+# a miss hint and a capture that failed
+_s275_warns = _p2_cascade(
+    {"values": {"-c": "print('a'); print('TOKEN=abc')"},
+     "captures": [{"name": "m", "source": "stdout", "pattern": r"^TOKEN=(\S+)$"}]},
+    {"values": {"-c": "import sys; sys.stdout.write('TOKEN=a\\x00b\\n')"},
+     "captures": [{"name": "n", "source": "stdout", "pattern": r"TOKEN=(\S+)"}]},
+)
+_s275_h = _p2_headless(_s275_warns)
+check(_s275_h["rc"] == 0 and "[cascade] capture 'm' did not match: ^ and $" in _s275_h["err"]
+      and "[cascade] capture 'n' failed (" in _s275_h["err"],
+      f"275f: headless prints the miss hint and the failed capture ({_s275_h['rc']}, {_s275_h['err'][-400:]!r})")
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
