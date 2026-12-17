@@ -38831,6 +38831,83 @@ _s281_win.deleteLater()
 app.processEvents()
 shutil.rmtree(_s281_dir, ignore_errors=True)
 
+
+# =====================================================================
+# Section 282
+# =====================================================================
+print("\n=== SECTION 282: A step that can't start is recorded; Escape in the filter box leaves the field search ===")
+_s282_bad = {"--label": "two", "_extra_flags": '--label "x'}
+
+# 282a: GUI: history keeps a failed_to_start row for the step that couldn't start
+_s282_r = _p2_gui(_p2_cascade({"values": {"--label": "one"}}, {"values": _s282_bad}))
+_s282_steps = _p2_win._load_cascade_history()[0]["steps"]
+check(_s282_r["status"] == "error_halted" and "step 2 (p2t) can't start" in _s282_r["message"]
+      and [(st["index"], st.get("error")) for st in _s282_steps] == [(0, None), (1, "failed_to_start")],
+      f"282a: GUI history records the step that couldn't start "
+      f"({[(st['index'], st.get('error')) for st in _s282_steps]!r}, {_s282_r['message']!r})")
+
+# 282b: headless --summary records it too
+_s282_h = _p2_headless(_p2_cascade({"values": {"--label": "one"}}, {"values": _s282_bad}))
+_s282_recs = [(r["step_index"], r.get("error")) for r in (_s282_h["summary"] or {}).get("steps", [])]
+check(_s282_h["rc"] == 2 and _s282_recs == [(0, None), (1, "failed_to_start")],
+      f"282b: --summary records the step that couldn't start ({_s282_h['rc']}, {_s282_recs!r})")
+
+# 282c: a retry that can't start keeps the step that already ran and failed.
+# attempts counts the runs made, as a Stop during the retry wait does
+_p2_gui(_p2_cascade({"values": {"--label": "one", "--exit": "1"},
+                     "on_error": "retry", "retry_count": 2, "retry_delay": 2}), wait=False)
+_s282_deadline = time.time() + 30
+while not (_p2_dock._chain_state == scaffold.CHAIN_LOADING and _p2_dock._chain_attempt == 1) \
+        and time.time() < _s282_deadline:
+    app.processEvents()
+    time.sleep(0.01)
+_p2_win.form.extra_flags_group.setChecked(True)
+_p2_win.form.extra_flags_edit.setPlainText('--label "x')
+_p2_wait(_p2_dock)
+_p2_rows()
+_s282_steps = _p2_win._load_cascade_history()[0]["steps"]
+check([(st["index"], st.get("error"), st.get("attempts")) for st in _s282_steps] == [(0, "failed_to_start", 1)],
+      f"282c: a refused retry keeps the step ({[(st['index'], st.get('error'), st.get('attempts')) for st in _s282_steps]!r})")
+_p2_win.form.extra_flags_edit.setPlainText("")
+_p2_win.form.extra_flags_group.setChecked(False)
+
+# 282d: Escape in the empty, focused filter box doesn't clear the field search
+_s282_win = scaffold.MainWindow(tool_path=str(_p2_tool))
+_s282_win.show()
+_s282_win.activateWindow()
+app.processEvents()
+_s282_win.form._search_bar.setText("lab")
+_s282_win._output_filter_text.setFocus()
+app.processEvents()
+_s282_focused = _s282_win._output_filter_text.hasFocus()
+_s282_win._shortcut_stop()
+app.processEvents()
+check(_s282_focused and _s282_win.form._search_bar.text() == "lab"
+      and not _s282_win._output_filter_text.hasFocus(),
+      f"282d: idle, Escape leaves the filter box and keeps the field search "
+      f"({_s282_focused}, {_s282_win.form._search_bar.text()!r})")
+
+# 282e: the same while a process runs stops it, field search still untouched
+_s282_win.form.fields[(_s282_win.form.GLOBAL, "--sleep")]["widget"].setText("20")
+_s282_win._on_run_stop()
+_s282_started = _s282_win.process is not None and _s282_win.process.waitForStarted(5000)
+_s282_win.form._search_bar.setText("lab")
+_s282_win._output_filter_text.setFocus()
+app.processEvents()
+_s282_win._shortcut_stop()
+app.processEvents()
+check(_s282_started and _s282_win.run_btn.text() != "Stop" and _s282_win.form._search_bar.text() == "lab",
+      f"282e: running, Escape stops it and keeps the field search "
+      f"({_s282_started}, {_s282_win.run_btn.text()!r}, {_s282_win.form._search_bar.text()!r})")
+if _s282_win.process:
+    _s282_win.process.kill()
+    _s282_win.process.waitForFinished(5000)
+app.processEvents()
+_p2_rows()
+_s282_win.close()
+_s282_win.deleteLater()
+app.processEvents()
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
