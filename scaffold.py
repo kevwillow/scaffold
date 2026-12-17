@@ -1924,7 +1924,7 @@ class DragHandle(QWidget):
             event.accept()
 
 
-def _spin_fit_width(spin: QAbstractSpinBox) -> int:
+def _spin_fit_width(spin: QSpinBox | QDoubleSpinBox) -> int:
     """Width at which the spin box shows its largest value whole, in its style and font.
 
     sizeHint() is no use here: under a stylesheet it counts the frame and
