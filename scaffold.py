@@ -358,12 +358,18 @@ def _json_loads(text: str):
     Past the interpreter's limit json raises RecursionError, not
     JSONDecodeError, and where that limit is higher (Python 3.14 on macOS
     parses 100,000 levels) the data gets through and crashes later code
-    that recurses, such as str() or deepcopy. Both become JSONDecodeError.
+    that recurses, such as str() or deepcopy. Both become JSONDecodeError,
+    as does the plain ValueError json raises for an integer longer than
+    the interpreter's digit limit (4,300 digits by default).
     """
     try:
         data = json.loads(text)
     except RecursionError as e:
         raise json.JSONDecodeError("JSON is nested too deeply to read", text, 0) from e
+    except json.JSONDecodeError:
+        raise
+    except ValueError as e:
+        raise json.JSONDecodeError("JSON has a number with too many digits to read", text, 0) from e
     stack = [(data, 1)]
     while stack:
         value, depth = stack.pop()
@@ -4080,7 +4086,7 @@ def _rewrite_legacy_paths(settings: QSettings, state: dict, new_root: Path) -> i
         if not raw:
             continue
         try:
-            data = json.loads(raw)
+            data = _json_loads(raw)
         except (json.JSONDecodeError, TypeError):
             continue
         if not isinstance(data, list):
@@ -4512,7 +4518,7 @@ def _get_custom_paths() -> list[str]:
     if not raw:
         return []
     try:
-        paths = json.loads(raw)
+        paths = _json_loads(raw)
     except (json.JSONDecodeError, TypeError):
         return []
     if not isinstance(paths, list):
@@ -4826,7 +4832,7 @@ class ToolPicker(QWidget):
         raw_recent = _create_settings().value("picker/recent_tools", "")
         if raw_recent:
             try:
-                paths = json.loads(raw_recent)
+                paths = _json_loads(raw_recent)
             except (json.JSONDecodeError, TypeError):
                 paths = []
             if isinstance(paths, list):
@@ -5313,7 +5319,7 @@ class PresetPicker(QDialog):
         settings = _create_settings()
         raw = settings.value(f"favorites/{self.tool_name}", "[]")
         try:
-            names = json.loads(raw) if isinstance(raw, str) else raw
+            names = _json_loads(raw) if isinstance(raw, str) else raw
             if not isinstance(names, list):
                 return set()
             return set(names)
@@ -13244,7 +13250,7 @@ class MainWindow(QMainWindow):
         recent: list[str] = []
         if raw:
             try:
-                loaded = json.loads(raw)
+                loaded = _json_loads(raw)
                 if isinstance(loaded, list):
                     recent = [p for p in loaded if isinstance(p, str)]
             except (json.JSONDecodeError, TypeError):
@@ -14048,7 +14054,7 @@ class MainWindow(QMainWindow):
 
         try:
             content = preset_path.read_text(encoding="utf-8")
-            _atomic_write_json(Path(dest), json.loads(content))
+            _atomic_write_json(Path(dest), _json_loads(content))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
             self.statusBar().showMessage(f"Export failed: {e}")
             return
@@ -14745,7 +14751,7 @@ class MainWindow(QMainWindow):
             return []
         raw = self.settings.value(f"history/{self.data['tool']}", "[]")
         try:
-            entries = json.loads(raw) if isinstance(raw, str) else raw
+            entries = _json_loads(raw) if isinstance(raw, str) else raw
             if not isinstance(entries, list):
                 return []
             return [e for e in entries if isinstance(e, dict)]
@@ -14823,7 +14829,7 @@ class MainWindow(QMainWindow):
             return []
         raw = self.settings.value("cascade_history/entries", "[]")
         try:
-            entries = json.loads(raw) if isinstance(raw, str) else raw
+            entries = _json_loads(raw) if isinstance(raw, str) else raw
             if not isinstance(entries, list):
                 return []
             return entries
