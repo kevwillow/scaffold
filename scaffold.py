@@ -14688,7 +14688,8 @@ class MainWindow(QMainWindow):
             self._filter_output_lines(self.output.document().firstBlock())
             return
         for i, b in enumerate(blocks):
-            b.setVisible((not bit or (max(b.userState(), 0) & bit) != 0)
+            streams = max(b.userState(), 0)  # 0: Scaffold's own line, which no stream filter hides
+            b.setVisible((not bit or not streams or (streams & bit) != 0)
                          and (matches is None or i in matches))
         doc = self.output.document()
         doc.markContentsDirty(blocks[0].position(), doc.characterCount() - blocks[0].position())
