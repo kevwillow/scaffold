@@ -10731,12 +10731,8 @@ class CascadeSidebar(QDockWidget):
             if name in self._unset_warned_captures:
                 continue
             self._unset_warned_captures.add(name)
-            if hasattr(self._main_window, 'output'):
-                self._main_window._append_output(
-                    f"[cascade] capture '{name}' {self._unset_reason(name)}; "
-                    f"substituting empty string\n",
-                    COLOR_WARN,
-                )
+            self._chain_note(f"[cascade] capture '{name}' {self._unset_reason(name)}; "
+                             f"substituting empty string")
         if unset_names and self._stop_on_error:
             first = unset_names[0]
             reason = self._unset_reason(first)
@@ -11517,11 +11513,8 @@ class CascadeSidebar(QDockWidget):
                             exit_code,
                         )
                         for _cap_name, _cap_err, _cap_type in capture_errors:
-                            if hasattr(self._main_window, "output"):
-                                self._main_window._append_output(
-                                    f"[cascade] capture '{_cap_name}' failed ({_cap_type}): {_cap_err}\n",
-                                    COLOR_WARN,
-                                )
+                            self._chain_note(
+                                f"[cascade] capture '{_cap_name}' failed ({_cap_type}): {_cap_err}")
                         _failed = {e[0] for e in capture_errors}
                         for _cap in slot_captures:
                             if not isinstance(_cap, dict) or _cap.get("name") in captured \
@@ -11530,11 +11523,9 @@ class CascadeSidebar(QDockWidget):
                             _hint = _capture_miss_hint(
                                 _cap, self._main_window._last_run_stdout,
                                 self._main_window._last_run_stderr)
-                            if _hint and hasattr(self._main_window, "output"):
-                                self._main_window._append_output(
-                                    f"[cascade] capture '{_cap['name']}' did not match: {_hint}\n",
-                                    COLOR_WARN,
-                                )
+                            if _hint:
+                                self._chain_note(
+                                    f"[cascade] capture '{_cap['name']}' did not match: {_hint}")
                         self._chain_variable_values.update(captured)
                     # Record cascade history step
                     if self._cascade_run_id is not None:
