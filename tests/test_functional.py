@@ -38613,6 +38613,93 @@ check(_s278_d.capture_combo.count() == 2 and _s278_ok
 _s278_d.deleteLater()
 app.processEvents()
 
+
+# =====================================================================
+# Section 279
+# =====================================================================
+print("\n=== SECTION 279: The output filter: a regex that fails later, and Escape in an empty box ===")
+_s279_dir = Path(tempfile.mkdtemp(prefix="scaffold_s279_"))
+_s279_tool = _s279_dir / "s279t.json"
+_s279_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s279t", "binary": sys.executable,
+    "description": "Section 279 test tool",
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string",
+                   "default": "import time; print('waiting', flush=True); time.sleep(20)"}],
+}), encoding="utf-8")
+_s279_win = scaffold.MainWindow(tool_path=str(_s279_tool))
+_s279_win.show()
+_s279_win.activateWindow()
+app.processEvents()
+
+
+def _s279_shown():
+    block, lines = _s279_win.output.document().firstBlock(), []
+    while block.isValid():
+        if block.isVisible() and block.text():
+            lines.append(block.text())
+        block = block.next()
+    return lines
+
+
+def _s279_feed(text):
+    _s279_win._append_to_buffer(text, scaffold.OUTPUT_FG)
+    _s279_win._flush_output()
+    app.processEvents()
+
+
+# 279a: a regex that works, then fails on a later flush (here a worker
+# timeout): every line follows the same rule, not old ones filtered and
+# new ones shown
+_s279_win._clear_output()
+_s279_win._output_filter_regex.setChecked(True)
+_s279_win._output_filter_text.setText(r"^keep")
+_s279_feed("keep1\ndrop1\n")
+_s279_before = _s279_shown()
+_s279_orig_worker = scaffold._run_regex_worker
+scaffold._run_regex_worker = lambda *a, **kw: (False, "the regex took too long", "timeout")
+try:
+    _s279_feed("keep2\ndrop2\n")
+finally:
+    scaffold._run_regex_worker = _s279_orig_worker
+_s279_label = _s279_win._output_filter_label.text()
+check(_s279_before == ["keep1"] and "Regex not used" in _s279_label
+      and _s279_shown() == ["keep1", "drop1", "keep2", "drop2"],
+      f"279a: a regex failing later shows every line ({_s279_before!r}, {_s279_shown()!r}, {_s279_label!r})")
+_s279_win._output_filter_text.setText("")
+_s279_win._output_filter_regex.setChecked(False)
+app.processEvents()
+
+# 279b: Escape in the empty, focused filter box stops a running process,
+# as Escape in the empty field search does; with text it still clears first
+_s279_win._on_run_stop()
+_s279_started = _s279_win.process is not None and _s279_win.process.waitForStarted(5000)
+app.processEvents()
+_s279_box = _s279_win._output_filter_text
+_s279_box.setFocus()
+app.processEvents()
+_s279_focused = _s279_box.hasFocus()
+_s279_win._shortcut_stop()
+app.processEvents()
+check(_s279_started and _s279_focused and _s279_win.run_btn.text() != "Stop",
+      f"279b: Escape in the empty filter box stops the run "
+      f"(started {_s279_started}, focused {_s279_focused}, button {_s279_win.run_btn.text()!r})")
+if _s279_win.process:
+    _s279_win.process.kill()
+    _s279_win.process.waitForFinished(5000)
+app.processEvents()
+
+# 279c: not running, Escape in the empty box still leaves it
+_s279_box.setFocus()
+app.processEvents()
+_s279_win._shortcut_stop()
+app.processEvents()
+check(not _s279_box.hasFocus(), "279c: idle, Escape in the empty filter box leaves the box")
+
+_s279_win.close()
+_s279_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s279_dir, ignore_errors=True)
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
