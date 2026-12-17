@@ -38477,6 +38477,87 @@ check(_s276_rc == 130 and len(_s276_recs) == 1 and _s276_recs[0]["error"] == "st
       and _s276_recs[0].get("attempts") == 1,
       f"276d: headless Ctrl+C in the retry wait keeps the step ({_s276_rc}, {_s276_recs!r})")
 
+
+# =====================================================================
+# Section 277
+# =====================================================================
+print("\n=== SECTION 277: A Pause is kept when Step changes, and on the last step ===")
+
+
+def _s277_until(cond, timeout=30):
+    deadline = time.time() + timeout
+    while not cond() and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    return cond()
+
+
+def _s277_state(*states):
+    return lambda: _p2_dock._chain_state in states
+
+
+_s277_orig_step = _p2_dock._step_through
+try:
+    # 277a: Pause with Step on, then Step turned off before the next step
+    # loads: the cascade still pauses before step 2
+    _p2_dock._step_through = True
+    _p2_gui(_p2_cascade({"values": {"--label": "one", "--sleep": "2"}, "delay": 3},
+                        {"values": {"--label": "two"}}), wait=False)
+    _s277_until(_s277_state(scaffold.CHAIN_RUNNING))
+    _p2_dock._on_pause_chain()
+    _s277_until(_s277_state(scaffold.CHAIN_LOADING))
+    _p2_dock._step_through = False
+    _s277_held = _s277_until(_s277_state(scaffold.CHAIN_PAUSED, scaffold.CHAIN_IDLE), 15) \
+        and _p2_dock._chain_state == scaffold.CHAIN_PAUSED
+    _s277_rows = _p2_labels(_p2_rows())
+    _s277_msg = _p2_win.statusBar().currentMessage()
+    if _p2_dock._chain_state == scaffold.CHAIN_PAUSED:
+        _p2_dock._on_pause_chain()
+    _s277_until(_s277_state(scaffold.CHAIN_IDLE))
+    _s277_after = _p2_labels(_p2_rows())
+    check(_s277_held and _s277_rows == ["one"] and "before step 2" in _s277_msg
+          and _s277_after == ["two"],
+          f"277a: Pause survives Step being turned off ({_s277_held}, {_s277_rows!r}, "
+          f"{_s277_msg!r}, {_s277_after!r})")
+
+    # 277b: with Step on, a Pause during the last step pauses before the
+    # cascade completes, and Resume completes it
+    _p2_dock._step_through = True
+    _p2_gui(_p2_cascade({"values": {"--label": "one"}},
+                        {"values": {"--label": "two", "--sleep": "2"}}), wait=False)
+    _s277_until(_s277_state(scaffold.CHAIN_PAUSED))  # step-through, before step 2
+    _p2_dock._on_pause_chain()
+    _s277_until(_s277_state(scaffold.CHAIN_RUNNING))
+    _p2_dock._on_pause_chain()
+    _s277_held = _s277_until(_s277_state(scaffold.CHAIN_PAUSED, scaffold.CHAIN_IDLE)) \
+        and _p2_dock._chain_state == scaffold.CHAIN_PAUSED
+    _s277_msg = _p2_win.statusBar().currentMessage()
+    if _p2_dock._chain_state == scaffold.CHAIN_PAUSED:
+        _p2_dock._on_pause_chain()
+    _s277_until(_s277_state(scaffold.CHAIN_IDLE))
+    check(_s277_held and "after its last step" in _s277_msg
+          and _p2_labels(_p2_rows()) == ["one", "two"] and _p2_dock._cascade_finish_status == "completed",
+          f"277b: Step on, Pause on the last step holds ({_s277_held}, {_s277_msg!r}, "
+          f"{_p2_dock._cascade_finish_status!r})")
+
+    # 277c: with Step off, the pause on the last step says so instead of
+    # naming a step that doesn't exist
+    _p2_dock._step_through = False
+    _p2_gui(_p2_cascade({"values": {"--label": "one", "--sleep": "2"}}), wait=False)
+    _s277_until(_s277_state(scaffold.CHAIN_RUNNING))
+    _p2_dock._on_pause_chain()
+    _s277_until(_s277_state(scaffold.CHAIN_PAUSED, scaffold.CHAIN_IDLE))
+    _s277_msg = _p2_win.statusBar().currentMessage()
+    if _p2_dock._chain_state == scaffold.CHAIN_PAUSED:
+        _p2_dock._on_pause_chain()
+    _s277_until(_s277_state(scaffold.CHAIN_IDLE))
+    _p2_rows()
+    check("after its last step" in _s277_msg and "step 2" not in _s277_msg
+          and _p2_dock._cascade_finish_status == "completed",
+          f"277c: Step off, the last-step pause says so ({_s277_msg!r})")
+finally:
+    _p2_dock._step_through = _s277_orig_step
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
