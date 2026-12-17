@@ -38004,6 +38004,181 @@ for _s272_step_through in (False, True):
             app.processEvents()
 
 
+
+# =====================================================================
+# Section 273
+# =====================================================================
+print("\n=== SECTION 273: A dangerous flag typed in Additional Flags is caught too ===")
+import html as _s273_html
+import re as _s273_re
+
+_s273_dir = Path(tempfile.mkdtemp(prefix="scaffold_s273_"))
+_s273_log = _s273_dir / "argv.jsonl"
+_s273_script = _s273_dir / "s273_tool.py"
+_s273_script.write_text(
+    "import json, sys\n"
+    f"with open({str(_s273_log)!r}, 'a', encoding='utf-8') as f:\n"
+    "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n",
+    encoding="utf-8",
+)
+_s273_tool = _s273_dir / "s273t.json"
+_s273_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s273t", "binary": sys.executable,
+    "description": "Section 273 test tool",
+    "arguments": [
+        {"name": "Launch", "flag": "-c", "type": "string",
+         "default": f"import runpy; runpy.run_path({str(_s273_script)!r}, run_name='__main__')"},
+        {"name": "Label", "flag": "--label", "type": "string"},
+        {"name": "Force", "flag": "--force", "short_flag": "-f", "type": "boolean", "dangerous": True},
+        {"name": "Level", "flag": "--level", "type": "string", "separator": "equals", "dangerous": True},
+    ],
+}), encoding="utf-8")
+
+
+def _s273_rows():
+    if not _s273_log.exists():
+        return []
+    rows = [json.loads(line) for line in _s273_log.read_text(encoding="utf-8").splitlines()]
+    _s273_log.unlink()
+    return rows
+
+
+@contextlib.contextmanager
+def _s273_answer(button):
+    asked = []
+    orig = QMessageBox.question
+
+    def _ask(*a, **kw):
+        asked.append(str(a[2]) if len(a) > 2 else "")
+        return button
+
+    QMessageBox.question = _ask
+    try:
+        yield asked
+    finally:
+        QMessageBox.question = orig
+
+
+_s273_YES = QMessageBox.StandardButton.Yes
+_s273_NO = QMessageBox.StandardButton.No
+_s273_win = scaffold.MainWindow(tool_path=str(_s273_tool))
+_s273_form = _s273_win.form
+
+
+def _s273_extra(text, **fields):
+    _s273_form.reset_to_defaults()
+    for flag, value in fields.items():
+        _s273_form._set_field_value((_s273_form.GLOBAL, flag), value)
+    _s273_form.extra_flags_group.setChecked(bool(text))
+    _s273_form.extra_flags_edit.setPlainText(text)
+    _s273_win._update_preview()
+    app.processEvents()
+
+
+def _s273_red_tokens():
+    colors = scaffold.DARK_PREVIEW if scaffold._dark_mode else scaffold.LIGHT_PREVIEW
+    red = colors["dangerous"].lower()
+    out = []
+    for style, text in _s273_re.findall(r'<span style="([^"]*)">([^<]*)</span>',
+                                        _s273_win.preview.toHtml()):
+        m = _s273_re.search(r"color:(#[0-9a-fA-F]{6})", style)
+        if m and m.group(1).lower() == red:
+            out.append(_s273_html.unescape(text))
+    return out
+
+
+# 273a: the flag, its short form and --flag=value are red in the preview and
+# named by the summary; other extra flags aren't
+for _s273_text, _s273_red, _s273_name in [
+        ("--force", ["--force"], "Force"),
+        ("-f", ["-f"], "Force"),
+        ("--level=9", ["--level=9"], "Level"),
+        ("--label x --force", ["--force"], "Force")]:
+    _s273_extra(_s273_text)
+    check(_s273_red_tokens() == _s273_red and _s273_name in _s273_form.dangerous_summary(),
+          f"273a: {_s273_text!r}: red {_s273_red_tokens()!r}, summary {_s273_form.dangerous_summary()!r}")
+_s273_extra("--label --forced")
+check(_s273_red_tokens() == [] and _s273_form.dangerous_summary() == "",
+      f"273a: a safe extra flag isn't caught ({_s273_red_tokens()!r}, {_s273_form.dangerous_summary()!r})")
+
+# 273b: on in the form and typed again in extra flags, it's named once
+_s273_extra("--force", **{"--force": True})
+check(_s273_form.dangerous_summary().count("Force") == 1,
+      f"273b: named once ({_s273_form.dangerous_summary()!r})")
+
+# 273c: a single Run asks; No runs nothing, Yes runs it
+_s273_extra("--force")
+_s273_rows()
+with _s273_answer(_s273_NO) as _s273_asked:
+    _s273_win._on_run_stop()
+    app.processEvents()
+check(len(_s273_asked) == 1 and "--force" in _s273_asked[0] and _s273_win.process is None,
+      f"273c: Run asks first and No runs nothing ({_s273_asked!r})")
+with _s273_answer(_s273_YES) as _s273_asked:
+    _s273_win._on_run_stop()
+    _s273_deadline = time.time() + 30
+    while (_s273_win.process is not None
+           and _s273_win.process.state() != QProcess.ProcessState.NotRunning
+           and time.time() < _s273_deadline):
+        app.processEvents()
+        time.sleep(0.01)
+    for _ in range(20):
+        app.processEvents()
+_s273_r = _s273_rows()
+check(len(_s273_asked) == 1 and _s273_r and _s273_r[0][-1] == "--force",
+      f"273c: Yes runs it ({_s273_asked!r}, {_s273_r!r})")
+
+
+# 273d: a cascade step whose preset holds it in _extra_flags asks in the GUI
+# and is refused headless without --allow-dangerous
+def _s273_cascade(extra):
+    preset = _s273_dir / "p1.json"
+    preset.write_text(json.dumps({"_format": "scaffold_preset", "_tool": "s273t",
+                                  "--label": "s1", "_extra_flags": extra}), encoding="utf-8")
+    return {"_format": "scaffold_cascade", "name": "s273", "loop_mode": False,
+            "stop_on_error": False, "variables": [],
+            "steps": [{"tool": str(_s273_tool), "delay": 0, "captures": [], "preset": str(preset)}]}
+
+
+_s273_dock = _s273_win.cascade_dock
+_s273_dock._import_cascade_data(_s273_cascade("--force"))
+_s273_rows()
+with _s273_answer(_s273_NO) as _s273_asked, _patch_qmb("warning"), _patch_qmb("critical"):
+    _s273_dock._on_run_chain()
+    _s273_deadline = time.time() + 60
+    while _s273_dock._chain_state != scaffold.CHAIN_IDLE and time.time() < _s273_deadline:
+        app.processEvents()
+        time.sleep(0.01)
+check(len(_s273_asked) == 1 and "--force" in _s273_asked[0] and not _s273_rows(),
+      f"273d: the GUI cascade asks before the step, and No runs nothing ({_s273_asked!r})")
+
+_s273_cpath = _s273_dir / "c.json"
+_s273_cpath.write_text(json.dumps(_s273_cascade("--force")), encoding="utf-8")
+for _s273_argv, _s273_want_rc, _s273_want_rows in [
+        (["--run-cascade", str(_s273_cpath)], 2, 0),
+        (["--run-cascade", str(_s273_cpath), "--allow-dangerous"], 0, 1)]:
+    _s273_saved = sys.argv[:]
+    sys.argv = ["scaffold.py", *_s273_argv]
+    _s273_err = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_s273_err):
+            try:
+                scaffold.main()
+                _s273_rc = 0
+            except SystemExit as _s273_exc:
+                _s273_rc = _s273_exc.code if isinstance(_s273_exc.code, int) else 1
+    finally:
+        sys.argv = _s273_saved
+    _s273_r = _s273_rows()
+    check(_s273_rc == _s273_want_rc and len(_s273_r) == _s273_want_rows,
+          f"273d: headless {' '.join(_s273_argv[2:]) or 'without --allow-dangerous'}: "
+          f"exit {_s273_rc}, {len(_s273_r)} run ({_s273_err.getvalue()[-160:]!r})")
+
+_s273_win.close()
+_s273_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s273_dir, ignore_errors=True)
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
