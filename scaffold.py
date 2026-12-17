@@ -12755,8 +12755,10 @@ class MainWindow(QMainWindow):
             self._close_output_search()
             return
         # People type a filter while output streams in; Escape there clears
-        # the filter, it doesn't kill the run.
-        if hasattr(self, '_output_filter_text') and self._output_filter_text.hasFocus():
+        # the filter, it doesn't kill the run. Like the field search, an
+        # empty box doesn't hold Escape back from a running process.
+        filter_focused = hasattr(self, '_output_filter_text') and self._output_filter_text.hasFocus()
+        if filter_focused and self._output_filter_text.text():
             self._output_filter_text.clear()
             self._output_filter_text.clearFocus()
             return
@@ -12768,6 +12770,9 @@ class MainWindow(QMainWindow):
             return
         if self.process and self.process.state() != QProcess.ProcessState.NotRunning:
             self._on_run_stop()
+            return
+        if filter_focused:
+            self._output_filter_text.clearFocus()
             return
         if has_form and self.form._search_bar.hasFocus():
             self.form.close_search()
