@@ -8390,10 +8390,16 @@ class CascadeStepOptionsDialog(QDialog):
                 str(c) for c in (codes if isinstance(codes, list) else [codes])))
         self.exit_codes_edit.setPlaceholderText("0, or a list such as 0, 1")
         form.addRow("Exit codes:", self.exit_codes_edit)
+        self._earlier_captures = earlier_captures
         self.capture_combo = QComboBox()
         self.capture_combo.addItems(earlier_captures)
-        if cond.get("capture") in earlier_captures:
-            self.capture_combo.setCurrentText(cond["capture"])
+        saved = cond.get("capture")
+        if isinstance(saved, str) and saved:
+            # Shown as saved even when no earlier step defines it (the step
+            # or capture moved), so OK can't silently test another capture
+            if saved not in earlier_captures:
+                self.capture_combo.insertItem(0, saved)
+            self.capture_combo.setCurrentText(saved)
         self.capture_combo.setToolTip("Captures defined by earlier steps.")
         form.addRow("Capture:", self.capture_combo)
         self.matches_edit = QLineEdit(cond.get("matches", ""))
@@ -8449,6 +8455,10 @@ class CascadeStepOptionsDialog(QDialog):
         elif cond_key:
             if not self.capture_combo.currentText():
                 raise ValueError("no earlier step defines a capture to test")
+            if self.capture_combo.currentText() not in self._earlier_captures:
+                raise ValueError(f"no earlier step defines capture "
+                                 f"'{self.capture_combo.currentText()}': pick another "
+                                 f"capture, or change the condition")
             options[cond_key] = {"capture": self.capture_combo.currentText(),
                                  "matches": self.matches_edit.text()}
         return _parse_step_options(options)
