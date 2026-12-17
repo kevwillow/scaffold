@@ -1533,6 +1533,9 @@ OUTPUT_FG = LIGHT_COLORS["output_text"]  # output panel default foreground
 # Each output panel line records the streams that wrote to it as bits in its
 # QTextBlock user state. Scaffold's own lines keep Qt's default, -1.
 _OUTPUT_STREAM_BITS = {"stdout": 1, "stderr": 2}
+# The output buffer's notice that it dropped its oldest text. It is Scaffold's
+# own line, though it shares stderr's colour, so it is told apart by identity.
+_OUTPUT_TRUNCATED = ("[output truncated — buffer cap reached]\n", COLOR_WARN)
 
 
 def _blocks_from(block):
@@ -14580,12 +14583,9 @@ class MainWindow(QMainWindow):
         total = sum(len(t) for t, _ in self._output_buffer)
         if total > OUTPUT_BUFFER_MAX_BYTES:
             if not self._output_truncated:
-                self._output_buffer.insert(
-                    0,
-                    ("[output truncated — buffer cap reached]\n", COLOR_WARN),
-                )
+                self._output_buffer.insert(0, _OUTPUT_TRUNCATED)
                 self._output_truncated = True
-                total += len(self._output_buffer[0][0])
+                total += len(_OUTPUT_TRUNCATED[0])
             # Drop oldest entries (after the sentinel) until under cap, keeping
             # a running total rather than re-summing the list per drop
             while total > OUTPUT_BUFFER_MAX_BYTES and len(self._output_buffer) > 1:
@@ -14626,13 +14626,14 @@ class MainWindow(QMainWindow):
         stream_bits = {OUTPUT_FG: _OUTPUT_STREAM_BITS["stdout"],
                        COLOR_WARN: _OUTPUT_STREAM_BITS["stderr"]}
         first = self._output_end_mark()
-        for text, color in self._output_buffer:
+        for entry in self._output_buffer:
+            text, color = entry
             text = _ANSI_RE.sub('', text)
             fmt = QTextCharFormat()
             fmt.setForeground(QColor(color))
             start = self._output_end_mark()
             cursor.insertText(text, fmt)
-            if text and color in stream_bits:
+            if text and color in stream_bits and entry is not _OUTPUT_TRUNCATED:
                 self._tag_output_lines(start, cursor.position(), stream_bits[color])
         self._output_buffer.clear()
         self.output.setTextCursor(cursor)
