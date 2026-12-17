@@ -9324,6 +9324,7 @@ class CascadeSidebar(QDockWidget):
         self._chain_capture_names: set[str] | None = None
         # Queue position of the step that defines each capture, this run.
         self._chain_capture_step: dict[str, int] = {}
+        self._chain_skipped: set[int] = set()  # queue positions skipped this pass
         # Captures that filled a password field this run; masked in history
         self._chain_secret_captures: set[str] = set()
         self._argv_warned_captures: set[str] = set()
@@ -10577,6 +10578,7 @@ class CascadeSidebar(QDockWidget):
         self._chain_current = -1
         self._chain_loop_count = 0
         self._chain_prev_exit = None
+        self._chain_skipped = set()
         self._chain_state = CHAIN_LOADING
         self._chain_gen += 1
 
@@ -10695,6 +10697,8 @@ class CascadeSidebar(QDockWidget):
     def _unset_reason(self, name: str) -> str:
         """Why capture name has no value at the current step."""
         pos = self._chain_capture_step.get(name)
+        if pos in self._chain_skipped:
+            return f"comes from step {pos + 1}, which was skipped"
         if pos is None or pos < self._chain_current:
             return "did not match"
         if pos == self._chain_current:
@@ -10967,6 +10971,7 @@ class CascadeSidebar(QDockWidget):
                 self._chain_loop_count += 1
                 self._chain_current = -1
                 self._chain_prev_exit = None
+                self._chain_skipped = set()
                 # Each pass captures afresh: a value from the last pass
                 # must not stand in for one that fails to match this time.
                 for _cap_name in self._chain_capture_names or ():
@@ -11758,6 +11763,7 @@ class CascadeSidebar(QDockWidget):
 
     def _skip_step(self, slot: dict, reason: str) -> None:
         """Record a step its condition skipped, then go on without its delay."""
+        self._chain_skipped.add(self._chain_current)
         self._chain_note(
             f"[cascade] step {self._chain_current + 1} ({Path(slot['tool_path']).stem}) "
             f"skipped ({reason})", "gray")
