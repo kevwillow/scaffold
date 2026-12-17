@@ -38700,6 +38700,79 @@ _s279_win.deleteLater()
 app.processEvents()
 shutil.rmtree(_s279_dir, ignore_errors=True)
 
+
+# =====================================================================
+# Section 280
+# =====================================================================
+print("\n=== SECTION 280: Dragging over a path field checks the path once, not on every move ===")
+from PySide6.QtGui import QDragMoveEvent as _S280DragMove
+
+_s280_dir = Path(tempfile.mkdtemp(prefix="scaffold_s280_"))
+_s280_folder = _s280_dir / "folder"
+_s280_folder.mkdir()
+_s280_txt = _s280_dir / "data.txt"
+_s280_txt.write_text("data", encoding="utf-8")
+
+
+def _s280_drag(field, target, path, moves=20):
+    """DragEnter, moves DragMoves and a Drop of path on target; returns
+    (isdir calls, whether each move was accepted)."""
+    mime = _S256MimeData()
+    mime.setUrls([_S256Url.fromLocalFile(str(path))])
+    pos = target.rect().center()
+    calls = []
+    orig_isdir = scaffold.os.path.isdir
+
+    def counting_isdir(p):
+        calls.append(p)
+        return orig_isdir(p)
+
+    scaffold.os.path.isdir = counting_isdir
+    accepted = []
+    try:
+        QApplication.sendEvent(target, _S256DragEnter(
+            pos, Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier))
+        for _ in range(moves):
+            move = _S280DragMove(pos, Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
+                                 Qt.KeyboardModifier.NoModifier)
+            QApplication.sendEvent(target, move)
+            accepted.append(move.isAccepted())
+        QApplication.sendEvent(target, _S256Drop(
+            _S256PointF(pos), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier))
+    finally:
+        scaffold.os.path.isdir = orig_isdir
+    app.processEvents()
+    return len(calls), accepted
+
+
+_s280_file_field = scaffold._PathField(pick_directory=False)
+_s280_dir_field = scaffold._PathField(pick_directory=True)
+
+# 280a: a file dragged over a file field's text box: two checks (enter and
+# drop), every move accepted, and the drop fills it
+_s280_n, _s280_acc = _s280_drag(_s280_file_field, _s280_file_field._line_edit, _s280_txt)
+check(_s280_n <= 2 and all(_s280_acc) and Path(_s280_file_field._line_edit.text()) == _s280_txt,
+      f"280a: file field checks the path {_s280_n} times over 20 moves "
+      f"({sum(_s280_acc)} accepted, {_s280_file_field._line_edit.text()!r})")
+
+# 280b: a folder over a folder field, on the field itself rather than its box
+_s280_n, _s280_acc = _s280_drag(_s280_dir_field, _s280_dir_field, _s280_folder)
+check(_s280_n <= 2 and all(_s280_acc) and Path(_s280_dir_field._line_edit.text()) == _s280_folder,
+      f"280b: folder field checks the path {_s280_n} times ({sum(_s280_acc)} accepted)")
+
+# 280c: the wrong kind is still refused on every move, and nothing is filled
+_s280_dir_field._line_edit.setText("")
+_s280_n, _s280_acc = _s280_drag(_s280_dir_field, _s280_dir_field, _s280_txt)
+check(_s280_n <= 2 and not any(_s280_acc) and _s280_dir_field._line_edit.text() == "",
+      f"280c: a file over a folder field is refused ({_s280_n} checks, {sum(_s280_acc)} accepted)")
+
+_s280_file_field.deleteLater()
+_s280_dir_field.deleteLater()
+app.processEvents()
+shutil.rmtree(_s280_dir, ignore_errors=True)
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
