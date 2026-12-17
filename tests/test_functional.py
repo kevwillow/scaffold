@@ -36346,13 +36346,16 @@ _s257_plain = _s257_win.output.toPlainText()
 check(_s257_shown() == _s257_all, f"257a: unfiltered, every line shows ({_s257_shown()})")
 check(_s257_row_hidden() is False, "257a: the filter row shows once there is output")
 
-# 257b: a stream filter shows the lines that stream wrote, a mixed line under both
+# 257b: a stream filter shows the lines that stream wrote, a mixed line under both, and
+# Scaffold's own lines under either (K4: they frame the output, so they never belong to a stream)
 _s257_filter(stream="stdout")
-check(_s257_shown() == ["out one", "out two", "mixed"],
-      f"257b: stdout shows only what the tool wrote to stdout ({_s257_shown()})")
+check(_s257_shown() == ["$ tool --go", "out one", "out two", "mixed",
+                        "--- Process exited with code 0 ---"],
+      f"257b: stdout shows what the tool wrote to stdout, and Scaffold's lines ({_s257_shown()})")
 _s257_filter(stream="stderr")
-check(_s257_shown() == ["err one", "mixed", "WARN two"],
-      f"257b: stderr shows only what the tool wrote to stderr ({_s257_shown()})")
+check(_s257_shown() == ["$ tool --go", "err one", "mixed", "WARN two",
+                        "--- Process exited with code 0 ---"],
+      f"257b: stderr shows what the tool wrote to stderr, and Scaffold's lines ({_s257_shown()})")
 
 # 257c: a text filter matches any line, case-insensitively like the output search
 _s257_filter(text="TWO")
@@ -36461,13 +36464,23 @@ check(_s257_row_hidden() is False, "257j: the row stays after Clear while a filt
 _s257_filter()
 check(_s257_row_hidden() is True, "257j: and hides once the filter is cleared")
 
-# 257k: a real run: stdout and stderr lines are told apart
+# 257k: a real run: stdout and stderr lines are told apart, and the exit line shows under both
 _s257_win._on_run_stop()
 _s257_wait_process()
+_s257_exit = "--- Process exited with code 0 ---"
+
+
+def _s257_tool_lines():
+    """The shown lines the tool printed (the command echo also contains 'real-', mid-line)."""
+    return [line for line in _s257_shown() if line.startswith("real-")]
+
+
 _s257_filter(stream="stderr")
-check(_s257_shown() == ["real-err"], f"257k: a run's stderr ({_s257_shown()})")
+check(_s257_tool_lines() == ["real-err"] and _s257_exit in _s257_shown(),
+      f"257k: a run's stderr, and Scaffold's exit line ({_s257_shown()})")
 _s257_filter(stream="stdout")
-check(_s257_shown() == ["real-out", "real-out2"], f"257k: a run's stdout ({_s257_shown()})")
+check(_s257_tool_lines() == ["real-out", "real-out2"] and _s257_exit in _s257_shown(),
+      f"257k: a run's stdout, and Scaffold's exit line ({_s257_shown()})")
 
 # 257l: Save Output writes every line, not only the filtered ones
 _s257_filter(stream="stderr")
@@ -36484,10 +36497,10 @@ _s257_win._load_tool_path(str(_s257_tool))
 _s257_win._chain_preserve_output = False
 app.processEvents()
 _s257_filter(stream="stderr")
-check(_s257_shown() == ["real-err"],
+check(_s257_tool_lines() == ["real-err"] and _s257_exit in _s257_shown(),
       f"257m: after the form is rebuilt, stderr still finds the earlier stderr ({_s257_shown()})")
 _s257_filter(stream="stdout")
-check(_s257_shown() == ["real-out", "real-out2"],
+check(_s257_tool_lines() == ["real-out", "real-out2"] and _s257_exit in _s257_shown(),
       f"257m: and stdout the earlier stdout ({_s257_shown()})")
 _s257_filter()
 
