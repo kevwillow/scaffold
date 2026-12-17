@@ -38927,6 +38927,68 @@ _s282_win.close()
 _s282_win.deleteLater()
 app.processEvents()
 
+
+# =====================================================================
+print("\n=== SECTION 283: The output-truncated notice shows under either stream filter ===")
+# =====================================================================
+_s283_win = scaffold.MainWindow(tool_path=str(_ROOT / "tests" / "test_minimal.json"))
+_s283_win.show()
+app.processEvents()
+
+
+def _s283_shown():
+    """The non-empty output lines the panel shows."""
+    block, lines = _s283_win.output.document().firstBlock(), []
+    while block.isValid():
+        if block.isVisible() and block.text():
+            lines.append(block.text())
+        block = block.next()
+    return lines
+
+
+def _s283_split(lines):
+    """(whether the truncated notice is among lines, the other lines)."""
+    notice = [line for line in lines if line.startswith("[output truncated")]
+    return bool(notice), [line for line in lines if line not in notice]
+
+
+def _s283_stream(stream):
+    combo = _s283_win._output_filter_stream
+    combo.setCurrentIndex(combo.findData(stream))
+    app.processEvents()
+
+
+# stdout overflows the buffer cap, then stderr arrives, as a run buffers them
+_s283_orig_cap = scaffold.OUTPUT_BUFFER_MAX_BYTES
+scaffold.OUTPUT_BUFFER_MAX_BYTES = 1024
+try:
+    for _s283_i in range(20):
+        _s283_win._append_to_buffer(f"out {_s283_i:02d} ".ljust(99, "x") + "\n", scaffold.OUTPUT_FG)
+    _s283_win._append_to_buffer("err tail\n", scaffold.COLOR_WARN)
+    _s283_win._flush_output()
+    app.processEvents()
+finally:
+    scaffold.OUTPUT_BUFFER_MAX_BYTES = _s283_orig_cap
+check(_s283_split(_s283_shown())[0], f"283: precondition: the notice is in the panel ({_s283_shown()[:2]})")
+
+# 283a: K3: the notice is Scaffold's own line, not stderr, so a stdout filter keeps it
+_s283_stream("stdout")
+_s283_notice, _s283_rest = _s283_split(_s283_shown())
+check(_s283_notice and _s283_rest and all(line.startswith("out ") for line in _s283_rest),
+      f"283a: stdout shows the notice and only stdout lines ({_s283_shown()[:3]})")
+
+# 283b: a stderr filter shows the notice and the stderr line, no stdout line
+_s283_stream("stderr")
+_s283_notice, _s283_rest = _s283_split(_s283_shown())
+check(_s283_notice and _s283_rest == ["err tail"],
+      f"283b: stderr shows the notice and the stderr line ({_s283_shown()})")
+
+_s283_stream("")
+_s283_win._clear_output()
+_s283_win.close()
+_s283_win.deleteLater()
+app.processEvents()
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
