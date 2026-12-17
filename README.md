@@ -524,15 +524,15 @@ python scaffold.py --run-cascade cascades/recon.json \
 | `--loop N` | Runs the whole cascade N times (1 to 1000). It's required when the cascade was saved with loop mode on, so a saved loop can't run forever from a cron job. Otherwise the cascade runs once. |
 | `--summary PATH` | Writes a JSON summary of the run to PATH. |
 | `--allow-dangerous` | Runs steps that have an argument marked `dangerous` turned on. Without it, the run stops at such a step with exit code 2, since there's no one to ask. |
-| `--dry-run` | Prints each step's command and options to stdout without running anything. It makes one pass, so a looping cascade needs no `--loop`. It exits 0, or 2 if a step couldn't run. |
+| `--dry-run` | Prints each step's command and options to stdout without running anything. It makes one pass, so a looping cascade needs no `--loop`. It exits 0, 1 if the run can't start, or 2 if a step couldn't run, as a real run would. |
 
 The options can go in any order.
 
 | Exit code | Meaning |
 |-----------|---------|
 | 0 | Every step finished with exit code 0 |
-| 1 | The run couldn't start or was aborted (bad arguments, an unreadable cascade file, missing variables) |
-| 2 | The cascade stopped early: stop-on-error or a step's own error setting halted it at a failing step, or a step couldn't run (a missing or invalid preset, a required field left empty, a variable value a number field can't take, a dangerous argument without `--allow-dangerous`) |
+| 1 | The run couldn't start or was aborted (bad arguments, an unreadable cascade file, missing variables, a step's tool or preset file that doesn't exist) |
+| 2 | The cascade stopped early: stop-on-error or a step's own error setting halted it at a failing step, or a step couldn't run (an invalid preset, a required field left empty, a variable value a number field can't take, a dangerous argument without `--allow-dangerous`) |
 | 3 | The cascade finished, but at least one step exited non-zero |
 | 130 | Interrupted with Ctrl+C |
 
