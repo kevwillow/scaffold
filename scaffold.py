@@ -14631,7 +14631,13 @@ class MainWindow(QMainWindow):
         if not blocks:
             return
         bit = _OUTPUT_STREAM_BITS.get(self._output_filter_stream.currentData(), 0)
+        had_error = bool(self._output_filter_error)
         matches = self._output_filter_matches([b.text() for b in blocks])
+        if self._output_filter_error and not had_error and blocks[0].blockNumber() > 0:
+            # The regex failed on these new lines only: earlier lines were
+            # filtered by it, so go back and show them all by the same rule
+            self._filter_output_lines(self.output.document().firstBlock())
+            return
         for i, b in enumerate(blocks):
             b.setVisible((not bit or (max(b.userState(), 0) & bit) != 0)
                          and (matches is None or i in matches))
