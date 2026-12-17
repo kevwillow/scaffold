@@ -11446,7 +11446,15 @@ class CascadeSidebar(QDockWidget):
         _, refusal, why = self._main_window._command_to_start()
         if refusal:
             step = self._chain_current + 1
-            tool_name = Path(self._slots[self._chain_queue[self._chain_current]]["tool_path"]).stem
+            slot = self._slots[self._chain_queue[self._chain_current]]
+            tool_name = Path(slot["tool_path"]).stem
+            # History and --summary keep it, as they keep a process that fails to start
+            if self._cascade_run_id is not None:
+                record = self._build_chain_step_record(self._chain_current, slot, None, "failed_to_start")
+                if self._chain_attempt:
+                    # Runs made: the refused retry never ran
+                    record["attempts"] = self._chain_attempt
+                self._cascade_steps.append(record)
             self._cascade_finish_status = "error_halted"
             self._chain_cleanup(
                 f"Cascade stopped: step {step} ({tool_name}) can't start: {' '.join(why.split())}")
