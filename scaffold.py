@@ -11392,6 +11392,17 @@ class CascadeSidebar(QDockWidget):
             self._chain_cleanup(f"Cascade stopped: invalid input in {names}")
             return
 
+        # What Run would refuse stops the cascade here, before it asks about
+        # dangerous arguments, and stops a dry run before it shows the step.
+        _, refusal, why = self._main_window._command_to_start()
+        if refusal:
+            step = self._chain_current + 1
+            tool_name = Path(self._slots[self._chain_queue[self._chain_current]]["tool_path"]).stem
+            self._cascade_finish_status = "error_halted"
+            self._chain_cleanup(
+                f"Cascade stopped: step {step} ({tool_name}) can't start: {' '.join(why.split())}")
+            return
+
         if self._chain_dry_run:
             self._dry_run_show_step()
             self._chain_schedule(0, self._chain_advance)
@@ -14351,6 +14362,35 @@ class MainWindow(QMainWindow):
             QApplication.processEvents()  # Force repaint before kill
             self._stop_process()
 
+    def _command_to_start(self) -> tuple[list[str], str, str]:
+        """The command Run would start for the form: (cmd, refusal, why).
+
+        cmd has the binary resolved on the custom PATH and, with elevation
+        on, the elevation prefix. refusal is "" when Run would start it,
+        else "extra_flags", "batch" or "elevation", with why saying what to
+        fix. Required and invalid fields are checked separately. A cascade
+        checks this before it asks about a step's dangerous arguments, and a
+        dry run stops on it, so neither passes a step that Run refuses.
+        """
+        if not self.form.extra_flags_valid():
+            return [], "extra_flags", "Additional Flags has unmatched quotes"
+        cmd, _ = self.form.build_command()
+        # QProcess looks a bare program name up on the parent's PATH, not on
+        # the child env _on_run_stop sets, so resolve custom-PATH binaries here.
+        if _get_custom_paths():
+            resolved = shutil.which(cmd[0], path=_extended_path())
+            if resolved:
+                cmd = [resolved] + cmd[1:]
+        batch_error = _batch_file_arg_error(cmd)
+        if batch_error:
+            return cmd, "batch", batch_error
+        if self.form.is_elevation_checked():
+            elev_cmd, error = get_elevation_command(cmd)
+            if error:
+                return cmd, "elevation", error
+            cmd = elev_cmd
+        return cmd, "", ""
+
     def _on_run_stop(self) -> None:
         """Run the command if idle, or stop the running process if one is active."""
         if self.process and self.process.state() != QProcess.ProcessState.NotRunning:
@@ -14381,32 +14421,16 @@ class MainWindow(QMainWindow):
             self._show_status(f"Fix invalid input before running: {names}", _c("error"))
             return
 
-        cmd, _ = self.form.build_command()
-        if not cmd:
+        cmd, refusal, why = self._command_to_start()
+        if refusal == "elevation":
+            self._elevated_run = False
+            QMessageBox.warning(self, "Elevation Not Available", why)
             return
-
-        # QProcess looks a bare program name up on the parent's PATH, not on
-        # the child env set below, so resolve custom-PATH binaries here.
-        if _get_custom_paths():
-            resolved = shutil.which(cmd[0], path=_extended_path())
-            if resolved:
-                cmd = [resolved] + cmd[1:]
-
-        batch_error = _batch_file_arg_error(cmd)
-        if batch_error:
-            self._show_status(batch_error, _c("error"))
-            self._append_output(f"--- Not run: {batch_error} ---\n", COLOR_ERR)
+        if refusal:
+            self._show_status(why, _c("error"))
+            self._append_output(f"--- Not run: {why} ---\n", COLOR_ERR)
             return
-
-        # Handle elevation
-        self._elevated_run = False
-        if self.form.is_elevation_checked():
-            elev_cmd, error = get_elevation_command(cmd)
-            if error:
-                QMessageBox.warning(self, "Elevation Not Available", error)
-                return
-            cmd = elev_cmd
-            self._elevated_run = True
+        self._elevated_run = self.form.is_elevation_checked()
 
         # A cascade asks before each step itself (or, headless, refuses one)
         # and then starts the step through this method in CHAIN_RUNNING. Any
