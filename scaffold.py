@@ -6091,7 +6091,11 @@ class CascadeHistoryDialog(QDialog):
                     step_item.setText(1, tool_name)
 
                 # Col 2 — command string
-                step_item.setText(2, step.get("command", ""))
+                if step.get("skipped"):
+                    step_item.setText(2, "(skipped)")
+                    step_item.setForeground(2, QColor("gray"))
+                else:
+                    step_item.setText(2, step.get("command", ""))
 
                 # Col 3 — step progress N/total
                 step_idx = step.get("index", 0) + 1
