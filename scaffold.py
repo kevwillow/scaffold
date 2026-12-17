@@ -1357,14 +1357,14 @@ def _elevation_label():
 # GUI renderer
 # ---------------------------------------------------------------------------
 
-from PySide6.QtCore import QEvent, QEventLoop, QPoint, QProcess, QProcessEnvironment, QSettings, QStandardPaths, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QEventLoop, QPoint, QProcess, QRect, QProcessEnvironment, QSettings, QStandardPaths, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import QAction, QActionGroup, QColor, QCursor, QDragEnterEvent, QDropEvent, QFont, QFontMetrics, QImage, QKeySequence, QPainter, QPalette, QPen, QPolygon, QShortcut, QTextCharFormat, QTextCursor  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget, QDoubleSpinBox, QFileDialog,
     QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
     QInputDialog, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox,
-    QSizePolicy, QSpacerItem, QStackedWidget, QTableWidget, QTableWidgetItem, QTextEdit,
+    QSizePolicy, QSpacerItem, QStackedWidget, QStyle, QStyleOptionSpinBox, QTableWidget, QTableWidgetItem, QTextEdit,
     QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -1922,6 +1922,23 @@ class DragHandle(QWidget):
             self._dragging = False
             self._settings.setValue("output/height", self._target.height())
             event.accept()
+
+
+def _spin_fit_width(spin: QAbstractSpinBox) -> int:
+    """Width at which the spin box shows its largest value whole, in its style and font.
+
+    sizeHint() is no use here: under a stylesheet it counts the frame and
+    buttons twice, about 30px too wide, and that widens the minimum window.
+    """
+    spin.ensurePolished()
+    opt = QStyleOptionSpinBox()
+    spin.initStyleOption(opt)
+    opt.rect = QRect(0, 0, 200, spin.sizeHint().height())
+    field = spin.style().subControlRect(
+        QStyle.ComplexControl.CC_SpinBox, opt, QStyle.SubControl.SC_SpinBoxEditField, spin)
+    text = f"{spin.prefix()}{spin.maximum()}{spin.suffix()}"
+    # QLineEdit keeps 2px clear each side of its text
+    return 200 - field.width() + spin.fontMetrics().horizontalAdvance(text) + 4
 
 
 class _UnsetSpinBox(QSpinBox):
@@ -9467,8 +9484,7 @@ class CascadeSidebar(QDockWidget):
         delay_spin.setValue(saved_delay)
         delay_spin.setSuffix("s")
         delay_spin.setSingleStep(1)
-        # sizeHint fits the widest value ("3600s") in the current font
-        delay_spin.setFixedWidth(max(80, delay_spin.sizeHint().width()))
+        delay_spin.setFixedWidth(max(80, _spin_fit_width(delay_spin)))
         delay_spin.setToolTip("Delay after this step (seconds). 0 = no delay.")
         delay_spin.valueChanged.connect(lambda val, b=main_btn: self._on_delay_changed(self._slot_buttons.index(b), val))
         delay_row.addWidget(delay_spin)
@@ -13616,8 +13632,7 @@ class MainWindow(QMainWindow):
         self.timeout_spin = QSpinBox()
         self.timeout_spin.setRange(0, 99999)
         self.timeout_spin.setToolTip("Auto-kill after N seconds (0 = no timeout)")
-        # sizeHint fits the widest value ("99999") in the current font
-        self.timeout_spin.setFixedWidth(max(80, self.timeout_spin.sizeHint().width()))
+        self.timeout_spin.setFixedWidth(max(80, _spin_fit_width(self.timeout_spin)))
         self.timeout_spin.valueChanged.connect(self._on_timeout_changed)
         action_bar.addWidget(self.timeout_spin)
 

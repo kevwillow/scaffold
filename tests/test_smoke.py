@@ -391,14 +391,17 @@ win.resize(1200, 900)
 app.processEvents()
 check(win.width() >= 1100, f"window accepts large resize: {win.width()}x{win.height()}")
 
-# 5c. Geometry persistence
+# 5c. Geometry persistence. restoreGeometry fits the window to the screen
+# (offscreen is 800px wide), and the window's minimum width wins over both,
+# so the width expected is the larger of those. The height shows the restore.
 win.resize(850, 650)
 app.processEvents()
 win.settings.setValue("window/geometry", win.saveGeometry())
 
 win2 = scaffold.MainWindow()
 app.processEvents()
-check(abs(win2.width() - 850) < 60, f"width persisted: {win2.width()} (expected ~850)")
+_want_width = max(min(850, app.primaryScreen().availableGeometry().width()), win2.minimumWidth())
+check(abs(win2.width() - _want_width) < 60, f"width persisted: {win2.width()} (expected ~{_want_width})")
 check(abs(win2.height() - 650) < 60, f"height persisted: {win2.height()} (expected ~650)")
 
 # 5d. Theme persistence
