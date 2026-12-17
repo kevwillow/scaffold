@@ -38846,6 +38846,11 @@ check(_s282_r["status"] == "error_halted" and "step 2 (p2t) can't start" in _s28
       f"282a: GUI history records the step that couldn't start "
       f"({[(st['index'], st.get('error')) for st in _s282_steps]!r}, {_s282_r['message']!r})")
 
+# 282f: its row doesn't claim the previous step's command; it never ran one
+check(_s282_steps[-1].get("command") == "" and "--label one" in _s282_steps[0].get("command", ""),
+      f"282f: the refused step's row has no command "
+      f"({[(st['index'], (st.get('command') or '')[-12:]) for st in _s282_steps]!r})")
+
 # 282b: headless --summary records it too
 _s282_h = _p2_headless(_p2_cascade({"values": {"--label": "one"}}, {"values": _s282_bad}))
 _s282_recs = [(r["step_index"], r.get("error")) for r in (_s282_h["summary"] or {}).get("steps", [])]
@@ -38866,7 +38871,8 @@ _p2_win.form.extra_flags_edit.setPlainText('--label "x')
 _p2_wait(_p2_dock)
 _p2_rows()
 _s282_steps = _p2_win._load_cascade_history()[0]["steps"]
-check([(st["index"], st.get("error"), st.get("attempts")) for st in _s282_steps] == [(0, "failed_to_start", 1)],
+check([(st["index"], st.get("error"), st.get("attempts")) for st in _s282_steps] == [(0, "failed_to_start", 1)]
+      and "--exit 1" in _s282_steps[0].get("command", ""),
       f"282c: a refused retry keeps the step ({[(st['index'], st.get('error'), st.get('attempts')) for st in _s282_steps]!r})")
 _p2_win.form.extra_flags_edit.setPlainText("")
 _p2_win.form.extra_flags_group.setChecked(False)
