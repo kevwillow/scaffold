@@ -38382,6 +38382,101 @@ check(_s275_h["rc"] == 0 and "[cascade] capture 'm' did not match: ^ and $" in _
       and "[cascade] capture 'n' failed (" in _s275_h["err"],
       f"275f: headless prints the miss hint and the failed capture ({_s275_h['rc']}, {_s275_h['err'][-400:]!r})")
 
+
+# =====================================================================
+# Section 276
+# =====================================================================
+print("\n=== SECTION 276: Stopping during a retry wait records the step ===")
+_s276_data = _p2_cascade(
+    {"values": {"--label": "one", "--exit": "1"},
+     "on_error": "retry", "retry_count": 2, "retry_delay": 30},
+    {"values": {"--label": "two"}},
+)
+
+
+def _s276_in_retry_wait(dock):
+    return dock._chain_state == scaffold.CHAIN_LOADING and dock._chain_attempt == 1
+
+
+# 276a: GUI Stop while the retry waits: history keeps the failed step
+_p2_gui(_s276_data, wait=False)
+_s276_deadline = time.time() + 30
+while not _s276_in_retry_wait(_p2_dock) and time.time() < _s276_deadline:
+    app.processEvents()
+    time.sleep(0.01)
+_s276_waiting = _s276_in_retry_wait(_p2_dock)
+_p2_dock._on_stop_chain()
+_s276_entry = _p2_win._load_cascade_history()[0]
+_s276_steps = _s276_entry["steps"]
+check(_s276_waiting and _p2_labels(_p2_rows()) == ["one"] and _s276_entry["status"] == "stopped"
+      and len(_s276_steps) == 1 and _s276_steps[0]["index"] == 0
+      and _s276_steps[0]["error"] == "stopped" and _s276_steps[0].get("attempts") == 1,
+      f"276a: GUI stop in the retry wait records the step ({_s276_waiting}, {_s276_steps!r})")
+
+# 276b: the same with the cascade paused before the retry
+_p2_gui(_s276_data, wait=False)
+_p2_dock._chain_paused = True
+_s276_deadline = time.time() + 30
+while _p2_dock._chain_state != scaffold.CHAIN_PAUSED and time.time() < _s276_deadline:
+    app.processEvents()
+    time.sleep(0.01)
+_s276_paused = _p2_dock._chain_state == scaffold.CHAIN_PAUSED and _p2_dock._chain_attempt == 1
+_p2_dock._on_stop_chain()
+_p2_dock._chain_paused = False
+_s276_steps = _p2_win._load_cascade_history()[0]["steps"]
+check(_s276_paused and len(_s276_steps) == 1 and _s276_steps[0]["error"] == "stopped"
+      and _s276_steps[0].get("attempts") == 1,
+      f"276b: stop while paused before a retry records the step ({_s276_paused}, {_s276_steps!r})")
+
+# 276c: a stop during the retry itself counts both attempts
+_p2_gui(_p2_cascade(
+    {"values": {"--label": "one", "--exit": "1", "--sleep": "3"}, "on_error": "retry", "retry_count": 1},
+    {"values": {"--label": "two"}}), wait=False)
+_s276_deadline = time.time() + 30
+while not (_p2_dock._chain_state == scaffold.CHAIN_RUNNING and _p2_dock._chain_attempt == 1) \
+        and time.time() < _s276_deadline:
+    app.processEvents()
+    time.sleep(0.01)
+_p2_dock._on_stop_chain()
+_s276_deadline = time.time() + 10
+while _p2_win.process is not None and time.time() < _s276_deadline:
+    app.processEvents()
+    time.sleep(0.01)
+_p2_rows()
+_s276_steps = _p2_win._load_cascade_history()[0]["steps"]
+check(len(_s276_steps) == 1 and _s276_steps[0]["error"] == "stopped"
+      and _s276_steps[0].get("attempts") == 2,
+      f"276c: stop during the retry counts both attempts ({_s276_steps!r})")
+
+# 276d: headless Ctrl+C in the retry wait: exit 130, and --summary has the step
+_s276_path = _p2_dir / "s276.json"
+_s276_path.write_text(json.dumps(_s276_data), encoding="utf-8")
+_s276_summary = _p2_dir / "s276_summary.json"
+_s276_runner = scaffold.CascadeHeadlessRunner(str(_s276_path), {}, 1, str(_s276_summary))
+_s276_timer = QTimer()
+_s276_timer.setInterval(20)
+
+
+def _s276_tick():
+    mw = _s276_runner._main_window
+    if mw is not None and _s276_in_retry_wait(mw.cascade_dock):
+        _s276_timer.stop()
+        _s276_runner._on_sigint(2, None)
+
+
+_s276_timer.timeout.connect(_s276_tick)
+_s276_timer.start()
+_s276_err = io.StringIO()
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_s276_err):
+    _s276_rc = _s276_runner.run()
+_s276_timer.stop()
+_p2_rows()
+_s276_sum = json.loads(_s276_summary.read_text(encoding="utf-8")) if _s276_summary.exists() else {}
+_s276_recs = _s276_sum.get("steps", [])
+check(_s276_rc == 130 and len(_s276_recs) == 1 and _s276_recs[0]["error"] == "stopped"
+      and _s276_recs[0].get("attempts") == 1,
+      f"276d: headless Ctrl+C in the retry wait keeps the step ({_s276_rc}, {_s276_recs!r})")
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
