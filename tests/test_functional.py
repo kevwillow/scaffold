@@ -38773,6 +38773,49 @@ _s280_dir_field.deleteLater()
 app.processEvents()
 shutil.rmtree(_s280_dir, ignore_errors=True)
 
+
+# =====================================================================
+# Section 281
+# =====================================================================
+print("\n=== SECTION 281: Spinners are wide enough for their largest value ===")
+_s281_dir = Path(tempfile.mkdtemp(prefix="scaffold_s281_"))
+_s281_tool = _s281_dir / "s281t.json"
+_s281_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s281t", "binary": "echo",
+    "description": "Section 281 test tool",
+    "arguments": [{"name": "X", "flag": "--x", "type": "string"}],
+}), encoding="utf-8")
+_s281_win = scaffold.MainWindow(tool_path=str(_s281_tool))
+_s281_win.show()
+_s281_win.cascade_dock.show()
+app.processEvents()
+
+
+def _s281_fits(spin):
+    """(fits, text, room, needed): the largest value's text against the room
+    its edit box has inside QLineEdit's 2px margin on each side."""
+    spin.setValue(spin.maximum())
+    app.processEvents()
+    edit = spin.findChild(QLineEdit)
+    needed = edit.fontMetrics().horizontalAdvance(spin.text())
+    room = edit.width() - 4
+    return needed <= room, spin.text(), room, needed
+
+
+_s281_delay = [sp for sp in _s281_win.cascade_dock.findChildren(QSpinBox) if sp.maximum() == 3600]
+_s281_r = _s281_fits(_s281_delay[0]) if _s281_delay else (False, None, 0, 0)
+check(bool(_s281_delay) and _s281_r[0], f"281a: a cascade step's delay shows 3600s whole {_s281_r!r}")
+_s281_r = _s281_fits(_s281_win.timeout_spin)
+check(_s281_r[0], f"281b: the Timeout box shows 99999 whole {_s281_r!r}")
+_s281_win.timeout_spin.setValue(0)
+for _s281_sp in _s281_delay:
+    _s281_sp.setValue(0)
+
+_s281_win.close()
+_s281_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s281_dir, ignore_errors=True)
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
