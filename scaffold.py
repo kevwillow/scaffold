@@ -870,7 +870,7 @@ def _validate_args(args: list, scope: str, errors: list) -> None:
                 # pattern would otherwise surface there as a fallback field.
                 try:
                     re.compile(v)
-                except re.error as e:
+                except (re.error, OverflowError) as e:  # OverflowError: a repeat count past re's limit
                     errors.append(f"{prefix}: \"validation\" is not a valid regex ({e})")
 
 
@@ -2397,7 +2397,7 @@ class ToolForm(QWidget):
             return None
         try:
             return re.compile(pattern)
-        except (re.error, TypeError) as exc:
+        except (re.error, TypeError, OverflowError) as exc:
             print(f"Warning: ignoring invalid validation regex for "
                   f"\"{arg.get('name', '?')}\": {exc}", file=sys.stderr)
             return None
@@ -8509,7 +8509,7 @@ def _alternation_overlaps(group: str) -> bool:
     for branch in inner.split("|"):
         try:
             rx = re.compile(branch)
-        except re.error:
+        except (re.error, OverflowError):
             return True
         if branch and branch[0] not in _REGEX_SPECIAL_START and branch[1:2] not in ("?", "*", "{"):
             starts = {branch[0]}  # a plain literal starts the branch and can't be skipped
@@ -8533,7 +8533,7 @@ def _regex_worker_entry(pattern: str, stream: str, group: int) -> tuple[bool, st
     import re as _re  # local import — worker process
     try:
         m = _re.search(pattern, stream)
-    except _re.error as exc:
+    except (_re.error, OverflowError) as exc:
         return (False, str(exc), "re_error")
     if m is None:
         return (True, "", "no_match")
@@ -8647,7 +8647,7 @@ def _regex_lines_worker_entry(pattern: str, lines: list[str]) -> tuple[bool, lis
     import re as _re  # local import — worker process
     try:
         rx = _re.compile(pattern)
-    except _re.error as exc:
+    except (_re.error, OverflowError) as exc:
         return (False, str(exc), "re_error")
     return (True, [i for i, line in enumerate(lines) if rx.search(line)], "")
 
@@ -8711,7 +8711,7 @@ def _validate_capture_entry(entry: dict, cascade_variables: list) -> None:
             raise ValueError(f"capture '{name}': pattern exceeds 200 chars")
         try:
             re.compile(pattern)
-        except re.error as exc:
+        except (re.error, OverflowError) as exc:
             raise ValueError(
                 f"capture '{name}': invalid regex pattern: {exc}"
             ) from exc
