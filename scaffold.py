@@ -11452,8 +11452,12 @@ class CascadeSidebar(QDockWidget):
             if self._cascade_run_id is not None:
                 record = self._build_chain_step_record(self._chain_current, slot, None, "failed_to_start")
                 if self._chain_attempt:
-                    # Runs made: the refused retry never ran
+                    # Runs made: the refused retry never ran. The command is
+                    # still the one the step's last run used.
                     record["attempts"] = self._chain_attempt
+                else:
+                    # Run never set one for this step; it's the previous step's
+                    record["command"] = ""
                 self._cascade_steps.append(record)
             self._cascade_finish_status = "error_halted"
             self._chain_cleanup(
