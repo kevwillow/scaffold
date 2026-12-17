@@ -11352,15 +11352,19 @@ class CascadeSidebar(QDockWidget):
             return
 
         # Step-through: pause with this step loaded, before every step but
-        # the run's first; Resume runs it. Headless never pauses.
-        if (self._step_through and not self._headless and not self._chain_dry_run
+        # the run's first; Resume runs it. Headless never pauses. A Pause
+        # pressed with Step on waits for this point, so it holds here even if
+        # Step was turned off since.
+        if ((self._step_through or self._chain_paused)
+                and not self._headless and not self._chain_dry_run
                 and (self._chain_current > 0 or self._chain_loop_count > 0)):
             self._chain_state = CHAIN_PAUSED
             self._chain_resume_executes = True
             self.pause_chain_btn.setEnabled(True)
             self.pause_chain_btn.setText("Resume")
             self._main_window.statusBar().showMessage(
-                f"Cascade paused before step {self._chain_current + 1} (step-through). "
+                f"Cascade paused before step {self._chain_current + 1}"
+                f"{' (step-through)' if self._step_through else ''}. "
                 f"Check the command, then click Resume."
             )
             return
@@ -11582,13 +11586,18 @@ class CascadeSidebar(QDockWidget):
                             return
                         if failed and on_error == "continue":
                             self._chain_note(f"[cascade] {step_label} {why}; continuing")
-                        # Step-through pauses once the next step is loaded instead
-                        if self._chain_paused and not self._step_through:
+                        # Step-through pauses once the next step is loaded
+                        # instead, unless no step follows this one
+                        last_step = (self._chain_current + 1 >= len(self._chain_queue)
+                                     and not self._loop_enabled)
+                        if self._chain_paused and (not self._step_through or last_step):
                             self._chain_state = CHAIN_PAUSED
                             self.pause_chain_btn.setEnabled(True)
                             self.pause_chain_btn.setText("Resume")
                             next_step = self._chain_current + 2  # 1-indexed display
                             self._main_window.statusBar().showMessage(
+                                "Cascade paused after its last step. Click Resume to finish."
+                                if last_step else
                                 f"Cascade paused before step {next_step}. Click Resume to continue."
                             )
                             return
