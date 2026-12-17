@@ -38558,6 +38558,61 @@ try:
 finally:
     _p2_dock._step_through = _s277_orig_step
 
+
+# =====================================================================
+# Section 278
+# =====================================================================
+print("\n=== SECTION 278: Step options keep a capture condition no earlier step defines ===")
+
+
+def _s278_dialog(options, earlier):
+    dlg = scaffold.CascadeStepOptionsDialog(options, earlier, 3)
+    return dlg
+
+
+def _s278_accept(dlg):
+    with _patch_qmb("warning") as warns:
+        dlg._on_accept()
+    return dlg.result() == QDialog.DialogCode.Accepted, warns
+
+
+_s278_stale = {"timeout": 5, "skip_if": {"capture": "old", "matches": "x"}}
+
+# 278a: the saved capture is shown as it is, not swapped for the first earlier one
+_s278_d = _s278_dialog(_s278_stale, ["new1", "new2"])
+check(_s278_d.capture_combo.currentText() == "old",
+      f"278a: the stale capture is shown ({_s278_d.capture_combo.currentText()!r})")
+
+# 278b: OK refuses it, naming the capture, and saves nothing
+_s278_ok, _s278_warns = _s278_accept(_s278_d)
+check(not _s278_ok and len(_s278_warns) == 1 and "'old'" in str(_s278_warns[0])
+      and _s278_d.get_options() == {},
+      f"278b: OK refuses a capture no earlier step defines ({_s278_ok}, {_s278_warns!r})")
+
+# 278c: picking an earlier capture saves that one
+_s278_d.capture_combo.setCurrentText("new2")
+_s278_ok, _s278_warns = _s278_accept(_s278_d)
+check(_s278_ok and _s278_d.get_options() == {"timeout": 5, "skip_if": {"capture": "new2", "matches": "x"}},
+      f"278c: a picked capture is saved ({_s278_d.get_options()!r})")
+_s278_d.deleteLater()
+
+# 278d: dropping the condition saves the rest without asking
+_s278_d = _s278_dialog(_s278_stale, ["new1"])
+_s278_d.condition_combo.setCurrentIndex(_s278_d.condition_combo.findData(None))
+_s278_ok, _s278_warns = _s278_accept(_s278_d)
+check(_s278_ok and not _s278_warns and _s278_d.get_options() == {"timeout": 5},
+      f"278d: no condition, no question ({_s278_d.get_options()!r})")
+_s278_d.deleteLater()
+
+# 278e: a capture an earlier step defines is still selected and saved
+_s278_d = _s278_dialog({"run_if": {"capture": "b", "matches": "y"}}, ["a", "b"])
+_s278_ok, _ = _s278_accept(_s278_d)
+check(_s278_d.capture_combo.count() == 2 and _s278_ok
+      and _s278_d.get_options() == {"run_if": {"capture": "b", "matches": "y"}},
+      f"278e: a defined capture is unchanged ({_s278_d.get_options()!r})")
+_s278_d.deleteLater()
+app.processEvents()
+
 # =====================================================================
 # Final cleanup
 # =====================================================================
