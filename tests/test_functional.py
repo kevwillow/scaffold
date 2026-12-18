@@ -23495,6 +23495,11 @@ for _s180_i in range(2, len(_s180_dock._slots)):
 
 _s180_prev_extract = scaffold.extract_captures
 scaffold.extract_captures = lambda *a, **kw: ({"x": "READY"}, [])
+# Step 2 is elevated, and a cascade won't start an elevated step without
+# pkexec/gsudo. The intercept below never starts the wrapper, so a fake one
+# keeps this section independent of what the host has installed.
+_s180_prev_elev_tool = scaffold._elevation_tool
+scaffold._elevation_tool = "/usr/bin/pkexec_180"
 
 _s180_argvs = []
 # Captured at step-2 intercept; one entry means step 2 was reached.
@@ -23523,6 +23528,7 @@ try:
     _s179_wait_idle(_s180_dock, max_iters=300, sleep_s=0.05)
 finally:
     scaffold.extract_captures = _s180_prev_extract
+    scaffold._elevation_tool = _s180_prev_elev_tool
     _s180_win._on_run_stop = _s180_orig_stop
     _s180_win.close()
     _s180_win.deleteLater()
