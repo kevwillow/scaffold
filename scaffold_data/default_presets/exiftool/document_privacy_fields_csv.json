@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "exiftool",
+  "_schema_hash": "1ba886b4",
+  "_subcommand": null,
+  "_description": "Author, creator, last editor, company, producing software and GPS position of every document and image under a folder as CSV: what leaks if the files are shared. Pick or type the folder as FILE; nothing is written",
+  "-csv": true,
+  "-recurse": true,
+  "_extra_flags": "-Author -Creator -LastModifiedBy -Company -Producer -Software -GPSPosition"
+}

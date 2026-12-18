@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "exiftool",
+  "_schema_hash": "1ba886b4",
+  "_subcommand": null,
+  "_description": "Metadata for every file under a folder as JSON, each tag named with its group, structures kept. Pick or type the folder as FILE; nothing is written",
+  "-groupNames": "1",
+  "-json": true,
+  "-struct": true,
+  "-recurse": true
+}

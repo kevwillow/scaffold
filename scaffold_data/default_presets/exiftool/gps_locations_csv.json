@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "exiftool",
+  "_schema_hash": "1ba886b4",
+  "_subcommand": null,
+  "_description": "Path, latitude, longitude and altitude of every file under a folder that carries GPS coordinates, one CSV line each. Pick or type the folder as FILE; exits 2 if no file has GPS data",
+  "-printFormat": "$Directory/$FileName,$GPSLatitude#,$GPSLongitude#,$GPSAltitude#",
+  "-if": "$GPSLatitude",
+  "-quiet": true,
+  "-recurse": true
+}
