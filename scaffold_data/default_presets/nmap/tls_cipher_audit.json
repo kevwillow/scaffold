@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "nmap",
+  "_schema_hash": "06070b5b",
+  "_subcommand": null,
+  "_description": "List the TLS versions and cipher suites a server accepts on port 443, each graded A to F by nmap's ssl-enum-ciphers script. Set Target; add other TLS ports to Ports if needed. Only scan what you're authorized to test",
+  "-p": "443",
+  "--script": "ssl-enum-ciphers"
+}
