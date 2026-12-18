@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "jq",
+  "_schema_hash": "7a6a2412",
+  "_subcommand": null,
+  "_description": "Print a JSON file indented and readable. Pick the file as FILE",
+  "FILTER": "."
+}

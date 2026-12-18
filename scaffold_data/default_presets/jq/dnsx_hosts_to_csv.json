@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "jq",
+  "_schema_hash": "7a6a2412",
+  "_subcommand": null,
+  "_description": "dnsx JSON Lines as CSV: each host, then its IPv4 addresses, one row per host. Pick dnsx.jsonl as FILE",
+  "FILTER": "[.host] + (.a // []) | @csv",
+  "--raw-output": true
+}
