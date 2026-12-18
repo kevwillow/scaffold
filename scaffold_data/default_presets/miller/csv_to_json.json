@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "miller",
+  "_schema_hash": "347a979b",
+  "_subcommand": null,
+  "_description": "Convert a CSV file to JSON. Pick the file as FILE",
+  "-i": "csv",
+  "-o": "json",
+  "VERB_CHAIN": "cat"
+}
