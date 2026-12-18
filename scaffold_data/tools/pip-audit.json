@@ -452,7 +452,7 @@
       "flag": "--progress-spinner",
       "short_flag": null,
       "type": "enum",
-      "description": "Show the progress spinner (pip-audit default: on). Choose off for clean output in Scaffold's log (inferred — verify).",
+      "description": "Show the progress spinner (pip-audit default: on). Choose off for clean output in Scaffold's log.",
       "required": false,
       "default": null,
       "choices": [

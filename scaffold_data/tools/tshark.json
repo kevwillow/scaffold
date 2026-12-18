@@ -253,7 +253,7 @@
       "flag": "-A",
       "short_flag": null,
       "type": "password",
-      "description": "USER:PASSWORD for an rpcap:// remote interface that needs authentication. Only in builds whose libpcap has remote-capture support (typically the Windows build) (inferred — verify).",
+      "description": "USER:PASSWORD for an rpcap:// remote interface that needs authentication. Only in builds whose libpcap has remote-capture support (typically the Windows build).",
       "required": false,
       "default": null,
       "choices": null,

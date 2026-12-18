@@ -1689,7 +1689,7 @@
       "flag": "-request-proto",
       "short_flag": null,
       "type": "enum",
-      "description": "Scheme to use with the -request file; choices limited to https/http (inferred — verify)",
+      "description": "Scheme for the URL built from the -request file: http or https (ffuf default: https)",
       "required": false,
       "default": "https",
       "choices": [
