@@ -1,0 +1,53 @@
+{
+  "_format": "scaffold_cascade",
+  "name": "Code repository security check",
+  "description": "Check a project folder before it ships: gitleaks looks for committed secrets (gitleaks_files.json, secrets redacted), OSV-Scanner checks every lockfile against OSV.dev (osv_results.json), and Trivy looks for vulnerable dependencies, secrets and infrastructure-as-code misconfigurations. Pick the project folder for each of the three folder variables. gitleaks and OSV-Scanner exit 1 when they find something, so every step runs whatever the one before returned. OSV-Scanner and Trivy need network access for their vulnerability data. Files land in the folder Scaffold was started from.",
+  "loop_mode": false,
+  "stop_on_error": false,
+  "variables": [
+    {
+      "name": "Project folder (gitleaks)",
+      "flag": "dir:PATH",
+      "type_hint": "string",
+      "apply_to": [
+        0
+      ]
+    },
+    {
+      "name": "Project folder (OSV-Scanner)",
+      "flag": "scan source:PATH",
+      "type_hint": "string",
+      "apply_to": [
+        1
+      ]
+    },
+    {
+      "name": "Project folder (Trivy)",
+      "flag": "filesystem:PATH",
+      "type_hint": "string",
+      "apply_to": [
+        2
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "tool": "tools/gitleaks.json",
+      "preset": "presets/gitleaks/scan_folder_files_json.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/osv-scanner.json",
+      "preset": "presets/osv-scanner/recursive_folder_json.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/trivy.json",
+      "preset": "presets/trivy/project_vulns_secrets_misconfig.json",
+      "delay": 0,
+      "captures": []
+    }
+  ]
+}
