@@ -358,12 +358,18 @@ def _json_loads(text: str):
     Past the interpreter's limit json raises RecursionError, not
     JSONDecodeError, and where that limit is higher (Python 3.14 on macOS
     parses 100,000 levels) the data gets through and crashes later code
-    that recurses, such as str() or deepcopy. Both become JSONDecodeError.
+    that recurses, such as str() or deepcopy. Both become JSONDecodeError,
+    as does the plain ValueError json raises for an integer longer than
+    the interpreter's digit limit (4,300 digits by default).
     """
     try:
         data = json.loads(text)
     except RecursionError as e:
         raise json.JSONDecodeError("JSON is nested too deeply to read", text, 0) from e
+    except json.JSONDecodeError:
+        raise
+    except ValueError as e:
+        raise json.JSONDecodeError("JSON has a number with too many digits to read", text, 0) from e
     stack = [(data, 1)]
     while stack:
         value, depth = stack.pop()
@@ -870,7 +876,7 @@ def _validate_args(args: list, scope: str, errors: list) -> None:
                 # pattern would otherwise surface there as a fallback field.
                 try:
                     re.compile(v)
-                except re.error as e:
+                except (re.error, OverflowError) as e:  # OverflowError: a repeat count past re's limit
                     errors.append(f"{prefix}: \"validation\" is not a valid regex ({e})")
 
 
@@ -1351,14 +1357,14 @@ def _elevation_label():
 # GUI renderer
 # ---------------------------------------------------------------------------
 
-from PySide6.QtCore import QEvent, QEventLoop, QPoint, QProcess, QProcessEnvironment, QSettings, QStandardPaths, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QEventLoop, QPoint, QProcess, QRect, QProcessEnvironment, QSettings, QStandardPaths, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import QAction, QActionGroup, QColor, QCursor, QDragEnterEvent, QDropEvent, QFont, QFontMetrics, QImage, QKeySequence, QPainter, QPalette, QPen, QPolygon, QShortcut, QTextCharFormat, QTextCursor  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget, QDoubleSpinBox, QFileDialog,
     QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
     QInputDialog, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox,
-    QSizePolicy, QSpacerItem, QStackedWidget, QTableWidget, QTableWidgetItem, QTextEdit,
+    QSizePolicy, QSpacerItem, QStackedWidget, QStyle, QStyleOptionSpinBox, QTableWidget, QTableWidgetItem, QTextEdit,
     QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -1527,6 +1533,9 @@ OUTPUT_FG = LIGHT_COLORS["output_text"]  # output panel default foreground
 # Each output panel line records the streams that wrote to it as bits in its
 # QTextBlock user state. Scaffold's own lines keep Qt's default, -1.
 _OUTPUT_STREAM_BITS = {"stdout": 1, "stderr": 2}
+# The output buffer's notice that it dropped its oldest text. It is Scaffold's
+# own line, though it shares stderr's colour, so it is told apart by identity.
+_OUTPUT_TRUNCATED = ("[output truncated — buffer cap reached]\n", COLOR_WARN)
 
 
 def _blocks_from(block):
@@ -1779,21 +1788,34 @@ class _PathField(QWidget):
     def __init__(self, pick_directory: bool) -> None:
         super().__init__()
         self._pick_directory = pick_directory
+        self._drag_path: str | None = None
         self._line_edit = QLineEdit()
         # The text box would otherwise take a drop as text (or pass it on).
         self._line_edit.installEventFilter(self)
         self.setAcceptDrops(True)
 
-    def _take_drop(self, event) -> bool:
-        """Accept a drag or drop that carries a path for this field."""
+    def _path_for_field(self, event) -> str | None:
+        """The first local path the drag carries that is of this field's kind."""
         for url in event.mimeData().urls():
             path = url.toLocalFile()
             if path and os.path.isdir(path) == self._pick_directory:
-                if event.type() == QEvent.Type.Drop:
-                    self._line_edit.setText(path)
-                event.acceptProposedAction()
-                return True
-        return False
+                return path
+        return None
+
+    def _take_drop(self, event) -> bool:
+        """Accept a drag or drop that carries a path for this field."""
+        if event.type() == QEvent.Type.DragMove:
+            # Decided at DragEnter: moves come many times a second, and
+            # isdir can block on a slow network path
+            path = self._drag_path
+        else:
+            path = self._drag_path = self._path_for_field(event)
+        if path is None:
+            return False
+        if event.type() == QEvent.Type.Drop:
+            self._line_edit.setText(path)
+        event.acceptProposedAction()
+        return True
 
     def eventFilter(self, obj, event) -> bool:
         if event.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop):
@@ -1903,6 +1925,23 @@ class DragHandle(QWidget):
             self._dragging = False
             self._settings.setValue("output/height", self._target.height())
             event.accept()
+
+
+def _spin_fit_width(spin: QSpinBox | QDoubleSpinBox) -> int:
+    """Width at which the spin box shows its largest value whole, in its style and font.
+
+    sizeHint() is no use here: under a stylesheet it counts the frame and
+    buttons twice, about 30px too wide, and that widens the minimum window.
+    """
+    spin.ensurePolished()
+    opt = QStyleOptionSpinBox()
+    spin.initStyleOption(opt)
+    opt.rect = QRect(0, 0, 200, spin.sizeHint().height())
+    field = spin.style().subControlRect(
+        QStyle.ComplexControl.CC_SpinBox, opt, QStyle.SubControl.SC_SpinBoxEditField, spin)
+    text = f"{spin.prefix()}{spin.maximum()}{spin.suffix()}"
+    # QLineEdit keeps 2px clear each side of its text
+    return 200 - field.width() + spin.fontMetrics().horizontalAdvance(text) + 4
 
 
 class _UnsetSpinBox(QSpinBox):
@@ -2397,7 +2436,7 @@ class ToolForm(QWidget):
             return None
         try:
             return re.compile(pattern)
-        except (re.error, TypeError) as exc:
+        except (re.error, TypeError, OverflowError) as exc:
             print(f"Warning: ignoring invalid validation regex for "
                   f"\"{arg.get('name', '?')}\": {exc}", file=sys.stderr)
             return None
@@ -3212,7 +3251,9 @@ class ToolForm(QWidget):
 
         With mask_passwords, each password value is ******** in the result.
         With a dangerous list, appends (arg, token indices in cmd_list) for
-        each active argument marked "dangerous".
+        each active argument marked "dangerous", and for each Additional
+        Flags token that is such an argument's flag or short flag, alone or
+        as flag=value.
         """
         cmd = [self.data["binary"]]
         positional: list = []
@@ -3240,7 +3281,17 @@ class ToolForm(QWidget):
         cmd.extend(positional)
 
         # Extra flags at very end
-        cmd.extend(self.get_extra_flags())
+        extra = self.get_extra_flags()
+        if dangerous is not None and extra:
+            in_scope = self.data["arguments"] + (sub_data["arguments"] if sub else [])
+            by_flag = {f: arg for arg in in_scope
+                       if arg.get("dangerous") and not arg["positional"]
+                       for f in (arg["flag"], arg.get("short_flag")) if f}
+            for i, token in enumerate(extra, start=len(cmd)):
+                arg = by_flag.get(token) or by_flag.get(token.split("=", 1)[0])
+                if arg is not None:
+                    dangerous.append((arg, range(i, i + 1)))
+        cmd.extend(extra)
 
         # Build display string
         display = _format_display(cmd)
@@ -3290,10 +3341,10 @@ class ToolForm(QWidget):
         """Name the active arguments marked "dangerous", or "" when there are none."""
         dangerous: list = []
         self.build_command(dangerous=dangerous)
-        return ", ".join(
+        return ", ".join(dict.fromkeys(
             arg["name"] if arg["positional"] else f"{arg['name']} ({arg['flag']})"
             for arg, _ in dangerous
-        )
+        ))
 
     def _assemble_args(self, args: list, scope: str, cmd: list, positional: list,
                        *, mask_passwords: bool = False, dangerous: list | None = None) -> None:
@@ -3601,11 +3652,11 @@ def _colored_preview_html(cmd: list[str], extra_count: int, subcommand: str | No
         if i == 0:
             # Binary
             parts.append(_span(display_token, colors["binary"], bold=True))
+        elif i in dangerous:
+            parts.append(_span(display_token, colors["dangerous"], bold=True))
         elif i >= core_len:
             # Extra flags section
             parts.append(_span(display_token, colors["extra"], italic=True))
-        elif i in dangerous:
-            parts.append(_span(display_token, colors["dangerous"], bold=True))
         elif sub_idx < len(sub_parts) and token == sub_parts[sub_idx]:
             # Subcommand part
             parts.append(_span(display_token, colors["subcommand"], bold=True))
@@ -4080,7 +4131,7 @@ def _rewrite_legacy_paths(settings: QSettings, state: dict, new_root: Path) -> i
         if not raw:
             continue
         try:
-            data = json.loads(raw)
+            data = _json_loads(raw)
         except (json.JSONDecodeError, TypeError):
             continue
         if not isinstance(data, list):
@@ -4512,7 +4563,7 @@ def _get_custom_paths() -> list[str]:
     if not raw:
         return []
     try:
-        paths = json.loads(raw)
+        paths = _json_loads(raw)
     except (json.JSONDecodeError, TypeError):
         return []
     if not isinstance(paths, list):
@@ -4826,7 +4877,7 @@ class ToolPicker(QWidget):
         raw_recent = _create_settings().value("picker/recent_tools", "")
         if raw_recent:
             try:
-                paths = json.loads(raw_recent)
+                paths = _json_loads(raw_recent)
             except (json.JSONDecodeError, TypeError):
                 paths = []
             if isinstance(paths, list):
@@ -5313,7 +5364,7 @@ class PresetPicker(QDialog):
         settings = _create_settings()
         raw = settings.value(f"favorites/{self.tool_name}", "[]")
         try:
-            names = json.loads(raw) if isinstance(raw, str) else raw
+            names = _json_loads(raw) if isinstance(raw, str) else raw
             if not isinstance(names, list):
                 return set()
             return set(names)
@@ -6073,7 +6124,11 @@ class CascadeHistoryDialog(QDialog):
                     step_item.setText(1, tool_name)
 
                 # Col 2 — command string
-                step_item.setText(2, step.get("command", ""))
+                if step.get("skipped"):
+                    step_item.setText(2, "(skipped)")
+                    step_item.setForeground(2, QColor("gray"))
+                else:
+                    step_item.setText(2, step.get("command", ""))
 
                 # Col 3 — step progress N/total
                 step_idx = step.get("index", 0) + 1
@@ -8368,10 +8423,16 @@ class CascadeStepOptionsDialog(QDialog):
                 str(c) for c in (codes if isinstance(codes, list) else [codes])))
         self.exit_codes_edit.setPlaceholderText("0, or a list such as 0, 1")
         form.addRow("Exit codes:", self.exit_codes_edit)
+        self._earlier_captures = earlier_captures
         self.capture_combo = QComboBox()
         self.capture_combo.addItems(earlier_captures)
-        if cond.get("capture") in earlier_captures:
-            self.capture_combo.setCurrentText(cond["capture"])
+        saved = cond.get("capture")
+        if isinstance(saved, str) and saved:
+            # Shown as saved even when no earlier step defines it (the step
+            # or capture moved), so OK can't silently test another capture
+            if saved not in earlier_captures:
+                self.capture_combo.insertItem(0, saved)
+            self.capture_combo.setCurrentText(saved)
         self.capture_combo.setToolTip("Captures defined by earlier steps.")
         form.addRow("Capture:", self.capture_combo)
         self.matches_edit = QLineEdit(cond.get("matches", ""))
@@ -8427,6 +8488,10 @@ class CascadeStepOptionsDialog(QDialog):
         elif cond_key:
             if not self.capture_combo.currentText():
                 raise ValueError("no earlier step defines a capture to test")
+            if self.capture_combo.currentText() not in self._earlier_captures:
+                raise ValueError(f"no earlier step defines capture "
+                                 f"'{self.capture_combo.currentText()}': pick another "
+                                 f"capture, or change the condition")
             options[cond_key] = {"capture": self.capture_combo.currentText(),
                                  "matches": self.matches_edit.text()}
         return _parse_step_options(options)
@@ -8509,7 +8574,7 @@ def _alternation_overlaps(group: str) -> bool:
     for branch in inner.split("|"):
         try:
             rx = re.compile(branch)
-        except re.error:
+        except (re.error, OverflowError):
             return True
         if branch and branch[0] not in _REGEX_SPECIAL_START and branch[1:2] not in ("?", "*", "{"):
             starts = {branch[0]}  # a plain literal starts the branch and can't be skipped
@@ -8533,7 +8598,7 @@ def _regex_worker_entry(pattern: str, stream: str, group: int) -> tuple[bool, st
     import re as _re  # local import — worker process
     try:
         m = _re.search(pattern, stream)
-    except _re.error as exc:
+    except (_re.error, OverflowError) as exc:
         return (False, str(exc), "re_error")
     if m is None:
         return (True, "", "no_match")
@@ -8647,7 +8712,7 @@ def _regex_lines_worker_entry(pattern: str, lines: list[str]) -> tuple[bool, lis
     import re as _re  # local import — worker process
     try:
         rx = _re.compile(pattern)
-    except _re.error as exc:
+    except (_re.error, OverflowError) as exc:
         return (False, str(exc), "re_error")
     return (True, [i for i, line in enumerate(lines) if rx.search(line)], "")
 
@@ -8711,7 +8776,7 @@ def _validate_capture_entry(entry: dict, cascade_variables: list) -> None:
             raise ValueError(f"capture '{name}': pattern exceeds 200 chars")
         try:
             re.compile(pattern)
-        except re.error as exc:
+        except (re.error, OverflowError) as exc:
             raise ValueError(
                 f"capture '{name}': invalid regex pattern: {exc}"
             ) from exc
@@ -9306,6 +9371,7 @@ class CascadeSidebar(QDockWidget):
         self._chain_capture_names: set[str] | None = None
         # Queue position of the step that defines each capture, this run.
         self._chain_capture_step: dict[str, int] = {}
+        self._chain_skipped: set[int] = set()  # queue positions skipped this pass
         # Captures that filled a password field this run; masked in history
         self._chain_secret_captures: set[str] = set()
         self._argv_warned_captures: set[str] = set()
@@ -9421,7 +9487,7 @@ class CascadeSidebar(QDockWidget):
         delay_spin.setValue(saved_delay)
         delay_spin.setSuffix("s")
         delay_spin.setSingleStep(1)
-        delay_spin.setFixedWidth(80)
+        delay_spin.setFixedWidth(_spin_fit_width(delay_spin))
         delay_spin.setToolTip("Delay after this step (seconds). 0 = no delay.")
         delay_spin.valueChanged.connect(lambda val, b=main_btn: self._on_delay_changed(self._slot_buttons.index(b), val))
         delay_row.addWidget(delay_spin)
@@ -10559,6 +10625,7 @@ class CascadeSidebar(QDockWidget):
         self._chain_current = -1
         self._chain_loop_count = 0
         self._chain_prev_exit = None
+        self._chain_skipped = set()
         self._chain_state = CHAIN_LOADING
         self._chain_gen += 1
 
@@ -10677,6 +10744,8 @@ class CascadeSidebar(QDockWidget):
     def _unset_reason(self, name: str) -> str:
         """Why capture name has no value at the current step."""
         pos = self._chain_capture_step.get(name)
+        if pos in self._chain_skipped:
+            return f"comes from step {pos + 1}, which was skipped"
         if pos is None or pos < self._chain_current:
             return "did not match"
         if pos == self._chain_current:
@@ -10705,12 +10774,8 @@ class CascadeSidebar(QDockWidget):
             if name in self._unset_warned_captures:
                 continue
             self._unset_warned_captures.add(name)
-            if hasattr(self._main_window, 'output'):
-                self._main_window._append_output(
-                    f"[cascade] capture '{name}' {self._unset_reason(name)}; "
-                    f"substituting empty string\n",
-                    COLOR_WARN,
-                )
+            self._chain_note(f"[cascade] capture '{name}' {self._unset_reason(name)}; "
+                             f"substituting empty string")
         if unset_names and self._stop_on_error:
             first = unset_names[0]
             reason = self._unset_reason(first)
@@ -10949,6 +11014,7 @@ class CascadeSidebar(QDockWidget):
                 self._chain_loop_count += 1
                 self._chain_current = -1
                 self._chain_prev_exit = None
+                self._chain_skipped = set()
                 # Each pass captures afresh: a value from the last pass
                 # must not stand in for one that fails to match this time.
                 for _cap_name in self._chain_capture_names or ():
@@ -11329,15 +11395,19 @@ class CascadeSidebar(QDockWidget):
             return
 
         # Step-through: pause with this step loaded, before every step but
-        # the run's first; Resume runs it. Headless never pauses.
-        if (self._step_through and not self._headless and not self._chain_dry_run
+        # the run's first; Resume runs it. Headless never pauses. A Pause
+        # pressed with Step on waits for this point, so it holds here even if
+        # Step was turned off since.
+        if ((self._step_through or self._chain_paused)
+                and not self._headless and not self._chain_dry_run
                 and (self._chain_current > 0 or self._chain_loop_count > 0)):
             self._chain_state = CHAIN_PAUSED
             self._chain_resume_executes = True
             self.pause_chain_btn.setEnabled(True)
             self.pause_chain_btn.setText("Resume")
             self._main_window.statusBar().showMessage(
-                f"Cascade paused before step {self._chain_current + 1} (step-through). "
+                f"Cascade paused before step {self._chain_current + 1}"
+                f"{' (step-through)' if self._step_through else ''}. "
                 f"Check the command, then click Resume."
             )
             return
@@ -11372,6 +11442,29 @@ class CascadeSidebar(QDockWidget):
             )
             self._cascade_finish_status = "error_halted"
             self._chain_cleanup(f"Cascade stopped: invalid input in {names}")
+            return
+
+        # What Run would refuse stops the cascade here, before it asks about
+        # dangerous arguments, and stops a dry run before it shows the step.
+        _, refusal, why = self._main_window._command_to_start()
+        if refusal:
+            step = self._chain_current + 1
+            slot = self._slots[self._chain_queue[self._chain_current]]
+            tool_name = Path(slot["tool_path"]).stem
+            # History and --summary keep it, as they keep a process that fails to start
+            if self._cascade_run_id is not None:
+                record = self._build_chain_step_record(self._chain_current, slot, None, "failed_to_start")
+                if self._chain_attempt:
+                    # Runs made: the refused retry never ran. The command is
+                    # still the one the step's last run used.
+                    record["attempts"] = self._chain_attempt
+                else:
+                    # Run never set one for this step; it's the previous step's
+                    record["command"] = ""
+                self._cascade_steps.append(record)
+            self._cascade_finish_status = "error_halted"
+            self._chain_cleanup(
+                f"Cascade stopped: step {step} ({tool_name}) can't start: {' '.join(why.split())}")
             return
 
         if self._chain_dry_run:
@@ -11479,11 +11572,8 @@ class CascadeSidebar(QDockWidget):
                             exit_code,
                         )
                         for _cap_name, _cap_err, _cap_type in capture_errors:
-                            if hasattr(self._main_window, "output"):
-                                self._main_window._append_output(
-                                    f"[cascade] capture '{_cap_name}' failed ({_cap_type}): {_cap_err}\n",
-                                    COLOR_WARN,
-                                )
+                            self._chain_note(
+                                f"[cascade] capture '{_cap_name}' failed ({_cap_type}): {_cap_err}")
                         _failed = {e[0] for e in capture_errors}
                         for _cap in slot_captures:
                             if not isinstance(_cap, dict) or _cap.get("name") in captured \
@@ -11492,11 +11582,9 @@ class CascadeSidebar(QDockWidget):
                             _hint = _capture_miss_hint(
                                 _cap, self._main_window._last_run_stdout,
                                 self._main_window._last_run_stderr)
-                            if _hint and hasattr(self._main_window, "output"):
-                                self._main_window._append_output(
-                                    f"[cascade] capture '{_cap['name']}' did not match: {_hint}\n",
-                                    COLOR_WARN,
-                                )
+                            if _hint:
+                                self._chain_note(
+                                    f"[cascade] capture '{_cap['name']}' did not match: {_hint}")
                         self._chain_variable_values.update(captured)
                     # Record cascade history step
                     if self._cascade_run_id is not None:
@@ -11553,13 +11641,18 @@ class CascadeSidebar(QDockWidget):
                             return
                         if failed and on_error == "continue":
                             self._chain_note(f"[cascade] {step_label} {why}; continuing")
-                        # Step-through pauses once the next step is loaded instead
-                        if self._chain_paused and not self._step_through:
+                        # Step-through pauses once the next step is loaded
+                        # instead, unless no step follows this one
+                        last_step = (self._chain_current + 1 >= len(self._chain_queue)
+                                     and not self._loop_enabled)
+                        if self._chain_paused and (not self._step_through or last_step):
                             self._chain_state = CHAIN_PAUSED
                             self.pause_chain_btn.setEnabled(True)
                             self.pause_chain_btn.setText("Resume")
                             next_step = self._chain_current + 2  # 1-indexed display
                             self._main_window.statusBar().showMessage(
+                                "Cascade paused after its last step. Click Resume to finish."
+                                if last_step else
                                 f"Cascade paused before step {next_step}. Click Resume to continue."
                             )
                             return
@@ -11729,6 +11822,7 @@ class CascadeSidebar(QDockWidget):
 
     def _skip_step(self, slot: dict, reason: str) -> None:
         """Record a step its condition skipped, then go on without its delay."""
+        self._chain_skipped.add(self._chain_current)
         self._chain_note(
             f"[cascade] step {self._chain_current + 1} ({Path(slot['tool_path']).stem}) "
             f"skipped ({reason})", "gray")
@@ -11776,18 +11870,28 @@ class CascadeSidebar(QDockWidget):
         # the process.  Must happen before _on_run_stop() so that the async
         # _chain_on_finished callback (which early-returns on CHAIN_IDLE)
         # won't duplicate the record.
+        # A step waiting for a retry (or paused before one) has failed at
+        # least once and has no record yet either.
+        retry_waiting = (
+            was_running in (CHAIN_LOADING, CHAIN_PAUSED)
+            and self._chain_attempt > 0
+            and not any(r.get("index") == self._chain_current for r in self._cascade_steps or ())
+        )
         try:
             if (
-                was_running == CHAIN_RUNNING
+                (was_running == CHAIN_RUNNING or retry_waiting)
                 and self._cascade_run_id is not None
                 and self._cascade_steps is not None
                 and 0 <= self._chain_current < len(self._chain_queue)
             ):
                 _sidx = self._chain_queue[self._chain_current]
                 _sslot = self._slots[_sidx]
-                self._cascade_steps.append(self._build_chain_step_record(
+                _record = self._build_chain_step_record(
                     self._chain_current, _sslot, None, "stopped",
-                ))
+                )
+                if self._chain_attempt:
+                    _record["attempts"] = self._chain_attempt + (was_running == CHAIN_RUNNING)
+                self._cascade_steps.append(_record)
         # broadly defensive — stop handler must not itself throw; any error during teardown is logged elsewhere or swallowed to guarantee the chain reaches an idle state.
         except Exception:
             pass  # Never crash the stop path
@@ -12696,10 +12800,17 @@ class MainWindow(QMainWindow):
             self._close_output_search()
             return
         # People type a filter while output streams in; Escape there clears
-        # the filter, it doesn't kill the run.
+        # the filter, it doesn't kill the run. Like the field search, an
+        # empty box doesn't hold Escape back from a running process. It
+        # never reaches past the box to the field search.
         if hasattr(self, '_output_filter_text') and self._output_filter_text.hasFocus():
-            self._output_filter_text.clear()
-            self._output_filter_text.clearFocus()
+            if self._output_filter_text.text():
+                self._output_filter_text.clear()
+                self._output_filter_text.clearFocus()
+            elif self.process and self.process.state() != QProcess.ProcessState.NotRunning:
+                self._on_run_stop()
+            else:
+                self._output_filter_text.clearFocus()
             return
         # The field search row is always visible (and often focused), so it
         # only takes Escape ahead of a running process when it holds text.
@@ -13244,7 +13355,7 @@ class MainWindow(QMainWindow):
         recent: list[str] = []
         if raw:
             try:
-                loaded = json.loads(raw)
+                loaded = _json_loads(raw)
                 if isinstance(loaded, list):
                     recent = [p for p in loaded if isinstance(p, str)]
             except (json.JSONDecodeError, TypeError):
@@ -13538,7 +13649,7 @@ class MainWindow(QMainWindow):
         self.timeout_spin = QSpinBox()
         self.timeout_spin.setRange(0, 99999)
         self.timeout_spin.setToolTip("Auto-kill after N seconds (0 = no timeout)")
-        self.timeout_spin.setFixedWidth(80)
+        self.timeout_spin.setFixedWidth(_spin_fit_width(self.timeout_spin))
         self.timeout_spin.valueChanged.connect(self._on_timeout_changed)
         action_bar.addWidget(self.timeout_spin)
 
@@ -14048,7 +14159,7 @@ class MainWindow(QMainWindow):
 
         try:
             content = preset_path.read_text(encoding="utf-8")
-            _atomic_write_json(Path(dest), json.loads(content))
+            _atomic_write_json(Path(dest), _json_loads(content))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
             self.statusBar().showMessage(f"Export failed: {e}")
             return
@@ -14333,6 +14444,35 @@ class MainWindow(QMainWindow):
             QApplication.processEvents()  # Force repaint before kill
             self._stop_process()
 
+    def _command_to_start(self) -> tuple[list[str], str, str]:
+        """The command Run would start for the form: (cmd, refusal, why).
+
+        cmd has the binary resolved on the custom PATH and, with elevation
+        on, the elevation prefix. refusal is "" when Run would start it,
+        else "extra_flags", "batch" or "elevation", with why saying what to
+        fix. Required and invalid fields are checked separately. A cascade
+        checks this before it asks about a step's dangerous arguments, and a
+        dry run stops on it, so neither passes a step that Run refuses.
+        """
+        if not self.form.extra_flags_valid():
+            return [], "extra_flags", "Additional Flags has unmatched quotes"
+        cmd, _ = self.form.build_command()
+        # QProcess looks a bare program name up on the parent's PATH, not on
+        # the child env _on_run_stop sets, so resolve custom-PATH binaries here.
+        if _get_custom_paths():
+            resolved = shutil.which(cmd[0], path=_extended_path())
+            if resolved:
+                cmd = [resolved] + cmd[1:]
+        batch_error = _batch_file_arg_error(cmd)
+        if batch_error:
+            return cmd, "batch", batch_error
+        if self.form.is_elevation_checked():
+            elev_cmd, error = get_elevation_command(cmd)
+            if error:
+                return cmd, "elevation", error
+            cmd = elev_cmd
+        return cmd, "", ""
+
     def _on_run_stop(self) -> None:
         """Run the command if idle, or stop the running process if one is active."""
         if self.process and self.process.state() != QProcess.ProcessState.NotRunning:
@@ -14363,32 +14503,16 @@ class MainWindow(QMainWindow):
             self._show_status(f"Fix invalid input before running: {names}", _c("error"))
             return
 
-        cmd, _ = self.form.build_command()
-        if not cmd:
+        cmd, refusal, why = self._command_to_start()
+        if refusal == "elevation":
+            self._elevated_run = False
+            QMessageBox.warning(self, "Elevation Not Available", why)
             return
-
-        # QProcess looks a bare program name up on the parent's PATH, not on
-        # the child env set below, so resolve custom-PATH binaries here.
-        if _get_custom_paths():
-            resolved = shutil.which(cmd[0], path=_extended_path())
-            if resolved:
-                cmd = [resolved] + cmd[1:]
-
-        batch_error = _batch_file_arg_error(cmd)
-        if batch_error:
-            self._show_status(batch_error, _c("error"))
-            self._append_output(f"--- Not run: {batch_error} ---\n", COLOR_ERR)
+        if refusal:
+            self._show_status(why, _c("error"))
+            self._append_output(f"--- Not run: {why} ---\n", COLOR_ERR)
             return
-
-        # Handle elevation
-        self._elevated_run = False
-        if self.form.is_elevation_checked():
-            elev_cmd, error = get_elevation_command(cmd)
-            if error:
-                QMessageBox.warning(self, "Elevation Not Available", error)
-                return
-            cmd = elev_cmd
-            self._elevated_run = True
+        self._elevated_run = self.form.is_elevation_checked()
 
         # A cascade asks before each step itself (or, headless, refuses one)
         # and then starts the step through this method in CHAIN_RUNNING. Any
@@ -14459,12 +14583,9 @@ class MainWindow(QMainWindow):
         total = sum(len(t) for t, _ in self._output_buffer)
         if total > OUTPUT_BUFFER_MAX_BYTES:
             if not self._output_truncated:
-                self._output_buffer.insert(
-                    0,
-                    ("[output truncated — buffer cap reached]\n", COLOR_WARN),
-                )
+                self._output_buffer.insert(0, _OUTPUT_TRUNCATED)
                 self._output_truncated = True
-                total += len(self._output_buffer[0][0])
+                total += len(_OUTPUT_TRUNCATED[0])
             # Drop oldest entries (after the sentinel) until under cap, keeping
             # a running total rather than re-summing the list per drop
             while total > OUTPUT_BUFFER_MAX_BYTES and len(self._output_buffer) > 1:
@@ -14505,13 +14626,14 @@ class MainWindow(QMainWindow):
         stream_bits = {OUTPUT_FG: _OUTPUT_STREAM_BITS["stdout"],
                        COLOR_WARN: _OUTPUT_STREAM_BITS["stderr"]}
         first = self._output_end_mark()
-        for text, color in self._output_buffer:
+        for entry in self._output_buffer:
+            text, color = entry
             text = _ANSI_RE.sub('', text)
             fmt = QTextCharFormat()
             fmt.setForeground(QColor(color))
             start = self._output_end_mark()
             cursor.insertText(text, fmt)
-            if text and color in stream_bits:
+            if text and color in stream_bits and entry is not _OUTPUT_TRUNCATED:
                 self._tag_output_lines(start, cursor.position(), stream_bits[color])
         self._output_buffer.clear()
         self.output.setTextCursor(cursor)
@@ -14559,9 +14681,16 @@ class MainWindow(QMainWindow):
         if not blocks:
             return
         bit = _OUTPUT_STREAM_BITS.get(self._output_filter_stream.currentData(), 0)
+        had_error = bool(self._output_filter_error)
         matches = self._output_filter_matches([b.text() for b in blocks])
+        if self._output_filter_error and not had_error and blocks[0].blockNumber() > 0:
+            # The regex failed on these new lines only: earlier lines were
+            # filtered by it, so go back and show them all by the same rule
+            self._filter_output_lines(self.output.document().firstBlock())
+            return
         for i, b in enumerate(blocks):
-            b.setVisible((not bit or (max(b.userState(), 0) & bit) != 0)
+            streams = max(b.userState(), 0)  # 0: Scaffold's own line, which no stream filter hides
+            b.setVisible((not bit or not streams or (streams & bit) != 0)
                          and (matches is None or i in matches))
         doc = self.output.document()
         doc.markContentsDirty(blocks[0].position(), doc.characterCount() - blocks[0].position())
@@ -14745,7 +14874,7 @@ class MainWindow(QMainWindow):
             return []
         raw = self.settings.value(f"history/{self.data['tool']}", "[]")
         try:
-            entries = json.loads(raw) if isinstance(raw, str) else raw
+            entries = _json_loads(raw) if isinstance(raw, str) else raw
             if not isinstance(entries, list):
                 return []
             return [e for e in entries if isinstance(e, dict)]
@@ -14823,7 +14952,7 @@ class MainWindow(QMainWindow):
             return []
         raw = self.settings.value("cascade_history/entries", "[]")
         try:
-            entries = json.loads(raw) if isinstance(raw, str) else raw
+            entries = _json_loads(raw) if isinstance(raw, str) else raw
             if not isinstance(entries, list):
                 return []
             return entries
@@ -15066,17 +15195,22 @@ def _import_schema(path: str) -> int:
 
     The copy is written from the data that was checked, so the file can't
     change in between. It is named after the file (as .json, which the
-    picker lists) and never replaces anything, a symlink included: a
-    different schema of the same name gets a "(from import)" name.
-    Returns the exit code.
+    picker lists; a file named just ".json" takes the schema's tool name)
+    and never replaces anything, a symlink included: a different schema of
+    the same name gets a "(from import)" name. Returns the exit code.
     """
     data = _validate_schema_file(path)
     if data is None:
         return 1
-    name = Path(path).stem + ".json"
-    tmp_dir = Path(tempfile.mkdtemp(prefix="scaffold_import_"))
+    file_name = Path(path).name
+    stem = file_name[:-5] if file_name.lower().endswith(".json") else Path(path).stem
+    name = (stem or _sanitize_filename_component(data["tool"]) or "imported") + ".json"
+    tmp_dir = None
     try:
-        checked = tmp_dir / name
+        tmp_dir = Path(tempfile.mkdtemp(prefix="scaffold_import_"))
+        # A short name: the atomic write's temp file name adds to it, and a
+        # long schema file name would push that past the 255-byte limit.
+        checked = tmp_dir / "schema.json"
         _atomic_write_json(checked, data)
         tools = _tools_dir()
         for n in range(100):
@@ -15097,7 +15231,8 @@ def _import_schema(path: str) -> int:
     except (OSError, RuntimeError) as e:
         print(f"Error: couldn't import {path}: {e}", file=sys.stderr)
     finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+        if tmp_dir is not None:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
     return 1
 
 
@@ -15156,6 +15291,15 @@ def main() -> None:
     if "--preset-prompt" in sys.argv:
         print_preset_prompt()
         sys.exit(0)
+
+    # Each mode takes the rest of argv as its own, so with two of them one
+    # would run alone or read the other's flag as a file name.
+    modes = [f for f in ("--validate", "--validate-schema", "--import-schema", "--run-cascade")
+             if f in sys.argv]
+    if len(modes) > 1:
+        print(f"Error: {modes[0]} and {modes[1]} can't be used together (see --help)",
+              file=sys.stderr)
+        sys.exit(1)
 
     validate_flag = next((f for f in ("--validate", "--validate-schema") if f in sys.argv), None)
     if validate_flag:

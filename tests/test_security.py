@@ -2263,6 +2263,210 @@ for _s20_pattern in ("a{4294967296}", "(?:ab){0,4294967296}"):
 _s20_win.close()
 
 
+
+# =====================================================================
+print("\n=== SECTION 21: A file or setting that can't be parsed is refused, not raised ===")
+# =====================================================================
+# Python's re raises OverflowError, not re.error, for a repeat count past
+# its limit, and json raises a plain ValueError, not JSONDecodeError, for an
+# integer past the digit limit. The loaders caught only the narrower error,
+# so one such schema in the tools folder stopped Scaffold from starting.
+import subprocess  # noqa: E402
+
+_s21_huge = "a{4294967296}"
+_s21_alt = "(a{4294967296}|b)+"
+_s21_bigint = "1" * 5000
+_s21_dir = Path(_shared_tmp) / "s21"
+_s21_dir.mkdir()
+
+
+def _s21_tool(arg_extra):
+    return {"tool": "t21", "binary": "t21", "description": "",
+            "arguments": [dict({"name": "A", "flag": "--a", "type": "string"}, **arg_extra)]}
+
+
+def _s21_try(fn):
+    try:
+        return "returned", fn()
+    except Exception as _s21_e:  # noqa: BLE001 - which exception is the point
+        return type(_s21_e).__name__, None
+
+
+# 21a: a schema "validation" regex with a huge repeat is an error, not a raise
+for _s21_pat in (_s21_huge, _s21_alt):
+    _s21_how, _s21_errs = _s21_try(
+        lambda: scaffold.validate_tool(scaffold.normalize_tool(_s21_tool({"validation": _s21_pat}))))
+    check(_s21_how == "returned" and any("validation" in e for e in _s21_errs),
+          f"21a: validation {_s21_pat}: reported as a schema error ({_s21_how}, {_s21_errs})")
+
+# 21b: the ReDoS check answers for an alternation branch that won't compile
+_s21_how, _s21_res = _s21_try(lambda: scaffold._pattern_is_redos_prone(_s21_alt))
+check(_s21_how == "returned" and _s21_res[0] is True,
+      f"21b: ReDoS check on {_s21_alt}: refused, not raised ({_s21_how}, {_s21_res})")
+
+# 21c: a capture pattern with a huge repeat is refused with ValueError
+_s21_how, _ = _s21_try(lambda: scaffold._validate_capture_entry(
+    {"name": "tok", "source": "stdout", "pattern": _s21_huge}, []))
+check(_s21_how == "ValueError", f"21c: capture pattern {_s21_huge}: ValueError (got {_s21_how})")
+
+# 21d: the regex workers report it as a regex error, without a worker crash
+for _s21_name, _s21_call in (
+        ("_regex_worker_entry", lambda: scaffold._regex_worker_entry(_s21_huge, "a", 0)),
+        ("_regex_lines_worker_entry", lambda: scaffold._regex_lines_worker_entry(_s21_huge, ["a"]))):
+    _s21_how, _s21_res = _s21_try(_s21_call)
+    check(_s21_how == "returned" and _s21_res[0] is False and _s21_res[2] == "re_error",
+          f"21d: {_s21_name}: re_error result ({_s21_how}, {_s21_res})")
+
+# 21e: a form built from an unvalidated schema drops the check, keeps the field
+_s21_how, _s21_res = _s21_try(lambda: scaffold.ToolForm._compile_validation({"validation": _s21_huge}))
+check(_s21_how == "returned" and _s21_res is None,
+      f"21e: _compile_validation {_s21_huge}: None ({_s21_how}, {_s21_res})")
+
+# 21f: JSON with an integer past the digit limit
+_s21_big_schema = _s21_dir / "bigint.json"
+_s21_big_schema.write_text(json.dumps(_s21_tool({"type": "integer"})).replace(
+    '"type": "integer"', f'"type": "integer", "default": {_s21_bigint}'), encoding="utf-8")
+_s21_how, _ = _s21_try(lambda: scaffold.load_tool(str(_s21_big_schema)))
+check(_s21_how == "RuntimeError", f"21f: load_tool: RuntimeError (got {_s21_how})")
+_s21_how, _ = _s21_try(lambda: scaffold._read_user_json(_s21_big_schema))
+check(_s21_how == "JSONDecodeError", f"21f: _read_user_json: JSONDecodeError (got {_s21_how})")
+
+# 21g: Scaffold still starts with either file in the user tools folder, and
+# the picker lists it as a broken schema
+_s21_tools = _s21_dir / "tools"
+_s21_tools.mkdir()
+(_s21_tools / "overflow.json").write_text(
+    json.dumps(_s21_tool({"validation": _s21_huge})), encoding="utf-8")
+shutil.copy(_s21_big_schema, _s21_tools / "bigint.json")
+_s21_orig_tools, _s21_orig_bundled = scaffold._tools_dir, scaffold._bundled_tools_dir
+scaffold._tools_dir = lambda: _s21_tools
+scaffold._bundled_tools_dir = lambda: _s21_dir / "_no_bundled"
+try:
+    _s21_how, _s21_win = _s21_try(scaffold.MainWindow)
+    check(_s21_how == "returned", f"21g: MainWindow starts with both files in tools/ (got {_s21_how})")
+    if _s21_win is not None:
+        _s21_broken = sorted(Path(e[0]).name for e in _s21_win.picker._entries if e[1] is None)
+        check(_s21_broken == ["bigint.json", "overflow.json"],
+              f"21g: picker lists both as broken ({_s21_broken})")
+        _s21_win.close()
+        _s21_win.deleteLater()
+finally:
+    scaffold._tools_dir, scaffold._bundled_tools_dir = _s21_orig_tools, _s21_orig_bundled
+
+# 21h: --validate reports both files and exits 1, without a traceback
+_s21_env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONUTF8="1")
+_s21_proc = subprocess.run(
+    [sys.executable, str(_ROOT / "scaffold.py"), "--validate",
+     str(_s21_tools / "overflow.json"), str(_s21_tools / "bigint.json")],
+    capture_output=True, text=True, env=_s21_env, timeout=120)
+check(_s21_proc.returncode == 1 and "Traceback" not in _s21_proc.stderr + _s21_proc.stdout,
+      f"21h: --validate exits 1 with no traceback ({_s21_proc.returncode}, {_s21_proc.stderr[-200:]!r})")
+
+# 21i: settings holding such JSON are ignored, not raised on
+_s21_settings = scaffold._create_settings()
+_s21_bad_list = f"[{_s21_bigint}]"
+_s21_keys = ("custom_paths", "picker/recent_tools", "cascade_history/entries",
+             "history/t21", "favorites/t21")
+for _s21_key in _s21_keys:
+    _s21_settings.setValue(_s21_key, _s21_bad_list)
+_s21_settings.sync()
+try:
+    _s21_how, _ = _s21_try(scaffold._get_custom_paths)
+    check(_s21_how == "returned", f"21i: custom_paths: ignored (got {_s21_how})")
+    _s21_how, _s21_win = _s21_try(scaffold.MainWindow)
+    check(_s21_how == "returned", f"21i: MainWindow starts with bad recent tools (got {_s21_how})")
+    if _s21_win is not None:
+        _s21_how, _ = _s21_try(lambda: _s21_win._record_recent_tool(str(_s21_big_schema)))
+        check(_s21_how == "returned", f"21i: recording a recent tool: ok (got {_s21_how})")
+        _s21_how, _ = _s21_try(_s21_win._load_cascade_history)
+        check(_s21_how == "returned", f"21i: cascade history: ignored (got {_s21_how})")
+        _s21_win.data = {"tool": "t21"}
+        _s21_how, _ = _s21_try(_s21_win._load_history)
+        check(_s21_how == "returned", f"21i: tool history: ignored (got {_s21_how})")
+        _s21_win.close()
+        _s21_win.deleteLater()
+    _s21_how, _ = _s21_try(lambda: scaffold.PresetPicker("t21", _s21_dir, "load"))
+    check(_s21_how == "returned", f"21i: preset favourites: ignored (got {_s21_how})")
+finally:
+    for _s21_key in _s21_keys:
+        _s21_settings.remove(_s21_key)
+    _s21_settings.sync()
+
+
+# =====================================================================
+print("\n=== SECTION 22: --import-schema copes with odd names, and CLI modes don't mix ===")
+# =====================================================================
+_s22_root = Path(_shared_tmp) / "s22"
+_s22_src = _s22_root / "src"
+_s22_src.mkdir(parents=True)
+_s22_tools = _s22_root / "data" / "tools"
+_s22_orig_data_root = scaffold._user_data_root
+scaffold._user_data_root = lambda: _s22_root / "data"
+
+
+def _s22_schema_file(file_name, tool):
+    path = _s22_src / file_name
+    path.write_text(json.dumps({"_format": "scaffold_schema", "tool": tool, "binary": "echo",
+                                "description": "s22", "arguments": []}), encoding="utf-8")
+    return path
+
+
+def _s22_listing():
+    return sorted(p.name for p in _s22_tools.iterdir()) if _s22_tools.is_dir() else []
+
+
+try:
+    # 22a: a temp folder that can't be made is an error message, not a traceback
+    _s22_ok = _s22_schema_file("s22ok.json", "s22ok")
+    _s22_orig_mkdtemp = tempfile.mkdtemp
+
+    def _s22_no_space(*a, **kw):
+        raise OSError(28, "No space left on device")
+
+    tempfile.mkdtemp = _s22_no_space
+    try:
+        _s22_rc, _s22_out, _s22_err = _s18_main(["--import-schema", str(_s22_ok)])
+    finally:
+        tempfile.mkdtemp = _s22_orig_mkdtemp
+    check(_s22_rc == 1 and "couldn't import" in _s22_err and _s22_listing() == [],
+          f"22a: no temp folder: exit 1 with a message ({_s22_rc}, {_s22_err!r})")
+
+    # 22b: a long file name imports under that name (the atomic write's temp
+    # file used to add to it and pass the 255-byte limit)
+    _s22_long = "s22" + "x" * 237 + ".json"
+    try:
+        _s22_long_path = _s22_schema_file(_s22_long, "s22long")
+    except OSError:
+        _s22_long_path = None
+    if _s22_long_path is None:
+        check(True, "22b: skipped (this file system can't hold the long source name)")
+    else:
+        _s22_rc, _s22_out, _s22_err = _s18_main(["--import-schema", str(_s22_long_path)])
+        check(_s22_rc == 0 and _s22_long in _s22_listing(),
+              f"22b: a {len(_s22_long)}-byte name imports ({_s22_rc}, {_s22_err[-160:]!r})")
+
+    # 22c: a file named just ".json" takes the schema's tool name
+    _s22_dot = _s22_schema_file(".json", "s22dot")
+    _s22_rc, _s22_out, _s22_err = _s18_main(["--import-schema", str(_s22_dot)])
+    check(_s22_rc == 0 and "s22dot.json" in _s22_listing() and ".json.json" not in _s22_listing(),
+          f"22c: '.json' imports as s22dot.json ({_s22_rc}, {_s22_listing()!r}, {_s22_err!r})")
+
+    # 22d: two modes at once is an error that names both; nothing is imported
+    # or validated as if the other flag weren't there
+    _s22_b = _s22_schema_file("s22b.json", "s22b")
+    _s22_before = _s22_listing()
+    for _s22_argv in (["--import-schema", str(_s22_b), "--validate", str(_s22_ok)],
+                      ["--validate", str(_s22_ok), "--import-schema", str(_s22_b)],
+                      ["--validate", str(_s22_ok), "--validate-schema", str(_s22_b)],
+                      ["--run-cascade", str(_s22_ok), "--import-schema", str(_s22_b)]):
+        _s22_rc, _s22_out, _s22_err = _s18_main(_s22_argv)
+        _s22_modes = [a for a in _s22_argv if a.startswith("--")]
+        check(_s22_rc == 1 and all(m in _s22_err for m in _s22_modes) and "together" in _s22_err
+              and _s22_listing() == _s22_before and "Valid:" not in _s22_out,
+              f"22d: {' '.join(_s22_modes)}: refused, naming both ({_s22_rc}, {_s22_out!r}, {_s22_err!r})")
+finally:
+    scaffold._user_data_root = _s22_orig_data_root
+
 # =====================================================================
 # Final cleanup
 # =====================================================================

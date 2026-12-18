@@ -23495,6 +23495,11 @@ for _s180_i in range(2, len(_s180_dock._slots)):
 
 _s180_prev_extract = scaffold.extract_captures
 scaffold.extract_captures = lambda *a, **kw: ({"x": "READY"}, [])
+# Step 2 is elevated, and a cascade won't start an elevated step without
+# pkexec/gsudo. The intercept below never starts the wrapper, so a fake one
+# keeps this section independent of what the host has installed.
+_s180_prev_elev_tool = scaffold._elevation_tool
+scaffold._elevation_tool = "/usr/bin/pkexec_180"
 
 _s180_argvs = []
 # Captured at step-2 intercept; one entry means step 2 was reached.
@@ -23523,6 +23528,7 @@ try:
     _s179_wait_idle(_s180_dock, max_iters=300, sleep_s=0.05)
 finally:
     scaffold.extract_captures = _s180_prev_extract
+    scaffold._elevation_tool = _s180_prev_elev_tool
     _s180_win._on_run_stop = _s180_orig_stop
     _s180_win.close()
     _s180_win.deleteLater()
@@ -36346,13 +36352,16 @@ _s257_plain = _s257_win.output.toPlainText()
 check(_s257_shown() == _s257_all, f"257a: unfiltered, every line shows ({_s257_shown()})")
 check(_s257_row_hidden() is False, "257a: the filter row shows once there is output")
 
-# 257b: a stream filter shows the lines that stream wrote, a mixed line under both
+# 257b: a stream filter shows the lines that stream wrote, a mixed line under both, and
+# Scaffold's own lines under either (K4: they frame the output, so they never belong to a stream)
 _s257_filter(stream="stdout")
-check(_s257_shown() == ["out one", "out two", "mixed"],
-      f"257b: stdout shows only what the tool wrote to stdout ({_s257_shown()})")
+check(_s257_shown() == ["$ tool --go", "out one", "out two", "mixed",
+                        "--- Process exited with code 0 ---"],
+      f"257b: stdout shows what the tool wrote to stdout, and Scaffold's lines ({_s257_shown()})")
 _s257_filter(stream="stderr")
-check(_s257_shown() == ["err one", "mixed", "WARN two"],
-      f"257b: stderr shows only what the tool wrote to stderr ({_s257_shown()})")
+check(_s257_shown() == ["$ tool --go", "err one", "mixed", "WARN two",
+                        "--- Process exited with code 0 ---"],
+      f"257b: stderr shows what the tool wrote to stderr, and Scaffold's lines ({_s257_shown()})")
 
 # 257c: a text filter matches any line, case-insensitively like the output search
 _s257_filter(text="TWO")
@@ -36461,13 +36470,23 @@ check(_s257_row_hidden() is False, "257j: the row stays after Clear while a filt
 _s257_filter()
 check(_s257_row_hidden() is True, "257j: and hides once the filter is cleared")
 
-# 257k: a real run: stdout and stderr lines are told apart
+# 257k: a real run: stdout and stderr lines are told apart, and the exit line shows under both
 _s257_win._on_run_stop()
 _s257_wait_process()
+_s257_exit = "--- Process exited with code 0 ---"
+
+
+def _s257_tool_lines():
+    """The shown lines the tool printed (the command echo also contains 'real-', mid-line)."""
+    return [line for line in _s257_shown() if line.startswith("real-")]
+
+
 _s257_filter(stream="stderr")
-check(_s257_shown() == ["real-err"], f"257k: a run's stderr ({_s257_shown()})")
+check(_s257_tool_lines() == ["real-err"] and _s257_exit in _s257_shown(),
+      f"257k: a run's stderr, and Scaffold's exit line ({_s257_shown()})")
 _s257_filter(stream="stdout")
-check(_s257_shown() == ["real-out", "real-out2"], f"257k: a run's stdout ({_s257_shown()})")
+check(_s257_tool_lines() == ["real-out", "real-out2"] and _s257_exit in _s257_shown(),
+      f"257k: a run's stdout, and Scaffold's exit line ({_s257_shown()})")
 
 # 257l: Save Output writes every line, not only the filtered ones
 _s257_filter(stream="stderr")
@@ -36484,10 +36503,10 @@ _s257_win._load_tool_path(str(_s257_tool))
 _s257_win._chain_preserve_output = False
 app.processEvents()
 _s257_filter(stream="stderr")
-check(_s257_shown() == ["real-err"],
+check(_s257_tool_lines() == ["real-err"] and _s257_exit in _s257_shown(),
       f"257m: after the form is rebuilt, stderr still finds the earlier stderr ({_s257_shown()})")
 _s257_filter(stream="stdout")
-check(_s257_shown() == ["real-out", "real-out2"],
+check(_s257_tool_lines() == ["real-out", "real-out2"] and _s257_exit in _s257_shown(),
       f"257m: and stdout the earlier stdout ({_s257_shown()})")
 _s257_filter()
 
@@ -38003,6 +38022,1005 @@ for _s272_step_through in (False, True):
             _p2_dock._on_stop_chain()
             app.processEvents()
 
+
+
+# =====================================================================
+# Section 273
+# =====================================================================
+print("\n=== SECTION 273: A dangerous flag typed in Additional Flags is caught too ===")
+import html as _s273_html
+import re as _s273_re
+
+_s273_dir = Path(tempfile.mkdtemp(prefix="scaffold_s273_"))
+_s273_log = _s273_dir / "argv.jsonl"
+_s273_script = _s273_dir / "s273_tool.py"
+_s273_script.write_text(
+    "import json, sys\n"
+    f"with open({str(_s273_log)!r}, 'a', encoding='utf-8') as f:\n"
+    "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n",
+    encoding="utf-8",
+)
+_s273_tool = _s273_dir / "s273t.json"
+_s273_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s273t", "binary": sys.executable,
+    "description": "Section 273 test tool",
+    "arguments": [
+        {"name": "Launch", "flag": "-c", "type": "string",
+         "default": f"import runpy; runpy.run_path({str(_s273_script)!r}, run_name='__main__')"},
+        {"name": "Label", "flag": "--label", "type": "string"},
+        {"name": "Force", "flag": "--force", "short_flag": "-f", "type": "boolean", "dangerous": True},
+        {"name": "Level", "flag": "--level", "type": "string", "separator": "equals", "dangerous": True},
+    ],
+}), encoding="utf-8")
+
+
+def _s273_rows():
+    if not _s273_log.exists():
+        return []
+    rows = [json.loads(line) for line in _s273_log.read_text(encoding="utf-8").splitlines()]
+    _s273_log.unlink()
+    return rows
+
+
+@contextlib.contextmanager
+def _s273_answer(button):
+    asked = []
+    orig = QMessageBox.question
+
+    def _ask(*a, **kw):
+        asked.append(str(a[2]) if len(a) > 2 else "")
+        return button
+
+    QMessageBox.question = _ask
+    try:
+        yield asked
+    finally:
+        QMessageBox.question = orig
+
+
+_s273_YES = QMessageBox.StandardButton.Yes
+_s273_NO = QMessageBox.StandardButton.No
+_s273_win = scaffold.MainWindow(tool_path=str(_s273_tool))
+_s273_form = _s273_win.form
+
+
+def _s273_extra(text, **fields):
+    _s273_form.reset_to_defaults()
+    for flag, value in fields.items():
+        _s273_form._set_field_value((_s273_form.GLOBAL, flag), value)
+    _s273_form.extra_flags_group.setChecked(bool(text))
+    _s273_form.extra_flags_edit.setPlainText(text)
+    _s273_win._update_preview()
+    app.processEvents()
+
+
+def _s273_red_tokens():
+    colors = scaffold.DARK_PREVIEW if scaffold._dark_mode else scaffold.LIGHT_PREVIEW
+    red = colors["dangerous"].lower()
+    out = []
+    for style, text in _s273_re.findall(r'<span style="([^"]*)">([^<]*)</span>',
+                                        _s273_win.preview.toHtml()):
+        m = _s273_re.search(r"color:(#[0-9a-fA-F]{6})", style)
+        if m and m.group(1).lower() == red:
+            out.append(_s273_html.unescape(text))
+    return out
+
+
+# 273a: the flag, its short form and --flag=value are red in the preview and
+# named by the summary; other extra flags aren't
+for _s273_text, _s273_red, _s273_name in [
+        ("--force", ["--force"], "Force"),
+        ("-f", ["-f"], "Force"),
+        ("--level=9", ["--level=9"], "Level"),
+        ("--label x --force", ["--force"], "Force")]:
+    _s273_extra(_s273_text)
+    check(_s273_red_tokens() == _s273_red and _s273_name in _s273_form.dangerous_summary(),
+          f"273a: {_s273_text!r}: red {_s273_red_tokens()!r}, summary {_s273_form.dangerous_summary()!r}")
+_s273_extra("--label --forced")
+check(_s273_red_tokens() == [] and _s273_form.dangerous_summary() == "",
+      f"273a: a safe extra flag isn't caught ({_s273_red_tokens()!r}, {_s273_form.dangerous_summary()!r})")
+
+# 273b: on in the form and typed again in extra flags, it's named once
+_s273_extra("--force", **{"--force": True})
+check(_s273_form.dangerous_summary().count("Force") == 1,
+      f"273b: named once ({_s273_form.dangerous_summary()!r})")
+
+# 273c: a single Run asks; No runs nothing, Yes runs it
+_s273_extra("--force")
+_s273_rows()
+with _s273_answer(_s273_NO) as _s273_asked:
+    _s273_win._on_run_stop()
+    app.processEvents()
+check(len(_s273_asked) == 1 and "--force" in _s273_asked[0] and _s273_win.process is None,
+      f"273c: Run asks first and No runs nothing ({_s273_asked!r})")
+with _s273_answer(_s273_YES) as _s273_asked:
+    _s273_win._on_run_stop()
+    _s273_deadline = time.time() + 30
+    while (_s273_win.process is not None
+           and _s273_win.process.state() != QProcess.ProcessState.NotRunning
+           and time.time() < _s273_deadline):
+        app.processEvents()
+        time.sleep(0.01)
+    for _ in range(20):
+        app.processEvents()
+_s273_r = _s273_rows()
+check(len(_s273_asked) == 1 and _s273_r and _s273_r[0][-1] == "--force",
+      f"273c: Yes runs it ({_s273_asked!r}, {_s273_r!r})")
+
+
+# 273d: a cascade step whose preset holds it in _extra_flags asks in the GUI
+# and is refused headless without --allow-dangerous
+def _s273_cascade(extra):
+    preset = _s273_dir / "p1.json"
+    preset.write_text(json.dumps({"_format": "scaffold_preset", "_tool": "s273t",
+                                  "--label": "s1", "_extra_flags": extra}), encoding="utf-8")
+    return {"_format": "scaffold_cascade", "name": "s273", "loop_mode": False,
+            "stop_on_error": False, "variables": [],
+            "steps": [{"tool": str(_s273_tool), "delay": 0, "captures": [], "preset": str(preset)}]}
+
+
+_s273_dock = _s273_win.cascade_dock
+_s273_dock._import_cascade_data(_s273_cascade("--force"))
+_s273_rows()
+with _s273_answer(_s273_NO) as _s273_asked, _patch_qmb("warning"), _patch_qmb("critical"):
+    _s273_dock._on_run_chain()
+    _s273_deadline = time.time() + 60
+    while _s273_dock._chain_state != scaffold.CHAIN_IDLE and time.time() < _s273_deadline:
+        app.processEvents()
+        time.sleep(0.01)
+check(len(_s273_asked) == 1 and "--force" in _s273_asked[0] and not _s273_rows(),
+      f"273d: the GUI cascade asks before the step, and No runs nothing ({_s273_asked!r})")
+
+_s273_cpath = _s273_dir / "c.json"
+_s273_cpath.write_text(json.dumps(_s273_cascade("--force")), encoding="utf-8")
+for _s273_argv, _s273_want_rc, _s273_want_rows in [
+        (["--run-cascade", str(_s273_cpath)], 2, 0),
+        (["--run-cascade", str(_s273_cpath), "--allow-dangerous"], 0, 1)]:
+    _s273_saved = sys.argv[:]
+    sys.argv = ["scaffold.py", *_s273_argv]
+    _s273_err = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_s273_err):
+            try:
+                scaffold.main()
+                _s273_rc = 0
+            except SystemExit as _s273_exc:
+                _s273_rc = _s273_exc.code if isinstance(_s273_exc.code, int) else 1
+    finally:
+        sys.argv = _s273_saved
+    _s273_r = _s273_rows()
+    check(_s273_rc == _s273_want_rc and len(_s273_r) == _s273_want_rows,
+          f"273d: headless {' '.join(_s273_argv[2:]) or 'without --allow-dangerous'}: "
+          f"exit {_s273_rc}, {len(_s273_r)} run ({_s273_err.getvalue()[-160:]!r})")
+
+_s273_win.close()
+_s273_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s273_dir, ignore_errors=True)
+
+
+# =====================================================================
+# Section 274
+# =====================================================================
+print("\n=== SECTION 274: A cascade step that can't start stops before it asks, and dry run says so ===")
+_s274_dir = Path(tempfile.mkdtemp(prefix="scaffold_s274_"))
+_s274_log = _s274_dir / "argv.jsonl"
+_s274_script = _s274_dir / "s274_tool.py"
+_s274_script.write_text(
+    "import json, sys\n"
+    f"with open({str(_s274_log)!r}, 'a', encoding='utf-8') as f:\n"
+    "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n",
+    encoding="utf-8",
+)
+_s274_tool = _s274_dir / "s274t.json"
+_s274_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s274t", "binary": sys.executable,
+    "description": "Section 274 test tool", "elevated": "optional",
+    "arguments": [
+        {"name": "Launch", "flag": "-c", "type": "string",
+         "default": f"import runpy; runpy.run_path({str(_s274_script)!r}, run_name='__main__')"},
+        {"name": "Label", "flag": "--label", "type": "string"},
+        {"name": "Force", "flag": "--force", "type": "boolean", "dangerous": True},
+    ],
+}), encoding="utf-8")
+_s274_n = [0]
+
+
+def _s274_rows():
+    if not _s274_log.exists():
+        return []
+    rows = [json.loads(line) for line in _s274_log.read_text(encoding="utf-8").splitlines()]
+    _s274_log.unlink()
+    return rows
+
+
+def _s274_cascade(*presets):
+    steps = []
+    for values in presets:
+        _s274_n[0] += 1
+        preset = _s274_dir / f"p{_s274_n[0]}.json"
+        preset.write_text(json.dumps({"_format": "scaffold_preset", "_tool": "s274t", **values}),
+                          encoding="utf-8")
+        steps.append({"tool": str(_s274_tool), "delay": 0, "captures": [], "preset": str(preset)})
+    return {"_format": "scaffold_cascade", "name": "s274", "loop_mode": False,
+            "stop_on_error": False, "variables": [], "steps": steps}
+
+
+def _s274_main(argv):
+    saved = sys.argv[:]
+    sys.argv = ["scaffold.py", *argv]
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                scaffold.main()
+                rc = 0
+            except SystemExit as exc:
+                rc = exc.code if isinstance(exc.code, int) else 1
+    finally:
+        sys.argv = saved
+    return rc, out.getvalue(), err.getvalue()
+
+
+_s274_win = scaffold.MainWindow(tool_path=str(_s274_tool))
+_s274_dock = _s274_win.cascade_dock
+_s274_has_elevation = _s274_win.form.elevation_check is not None
+_s274_orig_find = scaffold._find_elevation_tool
+_s274_bad_quote = {"--label": "s1", "--force": True, "_extra_flags": '--label "x'}
+_s274_no_elev = {"--label": "s1", "--force": True, "_elevated": True}
+_s274_cases = [("unmatched quote in extra flags", _s274_bad_quote, "unmatched")]
+if _s274_has_elevation:
+    _s274_cases.append(("elevation unavailable", _s274_no_elev, "Elevat"))
+else:
+    check(True, "274: elevation cases skipped (Scaffold is already elevated)")
+scaffold._find_elevation_tool = lambda: None
+try:
+    # 274a: GUI cascade: the step stops with the reason, before the
+    # dangerous question, and nothing runs
+    for _s274_what, _s274_values, _s274_why in _s274_cases:
+        _s274_dock._import_cascade_data(_s274_cascade(_s274_values))
+        _s274_rows()
+        _s274_asked = []
+        _s274_orig_q = QMessageBox.question
+        QMessageBox.question = lambda *a, **kw: (_s274_asked.append(a[2] if len(a) > 2 else ""),
+                                                 QMessageBox.StandardButton.Yes)[1]
+        try:
+            with _patch_qmb("warning"), _patch_qmb("critical"):
+                _s274_dock._on_run_chain()
+                _s274_deadline = time.time() + 60
+                while _s274_dock._chain_state != scaffold.CHAIN_IDLE and time.time() < _s274_deadline:
+                    app.processEvents()
+                    time.sleep(0.01)
+        finally:
+            QMessageBox.question = _s274_orig_q
+        _s274_msg = _s274_win.statusBar().currentMessage()
+        check(not _s274_asked and not _s274_rows()
+              and _s274_dock._cascade_finish_status == "error_halted"
+              and "step 1" in _s274_msg and _s274_why in _s274_msg,
+              f"274a: {_s274_what}: stops with the reason, not asked "
+              f"({_s274_asked!r}, {_s274_dock._cascade_finish_status!r}, {_s274_msg!r})")
+
+    # 274b: --dry-run stops at such a step, exits 2, names why, and prints
+    # no command for it
+    for _s274_what, _s274_values, _s274_why in _s274_cases:
+        _s274_c = _s274_dir / "dry.json"
+        _s274_c.write_text(json.dumps(_s274_cascade({"--label": "ok"}, _s274_values)), encoding="utf-8")
+        _s274_rc, _s274_out, _s274_err = _s274_main(["--run-cascade", str(_s274_c), "--dry-run"])
+        check(_s274_rc == 2 and _s274_why in _s274_err and "step 2" in _s274_err
+              and "[dry run] step 1" in _s274_out and "[dry run] step 2" not in _s274_out
+              and not _s274_rows(),
+              f"274b: dry run, {_s274_what}: stops at step 2, exit 2 "
+              f"({_s274_rc}, {_s274_out[-200:]!r}, {_s274_err[-200:]!r})")
+finally:
+    scaffold._find_elevation_tool = _s274_orig_find
+
+# 274c: a step that can start still dry-runs, exit 0
+_s274_c.write_text(json.dumps(_s274_cascade({"--label": "ok"}, {"--label": "two"})), encoding="utf-8")
+_s274_rc, _s274_out, _s274_err = _s274_main(["--run-cascade", str(_s274_c), "--dry-run"])
+check(_s274_rc == 0 and "[dry run] step 2" in _s274_out and not _s274_rows(),
+      f"274c: a cascade that can start still dry-runs ({_s274_rc}, {_s274_err[-200:]!r})")
+
+_s274_win.close()
+_s274_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s274_dir, ignore_errors=True)
+
+
+# =====================================================================
+# Section 275
+# =====================================================================
+print("\n=== SECTION 275: A skipped step's capture says it was skipped, and history shows the skip ===")
+_s275_cap = [{"name": "tok", "source": "stdout", "pattern": r"TOKEN=(\S+)"}]
+_s275_data = _p2_cascade(
+    {"values": {"--label": "one"}},
+    {"values": {"--label": "two", "--say": "TOKEN=abc"}, "captures": _s275_cap,
+     "skip_if": {"exit_code": 0}},
+    {"values": {"--label": "three-{tok}"}},
+)
+
+# 275a: GUI: the unset capture's warning names the skipped step, not "did not match"
+_s275_r = _p2_gui(_s275_data)
+_s275_warn = [l for l in _s275_r["lines"] if "capture 'tok'" in l]
+check(_p2_labels(_s275_r["rows"]) == ["one", "three-"]
+      and len(_s275_warn) == 1 and "step 2, which was skipped" in _s275_warn[0]
+      and "did not match" not in _s275_warn[0],
+      f"275a: GUI warning names the skipped step ({_p2_labels(_s275_r['rows'])!r}, {_s275_warn!r})")
+
+# 275b: with stop_on_error the stop message says so too
+_s275_r = _p2_gui(dict(_s275_data, stop_on_error=True))
+check(_s275_r["status"] == "error_halted"
+      and "capture 'tok' was not set (it comes from step 2, which was skipped)" in _s275_r["message"],
+      f"275b: stop message names the skipped step ({_s275_r['status']!r}, {_s275_r['message']!r})")
+
+# 275c: headless prints the same reason
+_s275_h = _p2_headless(_s275_data)
+check(_s275_h["rc"] == 0 and _p2_labels(_s275_h["rows"]) == ["one", "three-"]
+      and "capture 'tok' comes from step 2, which was skipped" in _s275_h["out"] + _s275_h["err"],
+      f"275c: headless names the skipped step ({_s275_h['rc']}, {_s275_h['err'][-300:]!r})")
+
+# 275d: a step skipped in one pass but run in the next is "did not match"
+# when it runs and misses: the skip doesn't carry over
+_s275_counter = _p2_dir / "s275_counter.txt"
+_s275_loop = _p2_cascade(
+    {"values": {"--label": "one", "--counter": str(_s275_counter), "--fail-times": "1"},
+     "on_error": "continue"},
+    {"values": {"--label": "two", "--say": "nothing"}, "captures": _s275_cap,
+     "run_if": {"exit_code": 0}},
+    {"values": {"--label": "three-{tok}"}},
+    loop_mode=True,
+)
+_s275_h = _p2_headless(_s275_loop, loop=2)
+_s275_text = _s275_h["out"] + _s275_h["err"]
+check(_p2_labels(_s275_h["rows"]) == ["one", "three-", "one", "two", "three-"]
+      and _s275_text.count("capture 'tok' comes from step 2, which was skipped") == 1
+      and "capture 'tok' did not match" in _s275_text,
+      f"275d: the skip is per pass ({_p2_labels(_s275_h['rows'])!r}, {_s275_text[-400:]!r})")
+
+# 275e: Cascade History shows a skipped step as skipped, not as a blank command
+_s275_r = _p2_gui(_s275_data)
+_s275_hist = _p2_win._load_cascade_history()
+_s275_dlg = scaffold.CascadeHistoryDialog(_s275_hist)
+_s275_item = _s275_dlg.tree.topLevelItem(0)
+_s275_texts = [_s275_item.child(i).text(2) for i in range(_s275_item.childCount())]
+check(len(_s275_texts) == 3 and _s275_texts[1] == "(skipped)" and "--label one" in _s275_texts[0],
+      f"275e: history names the skip ({_s275_texts!r})")
+_s275_dlg.close()
+_s275_dlg.deleteLater()
+app.processEvents()
+
+# 275f: headless prints the other capture warnings the output panel shows:
+# a miss hint and a capture that failed
+_s275_warns = _p2_cascade(
+    {"values": {"-c": "print('a'); print('TOKEN=abc')"},
+     "captures": [{"name": "m", "source": "stdout", "pattern": r"^TOKEN=(\S+)$"}]},
+    {"values": {"-c": "import sys; sys.stdout.write('TOKEN=a\\x00b\\n')"},
+     "captures": [{"name": "n", "source": "stdout", "pattern": r"TOKEN=(\S+)"}]},
+)
+_s275_h = _p2_headless(_s275_warns)
+check(_s275_h["rc"] == 0 and "[cascade] capture 'm' did not match: ^ and $" in _s275_h["err"]
+      and "[cascade] capture 'n' failed (" in _s275_h["err"],
+      f"275f: headless prints the miss hint and the failed capture ({_s275_h['rc']}, {_s275_h['err'][-400:]!r})")
+
+
+# =====================================================================
+# Section 276
+# =====================================================================
+print("\n=== SECTION 276: Stopping during a retry wait records the step ===")
+_s276_data = _p2_cascade(
+    {"values": {"--label": "one", "--exit": "1"},
+     "on_error": "retry", "retry_count": 2, "retry_delay": 30},
+    {"values": {"--label": "two"}},
+)
+
+
+def _s276_in_retry_wait(dock):
+    return dock._chain_state == scaffold.CHAIN_LOADING and dock._chain_attempt == 1
+
+
+# 276a: GUI Stop while the retry waits: history keeps the failed step
+_p2_gui(_s276_data, wait=False)
+_s276_deadline = time.time() + 30
+while not _s276_in_retry_wait(_p2_dock) and time.time() < _s276_deadline:
+    app.processEvents()
+    time.sleep(0.01)
+_s276_waiting = _s276_in_retry_wait(_p2_dock)
+_p2_dock._on_stop_chain()
+_s276_entry = _p2_win._load_cascade_history()[0]
+_s276_steps = _s276_entry["steps"]
+check(_s276_waiting and _p2_labels(_p2_rows()) == ["one"] and _s276_entry["status"] == "stopped"
+      and len(_s276_steps) == 1 and _s276_steps[0]["index"] == 0
+      and _s276_steps[0]["error"] == "stopped" and _s276_steps[0].get("attempts") == 1,
+      f"276a: GUI stop in the retry wait records the step ({_s276_waiting}, {_s276_steps!r})")
+
+# 276b: the same with the cascade paused before the retry
+_p2_gui(_s276_data, wait=False)
+_p2_dock._chain_paused = True
+_s276_deadline = time.time() + 30
+while _p2_dock._chain_state != scaffold.CHAIN_PAUSED and time.time() < _s276_deadline:
+    app.processEvents()
+    time.sleep(0.01)
+_s276_paused = _p2_dock._chain_state == scaffold.CHAIN_PAUSED and _p2_dock._chain_attempt == 1
+_p2_dock._on_stop_chain()
+_p2_dock._chain_paused = False
+_s276_steps = _p2_win._load_cascade_history()[0]["steps"]
+check(_s276_paused and len(_s276_steps) == 1 and _s276_steps[0]["error"] == "stopped"
+      and _s276_steps[0].get("attempts") == 1,
+      f"276b: stop while paused before a retry records the step ({_s276_paused}, {_s276_steps!r})")
+
+# 276c: a stop during the retry itself counts both attempts
+_p2_gui(_p2_cascade(
+    {"values": {"--label": "one", "--exit": "1", "--sleep": "3"}, "on_error": "retry", "retry_count": 1},
+    {"values": {"--label": "two"}}), wait=False)
+_s276_deadline = time.time() + 30
+while not (_p2_dock._chain_state == scaffold.CHAIN_RUNNING and _p2_dock._chain_attempt == 1) \
+        and time.time() < _s276_deadline:
+    app.processEvents()
+    time.sleep(0.01)
+_p2_dock._on_stop_chain()
+_s276_deadline = time.time() + 10
+while _p2_win.process is not None and time.time() < _s276_deadline:
+    app.processEvents()
+    time.sleep(0.01)
+_p2_rows()
+_s276_steps = _p2_win._load_cascade_history()[0]["steps"]
+check(len(_s276_steps) == 1 and _s276_steps[0]["error"] == "stopped"
+      and _s276_steps[0].get("attempts") == 2,
+      f"276c: stop during the retry counts both attempts ({_s276_steps!r})")
+
+# 276d: headless Ctrl+C in the retry wait: exit 130, and --summary has the step
+_s276_path = _p2_dir / "s276.json"
+_s276_path.write_text(json.dumps(_s276_data), encoding="utf-8")
+_s276_summary = _p2_dir / "s276_summary.json"
+_s276_runner = scaffold.CascadeHeadlessRunner(str(_s276_path), {}, 1, str(_s276_summary))
+_s276_timer = QTimer()
+_s276_timer.setInterval(20)
+
+
+def _s276_tick():
+    mw = _s276_runner._main_window
+    if mw is not None and _s276_in_retry_wait(mw.cascade_dock):
+        _s276_timer.stop()
+        _s276_runner._on_sigint(2, None)
+
+
+_s276_timer.timeout.connect(_s276_tick)
+_s276_timer.start()
+_s276_err = io.StringIO()
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_s276_err):
+    _s276_rc = _s276_runner.run()
+_s276_timer.stop()
+_p2_rows()
+_s276_sum = json.loads(_s276_summary.read_text(encoding="utf-8")) if _s276_summary.exists() else {}
+_s276_recs = _s276_sum.get("steps", [])
+check(_s276_rc == 130 and len(_s276_recs) == 1 and _s276_recs[0]["error"] == "stopped"
+      and _s276_recs[0].get("attempts") == 1,
+      f"276d: headless Ctrl+C in the retry wait keeps the step ({_s276_rc}, {_s276_recs!r})")
+
+
+# =====================================================================
+# Section 277
+# =====================================================================
+print("\n=== SECTION 277: A Pause is kept when Step changes, and on the last step ===")
+
+
+def _s277_until(cond, timeout=30):
+    deadline = time.time() + timeout
+    while not cond() and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    return cond()
+
+
+def _s277_state(*states):
+    return lambda: _p2_dock._chain_state in states
+
+
+_s277_orig_step = _p2_dock._step_through
+try:
+    # 277a: Pause with Step on, then Step turned off before the next step
+    # loads: the cascade still pauses before step 2
+    _p2_dock._step_through = True
+    _p2_gui(_p2_cascade({"values": {"--label": "one", "--sleep": "2"}, "delay": 3},
+                        {"values": {"--label": "two"}}), wait=False)
+    _s277_until(_s277_state(scaffold.CHAIN_RUNNING))
+    _p2_dock._on_pause_chain()
+    _s277_until(_s277_state(scaffold.CHAIN_LOADING))
+    _p2_dock._step_through = False
+    _s277_held = _s277_until(_s277_state(scaffold.CHAIN_PAUSED, scaffold.CHAIN_IDLE), 15) \
+        and _p2_dock._chain_state == scaffold.CHAIN_PAUSED
+    _s277_rows = _p2_labels(_p2_rows())
+    _s277_msg = _p2_win.statusBar().currentMessage()
+    if _p2_dock._chain_state == scaffold.CHAIN_PAUSED:
+        _p2_dock._on_pause_chain()
+    _s277_until(_s277_state(scaffold.CHAIN_IDLE))
+    _s277_after = _p2_labels(_p2_rows())
+    check(_s277_held and _s277_rows == ["one"] and "before step 2" in _s277_msg
+          and _s277_after == ["two"],
+          f"277a: Pause survives Step being turned off ({_s277_held}, {_s277_rows!r}, "
+          f"{_s277_msg!r}, {_s277_after!r})")
+
+    # 277b: with Step on, a Pause during the last step pauses before the
+    # cascade completes, and Resume completes it
+    _p2_dock._step_through = True
+    _p2_gui(_p2_cascade({"values": {"--label": "one"}},
+                        {"values": {"--label": "two", "--sleep": "2"}}), wait=False)
+    _s277_until(_s277_state(scaffold.CHAIN_PAUSED))  # step-through, before step 2
+    _p2_dock._on_pause_chain()
+    _s277_until(_s277_state(scaffold.CHAIN_RUNNING))
+    _p2_dock._on_pause_chain()
+    _s277_held = _s277_until(_s277_state(scaffold.CHAIN_PAUSED, scaffold.CHAIN_IDLE)) \
+        and _p2_dock._chain_state == scaffold.CHAIN_PAUSED
+    _s277_msg = _p2_win.statusBar().currentMessage()
+    if _p2_dock._chain_state == scaffold.CHAIN_PAUSED:
+        _p2_dock._on_pause_chain()
+    _s277_until(_s277_state(scaffold.CHAIN_IDLE))
+    check(_s277_held and "after its last step" in _s277_msg
+          and _p2_labels(_p2_rows()) == ["one", "two"] and _p2_dock._cascade_finish_status == "completed",
+          f"277b: Step on, Pause on the last step holds ({_s277_held}, {_s277_msg!r}, "
+          f"{_p2_dock._cascade_finish_status!r})")
+
+    # 277c: with Step off, the pause on the last step says so instead of
+    # naming a step that doesn't exist
+    _p2_dock._step_through = False
+    _p2_gui(_p2_cascade({"values": {"--label": "one", "--sleep": "2"}}), wait=False)
+    _s277_until(_s277_state(scaffold.CHAIN_RUNNING))
+    _p2_dock._on_pause_chain()
+    _s277_until(_s277_state(scaffold.CHAIN_PAUSED, scaffold.CHAIN_IDLE))
+    _s277_msg = _p2_win.statusBar().currentMessage()
+    if _p2_dock._chain_state == scaffold.CHAIN_PAUSED:
+        _p2_dock._on_pause_chain()
+    _s277_until(_s277_state(scaffold.CHAIN_IDLE))
+    _p2_rows()
+    check("after its last step" in _s277_msg and "step 2" not in _s277_msg
+          and _p2_dock._cascade_finish_status == "completed",
+          f"277c: Step off, the last-step pause says so ({_s277_msg!r})")
+finally:
+    _p2_dock._step_through = _s277_orig_step
+
+
+# =====================================================================
+# Section 278
+# =====================================================================
+print("\n=== SECTION 278: Step options keep a capture condition no earlier step defines ===")
+
+
+def _s278_dialog(options, earlier):
+    dlg = scaffold.CascadeStepOptionsDialog(options, earlier, 3)
+    return dlg
+
+
+def _s278_accept(dlg):
+    with _patch_qmb("warning") as warns:
+        dlg._on_accept()
+    return dlg.result() == QDialog.DialogCode.Accepted, warns
+
+
+_s278_stale = {"timeout": 5, "skip_if": {"capture": "old", "matches": "x"}}
+
+# 278a: the saved capture is shown as it is, not swapped for the first earlier one
+_s278_d = _s278_dialog(_s278_stale, ["new1", "new2"])
+check(_s278_d.capture_combo.currentText() == "old",
+      f"278a: the stale capture is shown ({_s278_d.capture_combo.currentText()!r})")
+
+# 278b: OK refuses it, naming the capture, and saves nothing
+_s278_ok, _s278_warns = _s278_accept(_s278_d)
+check(not _s278_ok and len(_s278_warns) == 1 and "'old'" in str(_s278_warns[0])
+      and _s278_d.get_options() == {},
+      f"278b: OK refuses a capture no earlier step defines ({_s278_ok}, {_s278_warns!r})")
+
+# 278c: picking an earlier capture saves that one
+_s278_d.capture_combo.setCurrentText("new2")
+_s278_ok, _s278_warns = _s278_accept(_s278_d)
+check(_s278_ok and _s278_d.get_options() == {"timeout": 5, "skip_if": {"capture": "new2", "matches": "x"}},
+      f"278c: a picked capture is saved ({_s278_d.get_options()!r})")
+_s278_d.deleteLater()
+
+# 278d: dropping the condition saves the rest without asking
+_s278_d = _s278_dialog(_s278_stale, ["new1"])
+_s278_d.condition_combo.setCurrentIndex(_s278_d.condition_combo.findData(None))
+_s278_ok, _s278_warns = _s278_accept(_s278_d)
+check(_s278_ok and not _s278_warns and _s278_d.get_options() == {"timeout": 5},
+      f"278d: no condition, no question ({_s278_d.get_options()!r})")
+_s278_d.deleteLater()
+
+# 278e: a capture an earlier step defines is still selected and saved
+_s278_d = _s278_dialog({"run_if": {"capture": "b", "matches": "y"}}, ["a", "b"])
+_s278_ok, _ = _s278_accept(_s278_d)
+check(_s278_d.capture_combo.count() == 2 and _s278_ok
+      and _s278_d.get_options() == {"run_if": {"capture": "b", "matches": "y"}},
+      f"278e: a defined capture is unchanged ({_s278_d.get_options()!r})")
+_s278_d.deleteLater()
+app.processEvents()
+
+
+# =====================================================================
+# Section 279
+# =====================================================================
+print("\n=== SECTION 279: The output filter: a regex that fails later, and Escape in an empty box ===")
+_s279_dir = Path(tempfile.mkdtemp(prefix="scaffold_s279_"))
+_s279_tool = _s279_dir / "s279t.json"
+_s279_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s279t", "binary": sys.executable,
+    "description": "Section 279 test tool",
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string",
+                   "default": "import time; print('waiting', flush=True); time.sleep(20)"}],
+}), encoding="utf-8")
+_s279_win = scaffold.MainWindow(tool_path=str(_s279_tool))
+_s279_win.show()
+_s279_win.activateWindow()
+app.processEvents()
+
+
+def _s279_shown():
+    block, lines = _s279_win.output.document().firstBlock(), []
+    while block.isValid():
+        if block.isVisible() and block.text():
+            lines.append(block.text())
+        block = block.next()
+    return lines
+
+
+def _s279_feed(text):
+    _s279_win._append_to_buffer(text, scaffold.OUTPUT_FG)
+    _s279_win._flush_output()
+    app.processEvents()
+
+
+# 279a: a regex that works, then fails on a later flush (here a worker
+# timeout): every line follows the same rule, not old ones filtered and
+# new ones shown
+_s279_win._clear_output()
+_s279_win._output_filter_regex.setChecked(True)
+_s279_win._output_filter_text.setText(r"^keep")
+_s279_feed("keep1\ndrop1\n")
+_s279_before = _s279_shown()
+_s279_orig_worker = scaffold._run_regex_worker
+scaffold._run_regex_worker = lambda *a, **kw: (False, "the regex took too long", "timeout")
+try:
+    _s279_feed("keep2\ndrop2\n")
+finally:
+    scaffold._run_regex_worker = _s279_orig_worker
+_s279_label = _s279_win._output_filter_label.text()
+check(_s279_before == ["keep1"] and "Regex not used" in _s279_label
+      and _s279_shown() == ["keep1", "drop1", "keep2", "drop2"],
+      f"279a: a regex failing later shows every line ({_s279_before!r}, {_s279_shown()!r}, {_s279_label!r})")
+_s279_win._output_filter_text.setText("")
+_s279_win._output_filter_regex.setChecked(False)
+app.processEvents()
+
+# 279b: Escape in the empty, focused filter box stops a running process,
+# as Escape in the empty field search does; with text it still clears first
+_s279_win._on_run_stop()
+_s279_started = _s279_win.process is not None and _s279_win.process.waitForStarted(5000)
+app.processEvents()
+_s279_box = _s279_win._output_filter_text
+_s279_box.setFocus()
+app.processEvents()
+_s279_focused = _s279_box.hasFocus()
+_s279_win._shortcut_stop()
+app.processEvents()
+check(_s279_started and _s279_focused and _s279_win.run_btn.text() != "Stop",
+      f"279b: Escape in the empty filter box stops the run "
+      f"(started {_s279_started}, focused {_s279_focused}, button {_s279_win.run_btn.text()!r})")
+if _s279_win.process:
+    _s279_win.process.kill()
+    _s279_win.process.waitForFinished(5000)
+app.processEvents()
+
+# 279c: not running, Escape in the empty box still leaves it
+_s279_box.setFocus()
+app.processEvents()
+_s279_win._shortcut_stop()
+app.processEvents()
+check(not _s279_box.hasFocus(), "279c: idle, Escape in the empty filter box leaves the box")
+
+_s279_win.close()
+_s279_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s279_dir, ignore_errors=True)
+
+
+# =====================================================================
+# Section 280
+# =====================================================================
+print("\n=== SECTION 280: Dragging over a path field checks the path once, not on every move ===")
+from PySide6.QtGui import QDragMoveEvent as _S280DragMove
+
+_s280_dir = Path(tempfile.mkdtemp(prefix="scaffold_s280_"))
+_s280_folder = _s280_dir / "folder"
+_s280_folder.mkdir()
+_s280_txt = _s280_dir / "data.txt"
+_s280_txt.write_text("data", encoding="utf-8")
+
+
+def _s280_drag(field, target, path, moves=20):
+    """DragEnter, moves DragMoves and a Drop of path on target; returns
+    (isdir calls, whether each move was accepted)."""
+    mime = _S256MimeData()
+    mime.setUrls([_S256Url.fromLocalFile(str(path))])
+    pos = target.rect().center()
+    calls = []
+    orig_isdir = scaffold.os.path.isdir
+
+    def counting_isdir(p):
+        calls.append(p)
+        return orig_isdir(p)
+
+    scaffold.os.path.isdir = counting_isdir
+    accepted = []
+    try:
+        QApplication.sendEvent(target, _S256DragEnter(
+            pos, Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier))
+        for _ in range(moves):
+            move = _S280DragMove(pos, Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
+                                 Qt.KeyboardModifier.NoModifier)
+            QApplication.sendEvent(target, move)
+            accepted.append(move.isAccepted())
+        QApplication.sendEvent(target, _S256Drop(
+            _S256PointF(pos), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier))
+    finally:
+        scaffold.os.path.isdir = orig_isdir
+    app.processEvents()
+    return len(calls), accepted
+
+
+_s280_file_field = scaffold._PathField(pick_directory=False)
+_s280_dir_field = scaffold._PathField(pick_directory=True)
+
+# 280a: a file dragged over a file field's text box: two checks (enter and
+# drop), every move accepted, and the drop fills it
+_s280_n, _s280_acc = _s280_drag(_s280_file_field, _s280_file_field._line_edit, _s280_txt)
+check(_s280_n <= 2 and all(_s280_acc) and Path(_s280_file_field._line_edit.text()) == _s280_txt,
+      f"280a: file field checks the path {_s280_n} times over 20 moves "
+      f"({sum(_s280_acc)} accepted, {_s280_file_field._line_edit.text()!r})")
+
+# 280b: a folder over a folder field, on the field itself rather than its box
+_s280_n, _s280_acc = _s280_drag(_s280_dir_field, _s280_dir_field, _s280_folder)
+check(_s280_n <= 2 and all(_s280_acc) and Path(_s280_dir_field._line_edit.text()) == _s280_folder,
+      f"280b: folder field checks the path {_s280_n} times ({sum(_s280_acc)} accepted)")
+
+# 280c: the wrong kind is still refused on every move, and nothing is filled
+_s280_dir_field._line_edit.setText("")
+_s280_n, _s280_acc = _s280_drag(_s280_dir_field, _s280_dir_field, _s280_txt)
+check(_s280_n <= 2 and not any(_s280_acc) and _s280_dir_field._line_edit.text() == "",
+      f"280c: a file over a folder field is refused ({_s280_n} checks, {sum(_s280_acc)} accepted)")
+
+_s280_file_field.deleteLater()
+_s280_dir_field.deleteLater()
+app.processEvents()
+shutil.rmtree(_s280_dir, ignore_errors=True)
+
+
+# =====================================================================
+# Section 281
+# =====================================================================
+print("\n=== SECTION 281: Spinners are wide enough for their largest value ===")
+# Styled, as the app always is: the stylesheet's frame and buttons take
+# 8px more than the native style's
+scaffold.apply_theme(False)
+_s281_dir = Path(tempfile.mkdtemp(prefix="scaffold_s281_"))
+_s281_tool = _s281_dir / "s281t.json"
+_s281_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s281t", "binary": "echo",
+    "description": "Section 281 test tool",
+    "arguments": [{"name": "X", "flag": "--x", "type": "string"}],
+}), encoding="utf-8")
+_s281_win = scaffold.MainWindow(tool_path=str(_s281_tool))
+_s281_win.show()
+_s281_win.cascade_dock.show()
+app.processEvents()
+
+
+def _s281_fits(spin):
+    """(fits, text, room, needed): the largest value's text against the room
+    its edit box has inside QLineEdit's 2px margin on each side."""
+    spin.setValue(spin.maximum())
+    app.processEvents()
+    edit = spin.findChild(QLineEdit)
+    needed = edit.fontMetrics().horizontalAdvance(spin.text())
+    room = edit.width() - 4
+    return needed <= room, spin.text(), room, needed
+
+
+def _s281_snug(spin):
+    """(snug, width, spare): the spin box isn't much wider than its largest
+    value needs. Every pixel here widens the minimum window."""
+    _fits, _text, room, needed = _s281_fits(spin)
+    return room - needed <= 12, spin.width(), room - needed
+
+
+_s281_delay = [sp for sp in _s281_win.cascade_dock.findChildren(QSpinBox) if sp.maximum() == 3600]
+_s281_r = _s281_fits(_s281_delay[0]) if _s281_delay else (False, None, 0, 0)
+check(bool(_s281_delay) and _s281_r[0], f"281a: a cascade step's delay shows 3600s whole {_s281_r!r}")
+_s281_r = _s281_fits(_s281_win.timeout_spin)
+check(_s281_r[0], f"281b: the Timeout box shows 99999 whole {_s281_r!r}")
+for _s281_name, _s281_sp in (("delay", _s281_delay[0] if _s281_delay else None),
+                             ("Timeout", _s281_win.timeout_spin)):
+    _s281_r = _s281_snug(_s281_sp) if _s281_sp else (False, 0, 0)
+    check(_s281_r[0], f"281c: the {_s281_name} box isn't wider than its value needs "
+                      f"(width, spare px) {_s281_r!r}")
+_s281_win.timeout_spin.setValue(0)
+for _s281_sp in _s281_delay:
+    _s281_sp.setValue(0)
+
+_s281_win.close()
+_s281_win.deleteLater()
+app.processEvents()
+
+# 281d: the same at half the font size. The Linux and macOS CI fonts are
+# narrower than Windows', and there an 80px floor left 16px spare.
+_s281_font = app.font()
+_s281_small = app.font()
+_s281_small.setPointSizeF(_s281_font.pointSizeF() / 2)
+app.setFont(_s281_small)
+_s281_win = scaffold.MainWindow(tool_path=str(_s281_tool))
+_s281_win.show()
+_s281_win.cascade_dock.show()
+app.processEvents()
+try:
+    _s281_delay = [sp for sp in _s281_win.cascade_dock.findChildren(QSpinBox) if sp.maximum() == 3600]
+    for _s281_name, _s281_sp in (("delay", _s281_delay[0] if _s281_delay else None),
+                                 ("Timeout", _s281_win.timeout_spin)):
+        _s281_r = _s281_fits(_s281_sp) if _s281_sp else (False, None, 0, 0)
+        check(_s281_r[0], f"281d: at half the font size the {_s281_name} box shows its largest value whole {_s281_r!r}")
+        _s281_r = _s281_snug(_s281_sp) if _s281_sp else (False, 0, 0)
+        check(_s281_r[0], f"281d: at half the font size the {_s281_name} box isn't wider than its value needs "
+                          f"(width, spare px) {_s281_r!r}")
+        if _s281_sp:
+            _s281_sp.setValue(0)
+finally:
+    app.setFont(_s281_font)
+    _s281_win.close()
+    _s281_win.deleteLater()
+    app.processEvents()
+shutil.rmtree(_s281_dir, ignore_errors=True)
+
+
+# =====================================================================
+# Section 282
+# =====================================================================
+print("\n=== SECTION 282: A step that can't start is recorded; Escape in the filter box leaves the field search ===")
+_s282_bad = {"--label": "two", "_extra_flags": '--label "x'}
+
+# 282a: GUI: history keeps a failed_to_start row for the step that couldn't start
+_s282_r = _p2_gui(_p2_cascade({"values": {"--label": "one"}}, {"values": _s282_bad}))
+_s282_steps = _p2_win._load_cascade_history()[0]["steps"]
+check(_s282_r["status"] == "error_halted" and "step 2 (p2t) can't start" in _s282_r["message"]
+      and [(st["index"], st.get("error")) for st in _s282_steps] == [(0, None), (1, "failed_to_start")],
+      f"282a: GUI history records the step that couldn't start "
+      f"({[(st['index'], st.get('error')) for st in _s282_steps]!r}, {_s282_r['message']!r})")
+
+# 282f: its row doesn't claim the previous step's command; it never ran one
+check(_s282_steps[-1].get("command") == "" and "--label one" in _s282_steps[0].get("command", ""),
+      f"282f: the refused step's row has no command "
+      f"({[(st['index'], (st.get('command') or '')[-12:]) for st in _s282_steps]!r})")
+
+# 282b: headless --summary records it too
+_s282_h = _p2_headless(_p2_cascade({"values": {"--label": "one"}}, {"values": _s282_bad}))
+_s282_recs = [(r["step_index"], r.get("error")) for r in (_s282_h["summary"] or {}).get("steps", [])]
+check(_s282_h["rc"] == 2 and _s282_recs == [(0, None), (1, "failed_to_start")],
+      f"282b: --summary records the step that couldn't start ({_s282_h['rc']}, {_s282_recs!r})")
+
+# 282c: a retry that can't start keeps the step that already ran and failed.
+# attempts counts the runs made, as a Stop during the retry wait does
+_p2_gui(_p2_cascade({"values": {"--label": "one", "--exit": "1"},
+                     "on_error": "retry", "retry_count": 2, "retry_delay": 2}), wait=False)
+_s282_deadline = time.time() + 30
+while not (_p2_dock._chain_state == scaffold.CHAIN_LOADING and _p2_dock._chain_attempt == 1) \
+        and time.time() < _s282_deadline:
+    app.processEvents()
+    time.sleep(0.01)
+_p2_win.form.extra_flags_group.setChecked(True)
+_p2_win.form.extra_flags_edit.setPlainText('--label "x')
+_p2_wait(_p2_dock)
+_p2_rows()
+_s282_steps = _p2_win._load_cascade_history()[0]["steps"]
+check([(st["index"], st.get("error"), st.get("attempts")) for st in _s282_steps] == [(0, "failed_to_start", 1)]
+      and "--exit 1" in _s282_steps[0].get("command", ""),
+      f"282c: a refused retry keeps the step ({[(st['index'], st.get('error'), st.get('attempts')) for st in _s282_steps]!r})")
+_p2_win.form.extra_flags_edit.setPlainText("")
+_p2_win.form.extra_flags_group.setChecked(False)
+
+# 282d: Escape in the empty, focused filter box doesn't clear the field search
+_s282_win = scaffold.MainWindow(tool_path=str(_p2_tool))
+_s282_win.show()
+_s282_win.activateWindow()
+app.processEvents()
+_s282_win.form._search_bar.setText("lab")
+_s282_win._output_filter_text.setFocus()
+app.processEvents()
+_s282_focused = _s282_win._output_filter_text.hasFocus()
+_s282_win._shortcut_stop()
+app.processEvents()
+check(_s282_focused and _s282_win.form._search_bar.text() == "lab"
+      and not _s282_win._output_filter_text.hasFocus(),
+      f"282d: idle, Escape leaves the filter box and keeps the field search "
+      f"({_s282_focused}, {_s282_win.form._search_bar.text()!r})")
+
+# 282e: the same while a process runs stops it, field search still untouched
+_s282_win.form.fields[(_s282_win.form.GLOBAL, "--sleep")]["widget"].setText("20")
+_s282_win._on_run_stop()
+_s282_started = _s282_win.process is not None and _s282_win.process.waitForStarted(5000)
+_s282_win.form._search_bar.setText("lab")
+_s282_win._output_filter_text.setFocus()
+app.processEvents()
+_s282_win._shortcut_stop()
+app.processEvents()
+check(_s282_started and _s282_win.run_btn.text() != "Stop" and _s282_win.form._search_bar.text() == "lab",
+      f"282e: running, Escape stops it and keeps the field search "
+      f"({_s282_started}, {_s282_win.run_btn.text()!r}, {_s282_win.form._search_bar.text()!r})")
+if _s282_win.process:
+    _s282_win.process.kill()
+    _s282_win.process.waitForFinished(5000)
+app.processEvents()
+_p2_rows()
+_s282_win.close()
+_s282_win.deleteLater()
+app.processEvents()
+
+
+# =====================================================================
+print("\n=== SECTION 283: The output-truncated notice shows under either stream filter ===")
+# =====================================================================
+_s283_win = scaffold.MainWindow(tool_path=str(_ROOT / "tests" / "test_minimal.json"))
+_s283_win.show()
+app.processEvents()
+
+
+def _s283_shown():
+    """The non-empty output lines the panel shows."""
+    block, lines = _s283_win.output.document().firstBlock(), []
+    while block.isValid():
+        if block.isVisible() and block.text():
+            lines.append(block.text())
+        block = block.next()
+    return lines
+
+
+def _s283_split(lines):
+    """(whether the truncated notice is among lines, the other lines)."""
+    notice = [line for line in lines if line.startswith("[output truncated")]
+    return bool(notice), [line for line in lines if line not in notice]
+
+
+def _s283_stream(stream):
+    combo = _s283_win._output_filter_stream
+    combo.setCurrentIndex(combo.findData(stream))
+    app.processEvents()
+
+
+# stdout overflows the buffer cap, then stderr arrives, as a run buffers them
+_s283_orig_cap = scaffold.OUTPUT_BUFFER_MAX_BYTES
+scaffold.OUTPUT_BUFFER_MAX_BYTES = 1024
+try:
+    for _s283_i in range(20):
+        _s283_win._append_to_buffer(f"out {_s283_i:02d} ".ljust(99, "x") + "\n", scaffold.OUTPUT_FG)
+    _s283_win._append_to_buffer("err tail\n", scaffold.COLOR_WARN)
+    _s283_win._flush_output()
+    app.processEvents()
+finally:
+    scaffold.OUTPUT_BUFFER_MAX_BYTES = _s283_orig_cap
+check(_s283_split(_s283_shown())[0], f"283: precondition: the notice is in the panel ({_s283_shown()[:2]})")
+
+# 283a: K3: the notice is Scaffold's own line, not stderr, so a stdout filter keeps it
+_s283_stream("stdout")
+_s283_notice, _s283_rest = _s283_split(_s283_shown())
+check(_s283_notice and _s283_rest and all(line.startswith("out ") for line in _s283_rest),
+      f"283a: stdout shows the notice and only stdout lines ({_s283_shown()[:3]})")
+
+# 283b: a stderr filter shows the notice and the stderr line, no stdout line
+_s283_stream("stderr")
+_s283_notice, _s283_rest = _s283_split(_s283_shown())
+check(_s283_notice and _s283_rest == ["err tail"],
+      f"283b: stderr shows the notice and the stderr line ({_s283_shown()})")
+
+_s283_stream("")
+_s283_win._clear_output()
+_s283_win.close()
+_s283_win.deleteLater()
+app.processEvents()
 
 # =====================================================================
 # Final cleanup
