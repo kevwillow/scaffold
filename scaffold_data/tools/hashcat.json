@@ -1172,9 +1172,9 @@
       "flag": "--segment-size",
       "short_flag": "-c",
       "type": "integer",
-      "description": "Size in MB of the wordlist cache (hashcat 7 and older)",
+      "description": "Size in MB of the wordlist cache (hashcat 7 and older; hashcat default: 32)",
       "required": false,
-      "default": 32,
+      "default": null,
       "choices": null,
       "group": null,
       "depends_on": null,
@@ -1183,7 +1183,7 @@
       "positional": false,
       "validation": null,
       "examples": null,
-      "deprecated": "Removed in hashcat 8.0, which stops with an unknown-option error. Hashcat 7 and older still accept it; on hashcat 8 clear this field before running."
+      "deprecated": "Removed in hashcat 8.0, which stops with an unknown-option error. Hashcat 7 and older still accept it; on hashcat 8 leave this field empty."
     },
     {
       "name": "Bitmap Min",
