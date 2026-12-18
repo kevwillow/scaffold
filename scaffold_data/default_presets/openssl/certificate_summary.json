@@ -1,0 +1,14 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "openssl",
+  "_schema_hash": "419d742c",
+  "_subcommand": "x509",
+  "_description": "Subject, issuer, validity dates, SAN names and SHA-256 fingerprint of a PEM certificate file, without printing the certificate itself. Set Input. macOS's built-in openssl (LibreSSL) has no -ext, so use a Homebrew OpenSSL there",
+  "x509:-noout": true,
+  "x509:-subject": true,
+  "x509:-issuer": true,
+  "x509:-dates": true,
+  "x509:-ext": "subjectAltName",
+  "x509:-fingerprint": true,
+  "x509:-": "sha256"
+}

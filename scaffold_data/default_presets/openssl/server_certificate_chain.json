@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "openssl",
+  "_schema_hash": "419d742c",
+  "_subcommand": "s_client",
+  "_description": "Connect to a TLS server and print every certificate it sends. Set Connect to host:443 and Server Name to the host name. On Windows the run ends about a second after the handshake; on Linux and macOS it may stay open until the server closes the connection, so press Stop once the certificates are printed",
+  "s_client:-showcerts": true,
+  "s_client:-no-interactive": true
+}
