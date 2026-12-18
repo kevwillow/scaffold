@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "grype",
+  "_schema_hash": "4b958eab",
+  "_subcommand": null,
+  "_description": "Scan a folder, image or SBOM and write every finding to grype.json. Type the SOURCE",
+  "--output": "json=grype.json"
+}

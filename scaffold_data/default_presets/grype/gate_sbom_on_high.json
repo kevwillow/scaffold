@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "grype",
+  "_schema_hash": "4b958eab",
+  "_subcommand": null,
+  "_description": "Scan the SBOM in sbom.syft.json (from syft's sbom_for_grype preset) and exit 2 if any high or critical vulnerability is found; 0 means none",
+  "--fail-on": "high",
+  "SOURCE": "sbom:sbom.syft.json"
+}
