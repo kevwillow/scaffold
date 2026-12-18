@@ -1,0 +1,61 @@
+{
+  "_format": "scaffold_cascade",
+  "name": "Web application recon",
+  "description": "Recon of one web server: nmap finds open web ports and the server software on each (nmap_web.txt), Nikto checks for misconfiguration and information disclosure (nikto_quick.json, at most 30 minutes), and Gobuster looks for common files and folders (gobuster_dir.txt). Type the host for nmap, the host or URL for Nikto, the base URL for Gobuster, and pick a wordlist (SecLists' Discovery/Web-Content/common.txt is a good start). Every step runs even if one fails. Files land in the folder Scaffold was started from. On Windows Nikto needs Perl and a nikto.cmd wrapper on Scaffold's PATH (see the Nikto schema). Only scan what you're authorized to test.",
+  "loop_mode": false,
+  "stop_on_error": false,
+  "variables": [
+    {
+      "name": "Host (nmap)",
+      "flag": "TARGET",
+      "type_hint": "string",
+      "apply_to": [
+        0
+      ]
+    },
+    {
+      "name": "Host or URL (Nikto)",
+      "flag": "-host",
+      "type_hint": "string",
+      "apply_to": [
+        1
+      ]
+    },
+    {
+      "name": "Base URL (Gobuster)",
+      "flag": "dir:--url",
+      "type_hint": "string",
+      "apply_to": [
+        2
+      ]
+    },
+    {
+      "name": "Wordlist (Gobuster)",
+      "flag": "dir:--wordlist",
+      "type_hint": "string",
+      "apply_to": [
+        2
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "tool": "tools/nmap.json",
+      "preset": "presets/nmap/web_service_scan.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/nikto.json",
+      "preset": "presets/Nikto/quick_headers_and_misconfig.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/gobuster.json",
+      "preset": "presets/Gobuster/dir_common_wordlist.json",
+      "delay": 0,
+      "captures": []
+    }
+  ]
+}
