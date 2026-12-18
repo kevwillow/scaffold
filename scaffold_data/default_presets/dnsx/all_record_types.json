@@ -1,0 +1,17 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "dnsx",
+  "_schema_hash": "712f7be5",
+  "_subcommand": null,
+  "_description": "A, AAAA, CNAME, NS, MX, TXT and CAA records with their values for each host. Type a domain (or several, comma-separated) or pick a host file as List",
+  "-a": true,
+  "-aaaa": true,
+  "-cname": true,
+  "-ns": true,
+  "-mx": true,
+  "-txt": true,
+  "-caa": true,
+  "-resp": true,
+  "-silent": true,
+  "-no-color": true
+}

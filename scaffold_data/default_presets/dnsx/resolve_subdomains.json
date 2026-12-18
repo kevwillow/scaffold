@@ -1,0 +1,13 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "dnsx",
+  "_schema_hash": "712f7be5",
+  "_subcommand": null,
+  "_description": "Resolve every host in subdomains.txt (subfinder's output) and append host [IP] lines to dnsx_resolved.txt; names that don't resolve are left out",
+  "-list": "subdomains.txt",
+  "-a": true,
+  "-resp": true,
+  "-silent": true,
+  "-no-color": true,
+  "-output": "dnsx_resolved.txt"
+}
