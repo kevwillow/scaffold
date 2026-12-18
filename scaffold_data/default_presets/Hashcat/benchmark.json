@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "Hashcat",
+  "_schema_hash": "06a6838a",
+  "_subcommand": null,
+  "_description": "Benchmark this machine's devices on hashcat's default set of hash modes; no hashes or wordlist needed. Set Hash Type to benchmark one mode only. On hashcat 8 clear Segment Size first",
+  "--benchmark": true
+}
