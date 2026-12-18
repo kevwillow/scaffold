@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "subfinder",
+  "_schema_hash": "023fe43e",
+  "_subcommand": null,
+  "_description": "Keep only subdomains that resolve, with their IPs, as JSON Lines in subdomains.jsonl",
+  "-active": true,
+  "-ip": true,
+  "-json": true,
+  "-output": "subdomains.jsonl"
+}
