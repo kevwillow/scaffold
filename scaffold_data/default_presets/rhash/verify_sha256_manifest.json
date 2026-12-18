@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "rhash",
+  "_schema_hash": "c261f5bb",
+  "_subcommand": null,
+  "_description": "Verify a sha256sum-format checksum file: exits 1 if any file is missing or doesn't match. Pick the checksum file as FILE. Relative paths inside it are looked up from the folder Scaffold was started in",
+  "--check": true,
+  "--sha256": true
+}
