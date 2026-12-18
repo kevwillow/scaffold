@@ -38848,6 +38848,33 @@ for _s281_sp in _s281_delay:
 _s281_win.close()
 _s281_win.deleteLater()
 app.processEvents()
+
+# 281d: the same at half the font size. The Linux and macOS CI fonts are
+# narrower than Windows', and there an 80px floor left 16px spare.
+_s281_font = app.font()
+_s281_small = app.font()
+_s281_small.setPointSizeF(_s281_font.pointSizeF() / 2)
+app.setFont(_s281_small)
+_s281_win = scaffold.MainWindow(tool_path=str(_s281_tool))
+_s281_win.show()
+_s281_win.cascade_dock.show()
+app.processEvents()
+try:
+    _s281_delay = [sp for sp in _s281_win.cascade_dock.findChildren(QSpinBox) if sp.maximum() == 3600]
+    for _s281_name, _s281_sp in (("delay", _s281_delay[0] if _s281_delay else None),
+                                 ("Timeout", _s281_win.timeout_spin)):
+        _s281_r = _s281_fits(_s281_sp) if _s281_sp else (False, None, 0, 0)
+        check(_s281_r[0], f"281d: at half the font size the {_s281_name} box shows its largest value whole {_s281_r!r}")
+        _s281_r = _s281_snug(_s281_sp) if _s281_sp else (False, 0, 0)
+        check(_s281_r[0], f"281d: at half the font size the {_s281_name} box isn't wider than its value needs "
+                          f"(width, spare px) {_s281_r!r}")
+        if _s281_sp:
+            _s281_sp.setValue(0)
+finally:
+    app.setFont(_s281_font)
+    _s281_win.close()
+    _s281_win.deleteLater()
+    app.processEvents()
 shutil.rmtree(_s281_dir, ignore_errors=True)
 
 
