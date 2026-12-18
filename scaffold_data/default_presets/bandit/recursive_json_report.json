@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "bandit",
+  "_schema_hash": "5d751f39",
+  "_subcommand": null,
+  "_description": "Scan a Python project folder for medium and high severity issues and save them as JSON in bandit-report.json. Exit code 1 means issues were found. Set Target to the project folder",
+  "--recursive": true,
+  "--severity-level": "medium",
+  "--format": "json",
+  "--output": "bandit-report.json"
+}

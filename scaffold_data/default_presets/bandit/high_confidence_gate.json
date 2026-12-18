@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "bandit",
+  "_schema_hash": "5d751f39",
+  "_subcommand": null,
+  "_description": "Fail (exit 1) only on medium or high severity issues that Bandit is highly confident about, with a plain-text list in the log. Set Target to the project folder",
+  "--recursive": true,
+  "--severity-level": "medium",
+  "--confidence-level": "high",
+  "--format": "txt"
+}

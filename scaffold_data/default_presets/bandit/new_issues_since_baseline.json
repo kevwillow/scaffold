@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "bandit",
+  "_schema_hash": "5d751f39",
+  "_subcommand": null,
+  "_description": "Report only issues that aren't in an earlier JSON report, saved in bandit-new.json. Set Baseline to a report from the recursive JSON preset and Target to the project folder",
+  "--recursive": true,
+  "--format": "json",
+  "--output": "bandit-new.json"
+}
