@@ -8,7 +8,7 @@ Scaffold: Your CLI Tools, but with Buttons
 ![Lines of Code](https://img.shields.io/badge/lines-15%2C000%2B-informational)
 ![Tests](https://img.shields.io/badge/tests-4%2C747%20assertions-brightgreen)
 ![Test Suites](https://img.shields.io/badge/test%20suites-6-brightgreen)
-![Bundled Tools](https://img.shields.io/badge/bundled%20tools-35%20schemas-orange)
+![Bundled Tools](https://img.shields.io/badge/bundled%20tools-66%20schemas-orange)
 ![No Shell](https://img.shields.io/badge/shell%3DTrue-never-critical)
 ![Fully Offline](https://img.shields.io/badge/network-fully%20offline-success)
 ![License](https://img.shields.io/badge/license-AGPL%20v3-blue)
@@ -19,7 +19,7 @@ When a tool fits the flag/positional/subcommand model and the schema describes i
 
 Nothing runs through a shell. Every command goes through PySide6's QProcess with its arguments passed as a list, so there's never a command string for anything to parse. Pipes, semicolons and backticks in a schema or in user input stay literal characters, because no shell ever sees them, and an injected `; rm -rf ~` has nothing to run in. The security suite (377 assertions) checks this, and you can run it yourself with `python tests/test_security.py`. Output streams into the app live, a history window keeps past runs, and you can copy or save any output.
 
-You don't need a famous tool for this to be useful. If your team has a deploy script, a migration tool or a build script with 30 flags nobody remembers, write a schema for it and everyone gets a GUI. Big tools work too. The bundled curl schema has 271 arguments.
+You don't need a famous tool for this to be useful. If your team has a deploy script, a migration tool or a build script with 30 flags nobody remembers, write a schema for it and everyone gets a GUI. Big tools work too. The bundled curl schema has 276 arguments.
 
 Tools don't have to be on your system PATH either. Add folders under File > Custom PATH Directories and Scaffold searches them both when it checks whether a tool is installed and when it launches it. That's handy for unzipped release archives, script collections or per-project tool folders. Settings persist between sessions, and in portable mode they're stored in `scaffold.ini` next to the app.
 
@@ -141,7 +141,7 @@ so a throwaway profile never touches your real ones.
 - **Windows, macOS or Linux.** I develop and test mostly on Windows, and the automated test suites also run on Linux. macOS has had the least testing, so if you hit something platform-specific, please open an issue.
 - **Python 3.10 or newer.** Check with `python --version`.
 - **The CLI tool itself.** Scaffold builds a GUI for tools that are already installed. To use the nmap schema, you need nmap installed and on your PATH (or in a Custom PATH directory).
-- **A schema for the tool.** Scaffold ships with schemas for 27 tools in `scaffold_data/tools/` (`pandoc` and `yt-dlp` are still experimental), plus example cascades in `cascades/`. To add your own, see [Creating Tool Schemas](#creating-tool-schemas).
+- **A schema for the tool.** Scaffold ships with schemas for 66 tools in `scaffold_data/tools/` (`pandoc` and `yt-dlp` are still experimental), plus example cascades in `cascades/`. To add your own, see [Creating Tool Schemas](#creating-tool-schemas).
 
 ### Install and Run
 
@@ -407,7 +407,7 @@ A regex capture searches the last 64 KB of its stream. As in Python, `^` and `$`
 
 **Dry run** shows each step's command, with passwords masked and its options listed, without running anything. A capture shows as its `{name}`, because nothing has run to fill it, and conditions are left for the real run. A step that couldn't run, such as one with a missing preset or an empty required field, stops the dry run as it would stop a run. **Step** turns on step-through: the cascade pauses before every step after the first, with that step loaded in the form so you can check its command, and Resume runs it. You can turn it off at a pause to let the rest run. Step-through is a setting, not part of the cascade file, and a headless run ignores it.
 
-You can save, load, import, export and delete cascade files from the sidebar, and the sidebar remembers its state between sessions. Cascades run through the same list-based QProcess pipeline as single runs, with no shell involved and the same security guarantees. Eight example cascades come in the repo's `cascades/` folder: `recon_basic`, `ping_then_nmap`, `cascade_archive_playlist`, `cascade_pandoc_dual_output`, `cascade_ssh_scp`, `cascade_nmap_ncat`, `security_external_surface` (subfinder → httpx → nuclei on a domain) and `security_tls_vuln_check` (sslyze, then nuclei, on one host).
+You can save, load, import, export and delete cascade files from the sidebar, and the sidebar remembers its state between sessions. Cascades run through the same list-based QProcess pipeline as single runs, with no shell involved and the same security guarantees. Seventeen example cascades come in the repo's `cascades/` folder: `recon_basic`, `ping_then_nmap`, `cascade_archive_playlist`, `cascade_pandoc_dual_output`, `cascade_ssh_scp` and `cascade_nmap_ncat`, plus eleven for security work: `security_external_surface` (subfinder → httpx → nuclei on a domain), `security_tls_vuln_check` (sslyze, then nuclei, on one host), `security_domain_posture` (rdap → dnsx → sslyze → curl), `security_web_app_recon` (nmap → nikto → gobuster), `security_repo_check` (gitleaks → osv-scanner → trivy), `security_sbom_vuln_gate` (syft → grype), `security_vendor_download_check` (openssl hash → gpg signature check → syft → grype), `security_file_triage` (gpg hash → exiftool → floss → yara-x), `security_pcap_triage` (capinfos, then tshark three times), `security_windows_event_logs` (rhash → hayabusa → chainsaw) and `security_evidence_preservation` (rhash → tar → age → openssl hash).
 
 Saved cascades can also run without the GUI. See [Running cascades headless](#running-cascades-headless).
 
@@ -441,7 +441,7 @@ The main use is script-based tools. Write a schema with `"binary": "myscript.py"
 - **Format markers**: the `_format` key keeps you from loading a preset as a tool schema (or the other way around), with a clear error message if you try
 - **Bundled example schema**: `scaffold_data/tools/example.json` uses every feature in one file
 - **Portable mode**: put `portable.txt` next to `scaffold.py` to keep every setting in a local INI file instead of the system registry, so you can run from a USB drive with a fully isolated configuration
-- **Bundled tool schemas**: aircrack-ng, airodump-ng, ansible (4 tools), curl, docker (3 tools), ffmpeg, ffuf, find, git, gobuster, hashcat, httpx, ncat, nikto, nmap, nuclei, openclaw, ping, rsync, scp, ssh, sslyze, subfinder, tar, testssl.sh, trivy and wget. Some haven't had much testing yet, so bug reports and contributions are welcome. Several come with presets under `default_presets/`, which get copied into your `presets/` folder the first time you open the tool. Right now that's `ffuf`, `find`, `httpx`, `ncat`, `nmap`, `nuclei`, `rsync`, `scp`, `ssh`, `sslyze`, `subfinder`, `tar`, `testssl.sh`, `trivy` and `wget`
+- **Bundled tool schemas**: age, aircrack-ng, airodump-ng, ansible (4 tools), bandit, capinfos, chainsaw, cosign, curl, dnsx, docker (3 tools), duckdb, editcap, exiftool, ffmpeg, ffuf, find, floss, git, gitleaks, gobuster, gpg, grype, hashcat, hayabusa, httpx, jq, mergecap, miller (mlr), ncat, nikto, nmap, nuclei, openclaw, openssl, osqueryi, osv-scanner, ping, pip-audit, rdap, rhash, ripgrep (rg), rsync, scp, semgrep, ssh, sslyze, subfinder, suricata, syft, tar, testssl.sh, trivy, tshark, volatility3 (vol), wget, yara-x (yr) and yq. The security tools were picked because each has an official build for Windows, Linux and macOS under the same command name; where a download has to be renamed or a folder added to Scaffold's PATH, the schema's description says so. Some haven't had much testing yet, so bug reports and contributions are welcome. Most come with presets under `default_presets/`, which get copied into your `presets/` folder the first time you open the tool. Right now that's every schema except aircrack-ng, airodump-ng, ansible, docker, ffmpeg, git, openclaw, ping and the example schema
 - **Experimental schemas**: `pandoc.json` and `yt-dlp.json` are newer and still experimental. Their example presets are under `default_presets/pandoc/` and `default_presets/yt-dlp/` (copied into your `presets/` folder the first time you open them), and the example cascades are `cascades/cascade_pandoc_dual_output.json` and `cascades/cascade_archive_playlist.json`. Expect some rough edges, and please report anything you run into
 
 ---
