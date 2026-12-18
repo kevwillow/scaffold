@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "gitleaks",
+  "_schema_hash": "66840a97",
+  "_subcommand": "dir",
+  "_description": "Look for secrets in the files under a folder, ignoring git history, with each secret fully redacted in the report gitleaks_files.json. Exits 1 if anything is found. Pick the folder as PATH",
+  "--no-banner": true,
+  "--report-path": "gitleaks_files.json",
+  "--report-format": "json",
+  "--redact": 100
+}
