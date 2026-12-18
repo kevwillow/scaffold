@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "capinfos",
+  "_schema_hash": "294ba6b6",
+  "_subcommand": null,
+  "_description": "Everything capinfos knows about a capture: format, packet count, sizes, time span, data rates, comments and SHA-256 hashes. Pick FILE",
+  "-A": true
+}
