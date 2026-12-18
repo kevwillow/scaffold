@@ -9487,7 +9487,7 @@ class CascadeSidebar(QDockWidget):
         delay_spin.setValue(saved_delay)
         delay_spin.setSuffix("s")
         delay_spin.setSingleStep(1)
-        delay_spin.setFixedWidth(max(80, _spin_fit_width(delay_spin)))
+        delay_spin.setFixedWidth(_spin_fit_width(delay_spin))
         delay_spin.setToolTip("Delay after this step (seconds). 0 = no delay.")
         delay_spin.valueChanged.connect(lambda val, b=main_btn: self._on_delay_changed(self._slot_buttons.index(b), val))
         delay_row.addWidget(delay_spin)
@@ -13649,7 +13649,7 @@ class MainWindow(QMainWindow):
         self.timeout_spin = QSpinBox()
         self.timeout_spin.setRange(0, 99999)
         self.timeout_spin.setToolTip("Auto-kill after N seconds (0 = no timeout)")
-        self.timeout_spin.setFixedWidth(max(80, _spin_fit_width(self.timeout_spin)))
+        self.timeout_spin.setFixedWidth(_spin_fit_width(self.timeout_spin))
         self.timeout_spin.valueChanged.connect(self._on_timeout_changed)
         action_bar.addWidget(self.timeout_spin)
 
