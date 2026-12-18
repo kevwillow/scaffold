@@ -2,7 +2,7 @@
   "_format": "scaffold_schema",
   "tool": "testssl.sh",
   "binary": "testssl.sh",
-  "description": "Checks a server's TLS/SSL service on any port: protocols, ciphers, certificate, HTTP headers and known vulnerabilities (documents testssl.sh 3.2.x stable).",
+  "description": "Checks a server's TLS/SSL service on any port: protocols, ciphers, certificate, HTTP headers and known vulnerabilities (documents testssl.sh 3.2.x stable). A bash script: it runs on Linux and macOS, and on Windows only through WSL, MSYS2 or Cygwin (Scaffold can't start a .sh file on Windows); sslyze covers the same ground natively.",
   "elevated": null,
   "subcommands": null,
   "_coverage": "partial: [--debug (man page: only useful for debugging)]",
