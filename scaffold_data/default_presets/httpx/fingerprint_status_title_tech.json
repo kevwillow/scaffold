@@ -1,0 +1,14 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "httpx",
+  "_schema_hash": "5c84a313",
+  "_subcommand": null,
+  "_description": "For each host in hosts.txt: status code, page title, web server and detected technologies, following redirects, saved to httpx_fingerprint.txt",
+  "-list": "hosts.txt",
+  "-status-code": true,
+  "-title": true,
+  "-web-server": true,
+  "-tech-detect": true,
+  "-follow-redirects": true,
+  "-output": "httpx_fingerprint.txt"
+}

@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "httpx",
+  "_schema_hash": "5c84a313",
+  "_subcommand": null,
+  "_description": "Probe every host in subdomains.txt and save the ones that answer HTTP(S), as URLs, to live_hosts.txt (the external-surface cascade's second step)",
+  "-list": "subdomains.txt",
+  "-silent": true,
+  "-output": "live_hosts.txt"
+}
