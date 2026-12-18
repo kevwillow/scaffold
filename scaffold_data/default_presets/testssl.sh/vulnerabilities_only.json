@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "testssl.sh",
+  "_schema_hash": "ef2728ff",
+  "_subcommand": null,
+  "_description": "Only the vulnerability checks (Heartbleed, ROBOT, POODLE, ...), without the banner or keypress prompts; the TLS cascade's first step",
+  "--vulnerable": true,
+  "--warnings": "batch",
+  "--quiet": true
+}
