@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "editcap",
+  "_schema_hash": "1158f719",
+  "_subcommand": null,
+  "_description": "Split a capture into files that each cover 5 minutes, named slice_00000_<time>.pcapng and so on. Pick the capture as INFILE",
+  "-i": 300,
+  "OUTFILE": "slice.pcapng"
+}

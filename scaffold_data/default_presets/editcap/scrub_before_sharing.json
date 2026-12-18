@@ -1,0 +1,13 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "editcap",
+  "_schema_hash": "1158f719",
+  "_subcommand": null,
+  "_description": "Copy a capture to scrubbed.pcapng without its decryption secrets, name-resolution records, process info and comments, before sending it outside the team. Pick the capture as INFILE",
+  "--discard-all-secrets": true,
+  "--discard-name-resolution": true,
+  "--discard-process-info": true,
+  "--discard-capture-comment": true,
+  "--discard-packet-comments": true,
+  "OUTFILE": "scrubbed.pcapng"
+}
