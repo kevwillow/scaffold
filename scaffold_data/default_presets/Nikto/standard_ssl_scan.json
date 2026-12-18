@@ -1,0 +1,17 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "Nikto",
+  "_schema_hash": "26afcc4d",
+  "_subcommand": null,
+  "_description": "Full scan of an HTTPS site (port 443) with an HTML report in nikto_ssl.htm, stopping after an hour, with no prompts and no version check sent out. Set Host to the host name or IP",
+  "-ssl": true,
+  "-output": "nikto_ssl.htm",
+  "-Format": [
+    "htm"
+  ],
+  "-ask": "no",
+  "-maxtime": "1h",
+  "-nointeractive": true,
+  "-nocheck": true,
+  "-Option": "PROMPTS=no"
+}

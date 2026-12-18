@@ -1,0 +1,17 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "Nikto",
+  "_schema_hash": "26afcc4d",
+  "_subcommand": null,
+  "_description": "Quicker scan for misconfiguration, information disclosure and software identification, with a JSON report in nikto_quick.json, stopping after 30 minutes, with no prompts. Set Host to a URL or host name",
+  "-output": "nikto_quick.json",
+  "-Format": [
+    "json"
+  ],
+  "-Tuning": "23b",
+  "-ask": "no",
+  "-maxtime": "30m",
+  "-nointeractive": true,
+  "-nocheck": true,
+  "-Option": "PROMPTS=no"
+}
