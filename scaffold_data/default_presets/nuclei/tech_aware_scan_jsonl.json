@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "nuclei",
+  "_schema_hash": "55faaa7e",
+  "_subcommand": null,
+  "_description": "Detect each host's technologies in hosts.txt and run only the templates for them, writing JSON Lines findings to nuclei_results.jsonl",
+  "-list": "hosts.txt",
+  "-automatic-scan": true,
+  "-jsonl": true,
+  "-output": "nuclei_results.jsonl"
+}

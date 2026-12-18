@@ -1,0 +1,15 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "nuclei",
+  "_schema_hash": "55faaa7e",
+  "_subcommand": null,
+  "_description": "Scan every URL in live_hosts.txt with the default templates, low severity and up, and save findings to nuclei_findings.txt (the external-surface cascade's last step)",
+  "-list": "live_hosts.txt",
+  "-severity": [
+    "low",
+    "medium",
+    "high",
+    "critical"
+  ],
+  "-output": "nuclei_findings.txt"
+}
