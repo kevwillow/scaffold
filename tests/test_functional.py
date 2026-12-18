@@ -32975,8 +32975,11 @@ _s236_close(_s236_win)
 _s236_hc = json.loads((Path(scaffold.__file__).parent / "scaffold_data" / "tools" / "hashcat.json")
                       .read_text(encoding="utf-8"))
 _s236_seg = [a for a in _s236_hc["arguments"] if a["flag"] == "--segment-size"][0]
-check(_s236_seg["default"] == 32,
-      f"236f: hashcat --segment-size defaults to 32 MB ({_s236_seg['default']})")
+check(_s236_seg["default"] is None,
+      f"236f: hashcat --segment-size has no default, since hashcat 8 rejects the flag ({_s236_seg['default']})")
+_s236_hcf = scaffold.ToolForm(scaffold.normalize_tool(_s236_hc))
+check("--segment-size" not in _s236_hcf.build_command()[0],
+      f"236f: an empty hashcat form doesn't send --segment-size ({_s236_hcf.build_command()[0]})")
 
 
 # 236g: a preset value the widget can't hold falls back to the default
