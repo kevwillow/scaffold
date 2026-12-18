@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "yq",
+  "_schema_hash": "4a5447c4",
+  "_subcommand": "eval",
+  "_description": "List the container images a Kubernetes Deployment, DaemonSet or StatefulSet manifest runs, one per line. Pick the manifest as FILE",
+  "eval:EXPRESSION": ".spec.template.spec.containers[].image"
+}
