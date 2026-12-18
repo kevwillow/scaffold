@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "cosign",
+  "_schema_hash": "78d39594",
+  "_subcommand": "verify",
+  "_description": "Check a container image's signature when it was signed from GitHub Actions without a key, and print the result as text. Set Image (preferably by @sha256 digest) and Certificate Identity or Certificate Identity Regexp to the signing workflow",
+  "verify:--certificate-oidc-issuer": "https://token.actions.githubusercontent.com",
+  "verify:--output": "text"
+}
