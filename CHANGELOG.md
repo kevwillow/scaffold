@@ -29,11 +29,10 @@ A release for security teams: 38 new tool schemas, the curl, nmap, hashcat, gobu
   - hashcat's `--spin-damp` and `--backend-devices-keepfree`; `--hccapx-message-pair` is now `--eapol-message-pair`.
   - gobuster's `--verbose`, dns `--showips` and `--showcname`, vhost `--status-codes` and `--status-codes-blacklist`, and `--maxfiles` (now `--max-files`).
   - nmap's `-V` and `-h`, which only print text and exit.
-- **hashcat's `--segment-size` is marked deprecated.** hashcat 8 removed it and stops on it as an unknown option, but the field still defaults to 32 for hashcat 7 and older, so on hashcat 8 clear it before running.
 
 ### Fixed
 
-- **Schemas sent defaults the tools apply anyway, and some of them changed what ran.** An empty hashcat form sent 41 flags, among them `--hash-type 0`, which forced MD5 instead of letting hashcat detect the type. nikto's `-port 80` overrode the port in an `https://` host URL, and its `-ask yes` could stop a scan at a prompt Scaffold can't answer. gobuster's `--status-codes-blacklist 404` made every `dir` run that set `--status-codes` fail. These defaults now live in the descriptions.
+- **Schemas sent defaults the tools apply anyway, and some of them changed what ran.** An empty hashcat form sent 41 flags, among them `--hash-type 0`, which forced MD5 instead of letting hashcat detect the type, and `--segment-size 32`, which hashcat 8 stops on as an unknown option, so every hashcat 8 run failed. `--segment-size` stays in the form, marked deprecated, for hashcat 7 and older. Section 236f. nikto's `-port 80` overrode the port in an `https://` host URL, and its `-ask yes` could stop a scan at a prompt Scaffold can't answer. gobuster's `--status-codes-blacklist 404` made every `dir` run that set `--status-codes` fail. These defaults now live in the descriptions.
 - **A malformed number in a schema stopped Scaffold from starting.** A validation regex with a repeat count past Python's limit (`a{4294967296}`), or a JSON integer longer than 4,300 digits, in a schema in your tools folder raised at startup, and gave a traceback from `--validate`, `--validate-schema` and `--import-schema`. The same values in a capture pattern, the output filter, a preset, a cascade or a saved setting raised instead of being refused. They're all reported as invalid now. Security §21.
 - **A dangerous flag typed in Additional Flags, or saved in a preset's `_extra_flags`, skipped every guard.** It wasn't red in the preview, Run and cascades didn't ask, and `--run-cascade` ran it without `--allow-dangerous`. It's caught now, alone or as `flag=value`. A dangerous short flag inside a combined group such as `-rf` still isn't. Section 273.
 - **A cascade could ask you to confirm a step that then didn't start**, because of unmatched quotes in Additional Flags, an argument a batch file can't take safely, or elevation that isn't available. The step is now checked before the question, and a dry run stops on it as a real run would instead of exiting 0. Its failed-to-start row in history now shows its own command, not the previous step's. Sections 274 and 282.
@@ -51,7 +50,7 @@ A release for security teams: 38 new tool schemas, the curl, nmap, hashcat, gobu
 
 ### Tests
 
-- New functional sections 273–283 and security sections 21–22. Functional 257b, 257k and 257m now expect Scaffold's own lines to stay visible under a stream filter.
+- New functional sections 273–283 and security sections 21–22. Functional 257b, 257k and 257m now expect Scaffold's own lines to stay visible under a stream filter, and 236f expects hashcat's `--segment-size` to have no default and to stay out of an empty form's command.
 
 
 ## [v2.16.0] — 2026-12-16
