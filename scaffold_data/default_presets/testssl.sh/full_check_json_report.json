@@ -3,7 +3,7 @@
   "_tool": "testssl.sh",
   "_schema_hash": "ef2728ff",
   "_subcommand": null,
-  "_description": "testssl.sh's default full check, without keypress prompts, plus a structured JSON report in the current folder named after the host, port and time",
+  "_description": "testssl.sh's default full check, without keypress prompts, plus a structured JSON report in the current folder named after the host, port and time (the TLS cascade's first step)",
   "--warnings": "batch",
   "--jsonfile-pretty": "."
 }

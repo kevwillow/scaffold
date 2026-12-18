@@ -1,0 +1,40 @@
+{
+  "_format": "scaffold_cascade",
+  "name": "TLS and vulnerability check on one host",
+  "description": "Check one host's TLS setup with testssl.sh (protocols, ciphers, certificate, known TLS flaws, plus a JSON report), then scan the same host with nuclei, medium severity and up. Type the host for each step: testssl.sh takes host, host:port or a URL; nuclei a host or URL. testssl.sh exits non-zero on errors or ambiguous results (not on findings), and the nuclei step runs either way. Reports land in the folder Scaffold was started from. Only scan what you're authorized to test.",
+  "loop_mode": false,
+  "stop_on_error": true,
+  "variables": [
+    {
+      "name": "Host (testssl.sh)",
+      "flag": "URI",
+      "type_hint": "string",
+      "apply_to": [
+        0
+      ]
+    },
+    {
+      "name": "Target (nuclei)",
+      "flag": "-target",
+      "type_hint": "string",
+      "apply_to": [
+        1
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "tool": "tools/testssl.sh.json",
+      "preset": "presets/testssl.sh/full_check_json_report.json",
+      "delay": 0,
+      "captures": [],
+      "on_error": "continue"
+    },
+    {
+      "tool": "tools/nuclei.json",
+      "preset": "presets/nuclei/one_target_medium_and_up.json",
+      "delay": 0,
+      "captures": []
+    }
+  ]
+}
