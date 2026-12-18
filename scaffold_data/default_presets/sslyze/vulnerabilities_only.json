@@ -1,0 +1,14 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "sslyze",
+  "_schema_hash": "ecd00a57",
+  "_subcommand": null,
+  "_description": "Only the known-flaw checks (Heartbleed, ROBOT, CCS injection, compression, insecure renegotiation, downgrade protection), with the compliance check off. Type the target",
+  "--heartbleed": true,
+  "--robot": true,
+  "--openssl_ccs": true,
+  "--compression": true,
+  "--reneg": true,
+  "--fallback": true,
+  "--tls_config": "disable"
+}
