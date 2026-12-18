@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "yara-x",
+  "_schema_hash": "d905ebb7",
+  "_subcommand": "scan",
+  "_description": "Scan a folder tree and print one JSON object per file (NDJSON), with rule namespaces, for scripts or a SIEM. Pick RULES and TARGET",
+  "scan:--recursive": 1000,
+  "scan:--output-format": "ndjson",
+  "scan:--print-namespace": true
+}

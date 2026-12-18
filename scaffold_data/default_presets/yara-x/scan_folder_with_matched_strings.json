@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "yara-x",
+  "_schema_hash": "d905ebb7",
+  "_subcommand": "scan",
+  "_description": "Scan a file or a whole folder tree with a rules file or folder, showing each rule's metadata and the matched strings (first 120 characters). Pick RULES and TARGET. A match doesn't change the exit code",
+  "scan:--recursive": 1000,
+  "scan:--print-meta": true,
+  "scan:--print-strings": 120
+}
