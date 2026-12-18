@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "mergecap",
+  "_schema_hash": "b07610d8",
+  "_subcommand": null,
+  "_description": "Join capture parts end to end into joined.pcapng, in the order given, without sorting by time. Pick the first part as INFILE and type the rest in Additional Flags",
+  "-a": true,
+  "-w": "joined.pcapng"
+}
