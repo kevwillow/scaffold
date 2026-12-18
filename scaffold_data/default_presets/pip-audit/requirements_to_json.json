@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "pip-audit",
+  "_schema_hash": "079ded73",
+  "_subcommand": null,
+  "_description": "Check every package in requirements.txt (and what it pulls in) for known vulnerabilities, report in pip_audit.json. Exits 1 if any are found. Resolving runs pip in a throwaway environment, which runs source packages' build scripts",
+  "--requirement": "requirements.txt",
+  "--format": "json",
+  "--output": "pip_audit.json",
+  "--progress-spinner": "off"
+}
