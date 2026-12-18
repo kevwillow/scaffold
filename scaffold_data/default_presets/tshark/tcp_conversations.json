@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "tshark",
+  "_schema_hash": "dfeb582a",
+  "_subcommand": null,
+  "_description": "Every TCP conversation (address and port pairs) with packets, bytes and duration. Pick the capture as Read File",
+  "-q": true,
+  "-z": "conv,tcp"
+}
