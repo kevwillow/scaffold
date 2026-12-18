@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "suricata",
+  "_schema_hash": "3c926db9",
+  "_subcommand": null,
+  "_description": "Check one rules file on its own, treating classtype, reference and app-layer-event problems as errors. Pick the file as Rules File",
+  "-T": true,
+  "--strict-rule-keywords": "all",
+  "-l": "."
+}
