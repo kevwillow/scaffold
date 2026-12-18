@@ -3,6 +3,57 @@
 All notable changes to Scaffold are documented here.
 
 
+## [v2.17.0] — 2026-12-18
+
+A release for security teams: 38 new tool schemas, the curl, nmap, hashcat, gobuster and nikto schemas brought up to date, 137 new presets and eleven security cascades. Every new tool has an official build for Windows, Linux and macOS under the same command name, so its schema, presets and cascades work the same on all three. The release also carries the v2.16.1 bug pass, which was never released on its own: a malformed schema can no longer stop Scaffold from starting, a dangerous flag typed in Additional Flags is caught, and a cascade step that can't start is refused before you're asked to confirm it. Regression checks are in `test_functional.py` §273–§283 and `test_security.py` §21–§22.
+
+### Added
+
+- **38 security tool schemas**, each checked flag by flag against the tool's own source or documentation at the version its description names, and each with presets:
+  - Recon and web: subfinder, dnsx, httpx, nuclei, ffuf and rdap.
+  - TLS, signing and encryption: sslyze, testssl.sh, openssl, gpg, age and cosign.
+  - Code and supply chain: trivy, grype, syft, osv-scanner, gitleaks, semgrep, bandit and pip-audit.
+  - Files and malware: yara-x (`yr`), floss, exiftool and rhash.
+  - Packet captures and IDS: tshark, capinfos, editcap, mergecap and suricata.
+  - Forensics and endpoints: hayabusa, chainsaw, volatility3 (`vol`) and osqueryi.
+  - Data wrangling: jq, yq, miller (`mlr`), duckdb and ripgrep (`rg`).
+
+  Descriptions say where a tool needs care under Scaffold: a release file that has to be renamed, a folder to add to Scaffold's PATH, a value that makes the tool read stdin or ask a question and so wait forever, and what each exit code means. Arguments that disable verification, load code or delete data are marked `dangerous`, and secrets are password fields.
+- **Presets for curl, hashcat, gobuster and nikto**, which had none, and three more for nmap (a TLS cipher audit, the safe vulnerability scripts and a web-port service scan).
+- **Eleven security cascades** in `cascades/`: external surface (subfinder → httpx → nuclei), TLS and vulnerability check (sslyze → nuclei), domain posture (rdap → dnsx → sslyze → curl), web application recon (nmap → nikto → gobuster), code repository check (gitleaks → osv-scanner → trivy), SBOM and vulnerability gate (syft → grype), vendor download acceptance (openssl hash → gpg signature → syft → grype), suspicious file triage (gpg hash → exiftool → floss → yara-x), packet capture triage (capinfos → tshark), Windows event log hunt (rhash → hayabusa → chainsaw) and evidence preservation (rhash → tar → age → openssl hash).
+
+### Changed
+
+- **curl, nmap, hashcat, gobuster and nikto now document curl 8.24.0, nmap 7.993, hashcat 8.1.0, gobuster 3.8.2 and nikto 2.6.1.** Options the tools no longer accept are gone and the ones they added are in. Among the removals:
+  - nikto's `-no404`, `-nocache`, `-update`, `-findonly` and `-Single`. Nikto answers an option it doesn't know by printing its usage and exiting 0 without scanning, so any scan that used one quietly did nothing.
+  - hashcat's `--spin-damp` and `--backend-devices-keepfree`; `--hccapx-message-pair` is now `--eapol-message-pair`.
+  - gobuster's `--verbose`, dns `--showips` and `--showcname`, vhost `--status-codes` and `--status-codes-blacklist`, and `--maxfiles` (now `--max-files`).
+  - nmap's `-V` and `-h`, which only print text and exit.
+- **hashcat's `--segment-size` is marked deprecated.** hashcat 8 removed it and stops on it as an unknown option, but the field still defaults to 32 for hashcat 7 and older, so on hashcat 8 clear it before running.
+
+### Fixed
+
+- **Schemas sent defaults the tools apply anyway, and some of them changed what ran.** An empty hashcat form sent 41 flags, among them `--hash-type 0`, which forced MD5 instead of letting hashcat detect the type. nikto's `-port 80` overrode the port in an `https://` host URL, and its `-ask yes` could stop a scan at a prompt Scaffold can't answer. gobuster's `--status-codes-blacklist 404` made every `dir` run that set `--status-codes` fail. These defaults now live in the descriptions.
+- **A malformed number in a schema stopped Scaffold from starting.** A validation regex with a repeat count past Python's limit (`a{4294967296}`), or a JSON integer longer than 4,300 digits, in a schema in your tools folder raised at startup, and gave a traceback from `--validate`, `--validate-schema` and `--import-schema`. The same values in a capture pattern, the output filter, a preset, a cascade or a saved setting raised instead of being refused. They're all reported as invalid now. Security §21.
+- **A dangerous flag typed in Additional Flags, or saved in a preset's `_extra_flags`, skipped every guard.** It wasn't red in the preview, Run and cascades didn't ask, and `--run-cascade` ran it without `--allow-dangerous`. It's caught now, alone or as `flag=value`. A dangerous short flag inside a combined group such as `-rf` still isn't. Section 273.
+- **A cascade could ask you to confirm a step that then didn't start**, because of unmatched quotes in Additional Flags, an argument a batch file can't take safely, or elevation that isn't available. The step is now checked before the question, and a dry run stops on it as a real run would instead of exiting 0. Its failed-to-start row in history now shows its own command, not the previous step's. Sections 274 and 282.
+- **`--import-schema`** failed on a file name of about 242 bytes or more and named its temp file in the error, and a file called `.json` was imported as `.json.json`. Security §22.
+- **Two command-line modes at once ran one and ignored the other.** `--import-schema x --validate y` exited 0 without importing, and `--run-cascade c --import-schema b` imported b and never ran the cascade. Naming two of `--validate`, `--validate-schema`, `--import-schema` and `--run-cascade` is now an error that names both, exit 1. Security §22.
+- **A headless cascade didn't print capture warnings.** An unset capture became an empty argument without a word, and a failed capture and the "did not match" hints never reached the terminal. They're printed now. Section 275.
+- A capture whose step was skipped said "did not match"; it now says the step was skipped. Cascade History showed a skipped step as a blank row; it now says skipped. Section 275.
+- Stop or Ctrl+C while a step waited for a retry left no record of its failed attempts in history or `--summary`. Section 276.
+- A Pause was lost if Step was turned off before the next step, and a Pause on the last step was dropped. Section 277.
+- When a step condition's capture no longer existed, the step options dialog showed the first earlier capture instead, and OK saved the condition as a test of that one. The dialog now shows the saved capture, and OK refuses it until another is picked. Section 278.
+- **Output filter.** A regex that started failing on a later flush left older lines hidden and newer ones shown; every line shows now. Escape in the empty filter box during a run now stops the run, where it took two presses. A stdout or stderr filter no longer hides Scaffold's own lines: the command echo, cascade separators, the exit line and the "[output truncated]" notice. Sections 257, 279, 282 and 283.
+- The cascade delay and the Timeout spinners were too narrow: 3600 showed as "360" and 99999 was cut off. They're now sized from the current style and font. Section 281.
+- Dragging over the window checked the path on disk on every mouse move; it checks once per drag. Section 280.
+- The README said `--dry-run` exits 0 or 2; a missing tool or preset file exits 1.
+
+### Tests
+
+- New functional sections 273–283 and security sections 21–22. Functional 257b, 257k and 257m now expect Scaffold's own lines to stay visible under a stream filter.
+
+
 ## [v2.16.0] — 2026-12-16
 
 Cascade steps get their own options: a timeout, what a failure does (stop, continue or retry), and a condition that runs or skips them. A cascade can also be stepped through or dry-run first. Arguments marked `dangerous` are now confirmed before they run, schemas can be validated in bulk and imported from the command line, a path can be dropped onto a file or folder field, and the output panel has a filter. The release also fixes the cascade bugs a red-team pass found, mostly in captures and in how values pass between steps. Regression checks are in `test_functional.py` §252–§272 and `test_security.py` §18–§20.

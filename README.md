@@ -6,7 +6,7 @@ Scaffold: Your CLI Tools, but with Buttons
 ![PySide6](https://img.shields.io/badge/GUI-PySide6-41CD52?logo=qt&logoColor=white)
 ![Single File](https://img.shields.io/badge/architecture-single%20file-blue)
 ![Lines of Code](https://img.shields.io/badge/lines-15%2C000%2B-informational)
-![Tests](https://img.shields.io/badge/tests-4%2C747%20assertions-brightgreen)
+![Tests](https://img.shields.io/badge/tests-4%2C916%20assertions-brightgreen)
 ![Test Suites](https://img.shields.io/badge/test%20suites-6-brightgreen)
 ![Bundled Tools](https://img.shields.io/badge/bundled%20tools-66%20schemas-orange)
 ![No Shell](https://img.shields.io/badge/shell%3DTrue-never-critical)
@@ -72,7 +72,7 @@ To upgrade later, run `pipx upgrade scaffold-gui` or `pip install --upgrade scaf
 To install a tagged release straight from GitHub instead:
 
 ```bash
-pipx install git+https://github.com/kevwillow/scaffold.git@v2.16.0
+pipx install git+https://github.com/kevwillow/scaffold.git@v2.17.0
 ```
 
 ### From source (for development)
