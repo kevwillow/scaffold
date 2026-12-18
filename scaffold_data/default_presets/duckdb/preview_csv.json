@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "duckdb",
+  "_schema_hash": "612a3eed",
+  "_subcommand": null,
+  "_description": "Show the first 50 rows of a CSV export as a table. Change alerts.csv in the Command to your file's path (CSV, Parquet and JSON all work)",
+  "-box": true,
+  "-c": "SELECT * FROM 'alerts.csv' LIMIT 50"
+}

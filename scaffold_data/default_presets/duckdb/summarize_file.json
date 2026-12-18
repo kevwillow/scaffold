@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "duckdb",
+  "_schema_hash": "612a3eed",
+  "_subcommand": null,
+  "_description": "Per-column statistics for a file: type, min, max, distinct values, null share. Change alerts.csv in the Command to your file's path",
+  "-box": true,
+  "-c": "SUMMARIZE SELECT * FROM 'alerts.csv'"
+}
