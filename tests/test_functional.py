@@ -27521,6 +27521,12 @@ _s202_assert_fail("202I.8", {"--debug": 1.5}, "--debug",
 _s202_root = _ROOT
 _s202_default_dir = _s202_root / "scaffold_data" / "default_presets"
 _s202_tools_dir = _s202_root / "scaffold_data" / "tools"
+# A preset is filed under its schema's "tool" field, which needn't be the
+# schema's file name ("Gobuster" is gobuster.json). Look the schema up by
+# that field, as the app does: a file-name lookup passes only where the
+# file system ignores case.
+_s202_schema_by_tool = {json.loads(_p.read_text(encoding="utf-8")).get("tool"): _p
+                        for _p in sorted(_s202_tools_dir.glob("*.json"))}
 _s202_failures = []
 _s202_count = 0
 if _s202_default_dir.is_dir():
@@ -27532,8 +27538,8 @@ if _s202_default_dir.is_dir():
             _s202_failures.append((_s202_preset_path, f"parse error: {_s202_exc}"))
             continue
         _s202_tool_name = _s202_preset_data.get("_tool") or _s202_preset_path.parent.name
-        _s202_tool_path = _s202_tools_dir / f"{_s202_tool_name}.json"
-        if not _s202_tool_path.exists():
+        _s202_tool_path = _s202_schema_by_tool.get(_s202_tool_name)
+        if _s202_tool_path is None:
             _s202_failures.append((_s202_preset_path,
                                    f"missing tool schema: {_s202_tool_name}"))
             continue
@@ -27835,6 +27841,12 @@ print("\n=== SECTION 204: v2.11.4 shipped-preset audit via activated path ===")
 _s204_root = _ROOT
 _s204_default_dir = _s204_root / "scaffold_data" / "default_presets"
 _s204_tools_dir = _s204_root / "scaffold_data" / "tools"
+# A preset is filed under its schema's "tool" field, which needn't be the
+# schema's file name ("Gobuster" is gobuster.json). Look the schema up by
+# that field, as the app does: a file-name lookup passes only where the
+# file system ignores case.
+_s204_schema_by_tool = {json.loads(_p.read_text(encoding="utf-8")).get("tool"): _p
+                        for _p in sorted(_s204_tools_dir.glob("*.json"))}
 _s204_failures = []
 _s204_count = 0
 
@@ -27888,8 +27900,8 @@ if _s204_default_dir.is_dir():
             _s204_failures.append((_s204_preset_path, f"parse error: {_s204_exc}"))
             continue
         _s204_tool_name = _s204_preset_data.get("_tool") or _s204_preset_path.parent.name
-        _s204_tool_path = _s204_tools_dir / f"{_s204_tool_name}.json"
-        if not _s204_tool_path.exists():
+        _s204_tool_path = _s204_schema_by_tool.get(_s204_tool_name)
+        if _s204_tool_path is None:
             _s204_failures.append((_s204_preset_path,
                                    f"missing tool schema: {_s204_tool_name}"))
             continue
