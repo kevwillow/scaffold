@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "gpg",
+  "_schema_hash": "e8a3de5b",
+  "_subcommand": null,
+  "_description": "Show the OpenPGP packets in a signed or encrypted file (who it is encrypted to, algorithms, signer key IDs) without decrypting it. Pick the file as FILE",
+  "--list-packets": true,
+  "--list-only": true,
+  "--batch": true
+}

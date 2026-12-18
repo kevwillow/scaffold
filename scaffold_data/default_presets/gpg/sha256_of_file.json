@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "gpg",
+  "_schema_hash": "e8a3de5b",
+  "_subcommand": null,
+  "_description": "Print a file's SHA-256, to compare with a published checksum. Pick the file as FILE",
+  "--print-md": "SHA256"
+}
