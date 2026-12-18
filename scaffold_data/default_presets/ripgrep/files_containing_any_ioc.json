@@ -1,0 +1,12 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "ripgrep",
+  "_schema_hash": "9a214e8c",
+  "_subcommand": null,
+  "_description": "List the files under a folder that contain any line of iocs.txt (one IOC per line, taken literally, case ignored). Pick the folder as PATH",
+  "--file": "iocs.txt",
+  "--ignore-case": true,
+  "--fixed-strings": true,
+  "--unrestricted": 2,
+  "--files-with-matches": true
+}

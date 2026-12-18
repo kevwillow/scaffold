@@ -1,0 +1,12 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "ripgrep",
+  "_schema_hash": "9a214e8c",
+  "_subcommand": null,
+  "_description": "Find an IOC (an IP, domain, hash or string, case ignored, taken literally) in every file under a folder, hidden and ignored files and compressed logs included, with line numbers. Type the IOC as PATTERN and pick the folder as PATH",
+  "--search-zip": true,
+  "--ignore-case": true,
+  "--fixed-strings": true,
+  "--unrestricted": 2,
+  "--line-number": true
+}
