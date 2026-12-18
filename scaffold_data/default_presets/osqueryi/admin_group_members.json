@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "osqueryi",
+  "_schema_hash": "ad3e63d9",
+  "_subcommand": null,
+  "_description": "Local accounts in the sudo, wheel, admin or Administrators group, as indented JSON",
+  "--json_pretty": true,
+  "QUERY": "SELECT u.username, u.uid, u.directory, u.shell, g.groupname FROM users u JOIN user_groups ug ON ug.uid = u.uid JOIN groups g ON g.gid = ug.gid WHERE g.groupname IN ('sudo', 'wheel', 'admin', 'Administrators');"
+}

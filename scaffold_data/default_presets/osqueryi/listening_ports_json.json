@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "osqueryi",
+  "_schema_hash": "ad3e63d9",
+  "_subcommand": null,
+  "_description": "Every listening port with the process that owns it, as JSON. Run elevated to see every process's ports",
+  "--json": true,
+  "QUERY": "SELECT DISTINCT p.name, p.path, l.pid, l.address, l.port, l.protocol FROM listening_ports AS l JOIN processes AS p USING (pid) WHERE l.port > 0;"
+}
