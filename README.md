@@ -8,7 +8,7 @@ Scaffold: Your CLI Tools, but with Buttons
 ![Lines of Code](https://img.shields.io/badge/lines-15%2C000%2B-informational)
 ![Tests](https://img.shields.io/badge/tests-4%2C747%20assertions-brightgreen)
 ![Test Suites](https://img.shields.io/badge/test%20suites-6-brightgreen)
-![Bundled Tools](https://img.shields.io/badge/bundled%20tools-34%20schemas-orange)
+![Bundled Tools](https://img.shields.io/badge/bundled%20tools-35%20schemas-orange)
 ![No Shell](https://img.shields.io/badge/shell%3DTrue-never-critical)
 ![Fully Offline](https://img.shields.io/badge/network-fully%20offline-success)
 ![License](https://img.shields.io/badge/license-AGPL%20v3-blue)
@@ -407,7 +407,7 @@ A regex capture searches the last 64 KB of its stream. As in Python, `^` and `$`
 
 **Dry run** shows each step's command, with passwords masked and its options listed, without running anything. A capture shows as its `{name}`, because nothing has run to fill it, and conditions are left for the real run. A step that couldn't run, such as one with a missing preset or an empty required field, stops the dry run as it would stop a run. **Step** turns on step-through: the cascade pauses before every step after the first, with that step loaded in the form so you can check its command, and Resume runs it. You can turn it off at a pause to let the rest run. Step-through is a setting, not part of the cascade file, and a headless run ignores it.
 
-You can save, load, import, export and delete cascade files from the sidebar, and the sidebar remembers its state between sessions. Cascades run through the same list-based QProcess pipeline as single runs, with no shell involved and the same security guarantees. Eight example cascades come in the repo's `cascades/` folder: `recon_basic`, `ping_then_nmap`, `cascade_archive_playlist`, `cascade_pandoc_dual_output`, `cascade_ssh_scp`, `cascade_nmap_ncat`, `security_external_surface` (subfinder → httpx → nuclei on a domain) and `security_tls_vuln_check` (testssl.sh, then nuclei, on one host).
+You can save, load, import, export and delete cascade files from the sidebar, and the sidebar remembers its state between sessions. Cascades run through the same list-based QProcess pipeline as single runs, with no shell involved and the same security guarantees. Eight example cascades come in the repo's `cascades/` folder: `recon_basic`, `ping_then_nmap`, `cascade_archive_playlist`, `cascade_pandoc_dual_output`, `cascade_ssh_scp`, `cascade_nmap_ncat`, `security_external_surface` (subfinder → httpx → nuclei on a domain) and `security_tls_vuln_check` (sslyze, then nuclei, on one host).
 
 Saved cascades can also run without the GUI. See [Running cascades headless](#running-cascades-headless).
 
@@ -441,7 +441,7 @@ The main use is script-based tools. Write a schema with `"binary": "myscript.py"
 - **Format markers**: the `_format` key keeps you from loading a preset as a tool schema (or the other way around), with a clear error message if you try
 - **Bundled example schema**: `scaffold_data/tools/example.json` uses every feature in one file
 - **Portable mode**: put `portable.txt` next to `scaffold.py` to keep every setting in a local INI file instead of the system registry, so you can run from a USB drive with a fully isolated configuration
-- **Bundled tool schemas**: aircrack-ng, airodump-ng, ansible (4 tools), curl, docker (3 tools), ffmpeg, ffuf, find, git, gobuster, hashcat, httpx, ncat, nikto, nmap, nuclei, openclaw, ping, rsync, scp, ssh, subfinder, tar, testssl.sh, trivy and wget. Some haven't had much testing yet, so bug reports and contributions are welcome. Several come with presets under `default_presets/`, which get copied into your `presets/` folder the first time you open the tool. Right now that's `ffuf`, `find`, `httpx`, `ncat`, `nmap`, `nuclei`, `rsync`, `scp`, `ssh`, `subfinder`, `tar`, `testssl.sh`, `trivy` and `wget`
+- **Bundled tool schemas**: aircrack-ng, airodump-ng, ansible (4 tools), curl, docker (3 tools), ffmpeg, ffuf, find, git, gobuster, hashcat, httpx, ncat, nikto, nmap, nuclei, openclaw, ping, rsync, scp, ssh, sslyze, subfinder, tar, testssl.sh, trivy and wget. Some haven't had much testing yet, so bug reports and contributions are welcome. Several come with presets under `default_presets/`, which get copied into your `presets/` folder the first time you open the tool. Right now that's `ffuf`, `find`, `httpx`, `ncat`, `nmap`, `nuclei`, `rsync`, `scp`, `ssh`, `sslyze`, `subfinder`, `tar`, `testssl.sh`, `trivy` and `wget`
 - **Experimental schemas**: `pandoc.json` and `yt-dlp.json` are newer and still experimental. Their example presets are under `default_presets/pandoc/` and `default_presets/yt-dlp/` (copied into your `presets/` folder the first time you open them), and the example cascades are `cascades/cascade_pandoc_dual_output.json` and `cascades/cascade_archive_playlist.json`. Expect some rough edges, and please report anything you run into
 
 ---
