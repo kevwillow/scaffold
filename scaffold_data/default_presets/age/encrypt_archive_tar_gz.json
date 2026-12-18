@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "age",
+  "_schema_hash": "7ea51c34",
+  "_subcommand": null,
+  "_description": "Encrypt archive.tar.gz (what tar's Create .tar.gz preset writes) to one person's age public key as archive.tar.gz.age. Paste the key (age1...) as Recipient. Used by the evidence preservation cascade",
+  "--encrypt": true,
+  "--output": "archive.tar.gz.age",
+  "INPUT": "archive.tar.gz"
+}

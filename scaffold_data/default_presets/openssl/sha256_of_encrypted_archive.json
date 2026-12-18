@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "openssl",
+  "_schema_hash": "419d742c",
+  "_subcommand": "dgst",
+  "_description": "SHA-256 of archive.tar.gz.age (what age's Encrypt archive.tar.gz preset writes), printed like sha256sum for the evidence log. Used by the evidence preservation cascade",
+  "dgst:-": "sha256",
+  "dgst:-r": true,
+  "dgst:FILE": "archive.tar.gz.age"
+}
