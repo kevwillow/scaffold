@@ -1,0 +1,13 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "curl",
+  "_schema_hash": "d03c916e",
+  "_subcommand": null,
+  "_description": "Follow a URL's redirects (up to 10), printing each hop's headers and then the final URL, status code and number of redirects. Set URL (http://... shows whether it moves you to HTTPS)",
+  "--location": true,
+  "--head": true,
+  "--silent": true,
+  "--show-error": true,
+  "--max-redirs": 10,
+  "--write-out": "final: %{url_effective} (%{http_code}, %{num_redirects} redirects)\\n"
+}
