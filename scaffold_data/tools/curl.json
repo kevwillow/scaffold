@@ -2,11 +2,28 @@
   "_format": "scaffold_schema",
   "tool": "curl",
   "binary": "curl",
-  "description": "Transfer data from or to a server using URLs, supporting numerous protocols.",
+  "description": "Transfer data from or to a server using URLs, supporting numerous protocols. Documents curl 8.24.0.",
   "elevated": null,
   "subcommands": null,
   "_coverage": "partial: [--help, --manual, --version (meta flags not useful in GUI)]",
   "arguments": [
+    {
+      "name": "Disable",
+      "flag": "--disable",
+      "short_flag": "-q",
+      "type": "boolean",
+      "description": "Don't read the curlrc config file. curl honours this only as the first argument, so it is the first field here.",
+      "required": false,
+      "default": null,
+      "choices": null,
+      "group": null,
+      "depends_on": null,
+      "repeatable": false,
+      "separator": "none",
+      "positional": false,
+      "validation": null,
+      "examples": null
+    },
     {
       "name": "Abstract Unix Socket",
       "flag": "--abstract-unix-socket",
@@ -37,7 +54,7 @@
       "choices": null,
       "group": null,
       "depends_on": null,
-      "repeatable": false,
+      "repeatable": true,
       "separator": "space",
       "positional": false,
       "validation": null,
@@ -169,7 +186,7 @@
       "flag": "--cert",
       "short_flag": "-E",
       "type": "string",
-      "description": "Client certificate file and password",
+      "description": "Client certificate file[:password]. Put the passphrase in --pass (masked) instead; an encrypted key with no passphrase makes curl prompt",
       "required": false,
       "default": null,
       "choices": null,
@@ -288,7 +305,7 @@
       "choices": null,
       "group": null,
       "depends_on": null,
-      "repeatable": false,
+      "repeatable": true,
       "separator": "space",
       "positional": false,
       "validation": null,
@@ -361,7 +378,7 @@
       "choices": null,
       "group": null,
       "depends_on": null,
-      "repeatable": false,
+      "repeatable": true,
       "separator": "space",
       "positional": false,
       "validation": null,
@@ -614,23 +631,6 @@
       "examples": null
     },
     {
-      "name": "Disable",
-      "flag": "--disable",
-      "short_flag": "-q",
-      "type": "boolean",
-      "description": "Disable .curlrc",
-      "required": false,
-      "default": null,
-      "choices": null,
-      "group": null,
-      "depends_on": null,
-      "repeatable": false,
-      "separator": "none",
-      "positional": false,
-      "validation": null,
-      "examples": null
-    },
-    {
       "name": "Disable Eprt",
       "flag": "--disable-eprt",
       "short_flag": null,
@@ -780,7 +780,7 @@
       "flag": "--doh-insecure",
       "short_flag": null,
       "type": "boolean",
-      "description": "Allow insecure DoH server connections",
+      "description": "Skip certificate verification for the DNS-over-HTTPS server",
       "required": false,
       "default": null,
       "choices": null,
@@ -790,7 +790,8 @@
       "separator": "none",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": null,
+      "dangerous": true
     },
     {
       "name": "Doh Url",
@@ -879,7 +880,8 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": null,
+      "deprecated": "Ignored since curl 7.84.0"
     },
     {
       "name": "Engine",
@@ -961,7 +963,7 @@
       "required": false,
       "default": null,
       "choices": null,
-      "group": null,
+      "group": "fail_mode",
       "depends_on": null,
       "repeatable": false,
       "separator": "none",
@@ -995,7 +997,7 @@
       "required": false,
       "default": null,
       "choices": null,
-      "group": null,
+      "group": "fail_mode",
       "depends_on": null,
       "repeatable": false,
       "separator": "none",
@@ -1178,7 +1180,7 @@
       "required": false,
       "default": null,
       "choices": null,
-      "group": null,
+      "group": "ftp_mode",
       "depends_on": null,
       "repeatable": false,
       "separator": "none",
@@ -1195,7 +1197,7 @@
       "required": false,
       "default": null,
       "choices": null,
-      "group": null,
+      "group": "ftp_mode",
       "depends_on": null,
       "repeatable": false,
       "separator": "space",
@@ -1469,7 +1471,7 @@
       "choices": null,
       "group": null,
       "depends_on": null,
-      "repeatable": false,
+      "repeatable": true,
       "separator": "space",
       "positional": false,
       "validation": null,
@@ -1484,7 +1486,7 @@
       "required": false,
       "default": null,
       "choices": null,
-      "group": "http_version",
+      "group": null,
       "depends_on": null,
       "repeatable": false,
       "separator": "none",
@@ -1595,6 +1597,82 @@
       "examples": null
     },
     {
+      "name": "Httpsig Algo",
+      "flag": "--httpsig-algo",
+      "short_flag": null,
+      "type": "enum",
+      "description": "HTTP Message Signatures algorithm (curl default: ed25519; experimental, curl 8.22.0+)",
+      "required": false,
+      "default": null,
+      "choices": [
+        "ed25519",
+        "hmac-sha256"
+      ],
+      "group": null,
+      "depends_on": "--httpsig-key",
+      "repeatable": false,
+      "separator": "space",
+      "positional": false,
+      "validation": null,
+      "examples": null
+    },
+    {
+      "name": "Httpsig Headers",
+      "flag": "--httpsig-headers",
+      "short_flag": null,
+      "type": "string",
+      "description": "Space-separated components to sign; header names end with ':' (curl default: method authority path, plus query)",
+      "required": false,
+      "default": null,
+      "choices": null,
+      "group": null,
+      "depends_on": "--httpsig-key",
+      "repeatable": false,
+      "separator": "space",
+      "positional": false,
+      "validation": null,
+      "examples": [
+        "method authority path",
+        "method authority path content-type:"
+      ]
+    },
+    {
+      "name": "Httpsig Key",
+      "flag": "--httpsig-key",
+      "short_flag": null,
+      "type": "password",
+      "description": "Signing key as hex digits, or @file to read it from a file; turns on HTTP Message Signatures (needs --httpsig-keyid)",
+      "required": false,
+      "default": null,
+      "choices": null,
+      "group": null,
+      "depends_on": null,
+      "repeatable": false,
+      "separator": "space",
+      "positional": false,
+      "validation": null,
+      "examples": null
+    },
+    {
+      "name": "Httpsig Keyid",
+      "flag": "--httpsig-keyid",
+      "short_flag": null,
+      "type": "string",
+      "description": "Key identifier sent as keyid in the Signature-Input header",
+      "required": false,
+      "default": null,
+      "choices": null,
+      "group": null,
+      "depends_on": "--httpsig-key",
+      "repeatable": false,
+      "separator": "space",
+      "positional": false,
+      "validation": null,
+      "examples": [
+        "mykey"
+      ]
+    },
+    {
       "name": "Ignore Content Length",
       "flag": "--ignore-content-length",
       "short_flag": null,
@@ -1616,7 +1694,7 @@
       "flag": "--insecure",
       "short_flag": "-k",
       "type": "boolean",
-      "description": "Allow insecure server connections",
+      "description": "Skip TLS certificate (and SSH host key) verification; the connection can be intercepted",
       "required": false,
       "default": null,
       "choices": null,
@@ -1626,7 +1704,8 @@
       "separator": "none",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": null,
+      "dangerous": true
     },
     {
       "name": "Interface",
@@ -1733,7 +1812,7 @@
       "choices": null,
       "group": null,
       "depends_on": null,
-      "repeatable": false,
+      "repeatable": true,
       "separator": "space",
       "positional": false,
       "validation": null,
@@ -1779,8 +1858,8 @@
       "name": "Keepalive Time",
       "flag": "--keepalive-time",
       "short_flag": null,
-      "type": "float",
-      "description": "Interval time for keepalive probes",
+      "type": "integer",
+      "description": "Idle seconds before TCP keepalive probes start, and between probes (curl default: 60)",
       "required": false,
       "default": null,
       "choices": null,
@@ -1867,7 +1946,8 @@
         "safe",
         "confidential",
         "private"
-      ]
+      ],
+      "deprecated": "Has no function since curl 8.17.0"
     },
     {
       "name": "Libcurl",
@@ -1966,7 +2046,7 @@
       "flag": "--location-trusted",
       "short_flag": null,
       "type": "boolean",
-      "description": "As --location, but send secrets to other hosts",
+      "description": "Follow redirects like --location and also send your login and other secrets (e.g. -u, cookies set with -H) to the other hosts",
       "required": false,
       "default": null,
       "choices": null,
@@ -1976,7 +2056,8 @@
       "separator": "none",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": null,
+      "dangerous": true
     },
     {
       "name": "Login Options",
@@ -2076,8 +2157,8 @@
       "name": "Max Filesize",
       "flag": "--max-filesize",
       "short_flag": null,
-      "type": "integer",
-      "description": "Maximum file size to download",
+      "type": "string",
+      "description": "Maximum size to download, in bytes or with a k/M/G/T/P suffix; 0 = no limit (exit code 63 when exceeded)",
       "required": false,
       "default": null,
       "choices": null,
@@ -2087,16 +2168,20 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": [
+        "200K",
+        "10M",
+        "1G"
+      ]
     },
     {
       "name": "Max Redirs",
       "flag": "--max-redirs",
       "short_flag": null,
       "type": "integer",
-      "description": "Maximum number of redirects allowed",
+      "description": "Maximum number of redirects to follow; -1 = unlimited (curl default: 50)",
       "required": false,
-      "default": 50,
+      "default": null,
       "choices": null,
       "group": null,
       "depends_on": null,
@@ -2104,7 +2189,8 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": null,
+      "min": -1
     },
     {
       "name": "Max Time",
@@ -2138,7 +2224,8 @@
       "separator": "none",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": null,
+      "deprecated": "Metalink support was removed in curl 7.78.0; this option does nothing"
     },
     {
       "name": "Mptcp",
@@ -2325,7 +2412,8 @@
       "separator": "none",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": null,
+      "deprecated": "curl never uses NPN; no effect since curl 7.86.0"
     },
     {
       "name": "No Progress Meter",
@@ -2413,13 +2501,14 @@
       "separator": "none",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": null,
+      "deprecated": "Has no function since curl 8.8.0"
     },
     {
       "name": "Oauth2 Bearer",
       "flag": "--oauth2-bearer",
       "short_flag": null,
-      "type": "string",
+      "type": "password",
       "description": "OAuth 2 Bearer Token",
       "required": false,
       "default": null,
@@ -2430,9 +2519,7 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": [
-        "token_string"
-      ]
+      "examples": null
     },
     {
       "name": "Out Null",
@@ -2462,7 +2549,7 @@
       "choices": null,
       "group": null,
       "depends_on": null,
-      "repeatable": false,
+      "repeatable": true,
       "separator": "space",
       "positional": false,
       "validation": null,
@@ -2557,7 +2644,7 @@
       "name": "Pass",
       "flag": "--pass",
       "short_flag": null,
-      "type": "string",
+      "type": "password",
       "description": "Passphrase for the private key",
       "required": false,
       "default": null,
@@ -2568,9 +2655,7 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": [
-        "passphrase"
-      ]
+      "examples": null
     },
     {
       "name": "Path As Is",
@@ -2765,7 +2850,7 @@
       "required": false,
       "default": null,
       "choices": null,
-      "group": null,
+      "group": "socks_proxy",
       "depends_on": null,
       "repeatable": false,
       "separator": "space",
@@ -2885,13 +2970,15 @@
       "flag": "--proxy-cert-type",
       "short_flag": null,
       "type": "enum",
-      "description": "Client certificate type for HTTPS proxy",
+      "description": "Client certificate type for HTTPS proxy (DER/PEM/ENG/PROV/P12)",
       "required": false,
       "default": null,
       "choices": [
         "DER",
         "PEM",
-        "ENG"
+        "ENG",
+        "PROV",
+        "P12"
       ],
       "group": null,
       "depends_on": null,
@@ -2980,7 +3067,24 @@
       "required": false,
       "default": null,
       "choices": null,
-      "group": null,
+      "group": "proxy_http_version",
+      "depends_on": null,
+      "repeatable": false,
+      "separator": "none",
+      "positional": false,
+      "validation": null,
+      "examples": null
+    },
+    {
+      "name": "Proxy Http3",
+      "flag": "--proxy-http3",
+      "short_flag": null,
+      "type": "boolean",
+      "description": "Use HTTP/3 with an HTTPS proxy (experimental; curl 8.21.0+ built with HTTP/3 proxy support)",
+      "required": false,
+      "default": null,
+      "choices": null,
+      "group": "proxy_http_version",
       "depends_on": null,
       "repeatable": false,
       "separator": "none",
@@ -2993,7 +3097,7 @@
       "flag": "--proxy-insecure",
       "short_flag": null,
       "type": "boolean",
-      "description": "Skip HTTPS proxy cert verification",
+      "description": "Skip certificate verification for the HTTPS proxy connection",
       "required": false,
       "default": null,
       "choices": null,
@@ -3003,7 +3107,8 @@
       "separator": "none",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": null,
+      "dangerous": true
     },
     {
       "name": "Proxy Key",
@@ -3081,7 +3186,7 @@
       "name": "Proxy Pass",
       "flag": "--proxy-pass",
       "short_flag": null,
-      "type": "string",
+      "type": "password",
       "description": "Passphrase for private key for HTTPS proxy",
       "required": false,
       "default": null,
@@ -3092,9 +3197,7 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": [
-        "passphrase"
-      ]
+      "examples": null
     },
     {
       "name": "Proxy Pinnedpubkey",
@@ -3204,13 +3307,14 @@
       "validation": null,
       "examples": [
         "SRP"
-      ]
+      ],
+      "deprecated": "Has no function since curl 8.22.0"
     },
     {
       "name": "Proxy Tlspassword",
       "flag": "--proxy-tlspassword",
       "short_flag": null,
-      "type": "string",
+      "type": "password",
       "description": "TLS password for HTTPS proxy",
       "required": false,
       "default": null,
@@ -3221,9 +3325,8 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": [
-        "password"
-      ]
+      "examples": null,
+      "deprecated": "Has no function since curl 8.22.0"
     },
     {
       "name": "Proxy Tlsuser",
@@ -3242,7 +3345,8 @@
       "validation": null,
       "examples": [
         "username"
-      ]
+      ],
+      "deprecated": "Has no function since curl 8.22.0"
     },
     {
       "name": "Proxy Tlsv1",
@@ -3265,8 +3369,8 @@
       "name": "Proxy User",
       "flag": "--proxy-user",
       "short_flag": "-U",
-      "type": "string",
-      "description": "Proxy user and password",
+      "type": "password",
+      "description": "Proxy login as user:password. Give the password too: with only a username curl prompts for it, which hangs under Scaffold",
       "required": false,
       "default": null,
       "choices": null,
@@ -3276,9 +3380,7 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": [
-        "username:password"
-      ]
+      "examples": null
     },
     {
       "name": "Proxy1 0",
@@ -3365,7 +3467,8 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": null,
+      "deprecated": "Ignored since curl 7.84.0"
     },
     {
       "name": "Range",
@@ -3971,8 +4074,8 @@
       "name": "Speed Limit",
       "flag": "--speed-limit",
       "short_flag": "-Y",
-      "type": "string",
-      "description": "Stop transfers slower than this",
+      "type": "integer",
+      "description": "Abort transfers slower than this many bytes per second (see --speed-time)",
       "required": false,
       "default": null,
       "choices": null,
@@ -3982,22 +4085,19 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": [
-        "1000",
-        "100000"
-      ]
+      "examples": null
     },
     {
       "name": "Speed Time",
       "flag": "--speed-time",
       "short_flag": "-y",
-      "type": "float",
-      "description": "Trigger 'speed-limit' abort after this time",
+      "type": "integer",
+      "description": "Abort if the transfer stays below --speed-limit for this many seconds (curl default: 30 once --speed-limit is set; on its own this uses a 1 byte/s limit)",
       "required": false,
       "default": null,
       "choices": null,
       "group": null,
-      "depends_on": "--speed-limit",
+      "depends_on": null,
       "repeatable": false,
       "separator": "space",
       "positional": false,
@@ -4060,7 +4160,7 @@
       "flag": "--ssl-no-revoke",
       "short_flag": null,
       "type": "boolean",
-      "description": "Disable cert revocation checks (Schannel)",
+      "description": "(Schannel) Turn off certificate revocation checks",
       "required": false,
       "default": null,
       "choices": null,
@@ -4070,7 +4170,8 @@
       "separator": "none",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": null,
+      "dangerous": true
     },
     {
       "name": "Ssl Reqd",
@@ -4138,7 +4239,8 @@
       "separator": "none",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": null,
+      "deprecated": "Ignored since curl 7.77.0"
     },
     {
       "name": "Sslv3",
@@ -4155,7 +4257,8 @@
       "separator": "none",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": null,
+      "deprecated": "Ignored since curl 7.77.0"
     },
     {
       "name": "Stderr",
@@ -4391,13 +4494,14 @@
       "validation": null,
       "examples": [
         "SRP"
-      ]
+      ],
+      "deprecated": "Has no function since curl 8.22.0"
     },
     {
       "name": "Tlspassword",
       "flag": "--tlspassword",
       "short_flag": null,
-      "type": "string",
+      "type": "password",
       "description": "TLS password",
       "required": false,
       "default": null,
@@ -4408,9 +4512,8 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": [
-        "password"
-      ]
+      "examples": null,
+      "deprecated": "Has no function since curl 8.22.0"
     },
     {
       "name": "Tlsuser",
@@ -4429,7 +4532,8 @@
       "validation": null,
       "examples": [
         "username"
-      ]
+      ],
+      "deprecated": "Has no function since curl 8.22.0"
     },
     {
       "name": "Tlsv1",
@@ -4542,7 +4646,7 @@
       "required": false,
       "default": null,
       "choices": null,
-      "group": null,
+      "group": "trace_mode",
       "depends_on": null,
       "repeatable": false,
       "separator": "space",
@@ -4559,7 +4663,7 @@
       "required": false,
       "default": null,
       "choices": null,
-      "group": null,
+      "group": "trace_mode",
       "depends_on": null,
       "repeatable": false,
       "separator": "space",
@@ -4578,7 +4682,7 @@
       "choices": null,
       "group": null,
       "depends_on": null,
-      "repeatable": false,
+      "repeatable": true,
       "separator": "space",
       "positional": false,
       "validation": null,
@@ -4653,7 +4757,7 @@
       "choices": null,
       "group": null,
       "depends_on": null,
-      "repeatable": false,
+      "repeatable": true,
       "separator": "space",
       "positional": false,
       "validation": null,
@@ -4740,8 +4844,8 @@
       "name": "User",
       "flag": "--user",
       "short_flag": "-u",
-      "type": "string",
-      "description": "Server user and password",
+      "type": "password",
+      "description": "Server login as user:password. Give the password too: with only a username curl prompts for it, which hangs under Scaffold",
       "required": false,
       "default": null,
       "choices": null,
@@ -4751,9 +4855,7 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": [
-        "username:password"
-      ]
+      "examples": null
     },
     {
       "name": "User Agent",
@@ -4803,7 +4905,7 @@
       "required": false,
       "default": null,
       "choices": null,
-      "group": null,
+      "group": "trace_mode",
       "depends_on": null,
       "repeatable": false,
       "separator": "none",
@@ -4826,7 +4928,9 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": null,
+      "min": 0,
+      "max": 7
     },
     {
       "name": "Write Out",
