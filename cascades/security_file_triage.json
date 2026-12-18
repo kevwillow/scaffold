@@ -1,0 +1,61 @@
+{
+  "_format": "scaffold_cascade",
+  "name": "Suspicious file triage",
+  "description": "Look at one file without running it: its SHA-256 (gpg, to look up on threat-intel sites), every metadata tag (ExifTool), the plain strings inside it (FLOSS, static strings only, which suits PE and ELF files best), and any matches against your YARA rules with the matched strings (YARA-X). Pick the file as File and again as File (YARA-X), and a rule file or folder as YARA rules. Every step runs even if one fails, and YARA-X exits 0 whether or not a rule matches, so read the log. Nothing is written to disk. All four tools run on Windows, Linux and macOS.",
+  "loop_mode": false,
+  "stop_on_error": false,
+  "variables": [
+    {
+      "name": "File",
+      "flag": "FILE",
+      "type_hint": "string",
+      "apply_to": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "name": "YARA rules (file or folder)",
+      "flag": "scan:RULES",
+      "type_hint": "string",
+      "apply_to": [
+        3
+      ]
+    },
+    {
+      "name": "File (YARA-X)",
+      "flag": "scan:TARGET",
+      "type_hint": "string",
+      "apply_to": [
+        3
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "tool": "tools/gpg.json",
+      "preset": "presets/gpg/sha256_of_file.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/exiftool.json",
+      "preset": "presets/exiftool/full_metadata_dump.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/floss.json",
+      "preset": "presets/floss/static_strings_only.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/yara-x.json",
+      "preset": "presets/yara-x/scan_folder_with_matched_strings.json",
+      "delay": 0,
+      "captures": []
+    }
+  ]
+}
