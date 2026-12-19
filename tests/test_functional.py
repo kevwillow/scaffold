@@ -39082,6 +39082,47 @@ app.processEvents()
 shutil.rmtree(_s284_dir, ignore_errors=True)
 
 # =====================================================================
+# Section 285
+# =====================================================================
+print("\n=== SECTION 285: hashcat's benchmark and info modes run without a hash file ===")
+# Hash File was required, so the benchmark preset couldn't start; and with a
+# hash file given, hashcat --benchmark prints its usage and exits 254.
+_s285_dir = Path(scaffold.__file__).parent / "scaffold_data"
+_s285_tool = scaffold.normalize_tool(json.loads(
+    (_s285_dir / "tools" / "hashcat.json").read_text(encoding="utf-8")))
+_s285_hash = next(a for a in _s285_tool["arguments"] if a["flag"] == "HASH_FILE")
+
+# 285a: the benchmark preset passes the required-field check and sends only --benchmark
+_s285_form = scaffold.ToolForm(_s285_tool)
+_s285_form.apply_values(json.loads(
+    (_s285_dir / "default_presets" / "Hashcat" / "benchmark.json").read_text(encoding="utf-8")))
+_s285_missing = _s285_form.validate_required()
+_s285_cmd = _s285_form.build_command()[0]
+check(_s285_missing == [] and _s285_cmd[1:] == ["--benchmark"],
+      f"285a: the benchmark preset can run and sends no hash file "
+      f"(missing={_s285_missing}, cmd={_s285_cmd})")
+
+# 285b: so can the other modes that take no hash file
+_s285_modes = {"--hash-info": True, "--backend-info": True}
+_s285_ok = []
+for _s285_flag in _s285_modes:
+    _s285_f = scaffold.ToolForm(_s285_tool)
+    _s285_f.apply_values({"_format": "scaffold_preset", _s285_flag: True})
+    _s285_ok.append((_s285_flag, _s285_f.validate_required(), _s285_f.build_command()[0][1:]))
+    _s285_f.deleteLater()
+check(all(m == [] and c == [f] for f, m, c in _s285_ok),
+      f"285b: Hash Info and Backend Info run with Hash File empty ({_s285_ok})")
+
+# 285c: a hash file typed in is still sent, first among the positionals
+_s285_form.apply_values({"_format": "scaffold_preset", "--hash-type": "1000",
+                         "HASH_FILE": "ntlm.hash", "WORDLIST_OR_MASK": "words.txt"})
+_s285_cmd = _s285_form.build_command()[0]
+check(_s285_cmd[-2:] == ["ntlm.hash", "words.txt"],
+      f"285c: Hash File and Wordlist go last, in that order ({_s285_cmd})")
+_s285_form.deleteLater()
+app.processEvents()
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
