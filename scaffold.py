@@ -10724,12 +10724,15 @@ class CascadeSidebar(QDockWidget):
         text = self.run_folder_edit.text().strip()
         if not text:
             return True
-        base = Path(text).expanduser()
-        if not base.is_absolute():
-            base = Path.cwd() / base
         name = _sanitize_filename_component(self._current_cascade_name or "") or "cascade"
         numbered = self.run_folder_numbered_cb.isChecked()
+        base: Path | str = text
+        # ValueError: a NUL in the text. RuntimeError: ~user for a user that
+        # doesn't exist (pathlib on Linux and macOS).
         try:
+            base = Path(text).expanduser()
+            if not base.is_absolute():
+                base = Path.cwd() / base
             if dry_run:
                 folder = base / f"{name}-{_next_run_number(base, name):02d}" if numbered else base
             elif numbered:
@@ -10737,7 +10740,7 @@ class CascadeSidebar(QDockWidget):
             else:
                 base.mkdir(parents=True, exist_ok=True)
                 folder = base
-        except OSError as exc:
+        except (OSError, ValueError, RuntimeError) as exc:
             QMessageBox.warning(self, "Cascade Not Started", _no_markup(
                 f"Couldn't create the run folder {base}: {exc}", limit=None))
             return False
