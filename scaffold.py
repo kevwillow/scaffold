@@ -15060,7 +15060,7 @@ class MainWindow(QMainWindow):
             QProcess.ProcessError.ReadError: "Read error communicating with process.",
         }
         msg = error_messages.get(error, f"Unknown process error ({error}).")
-        if (error == QProcess.ProcessError.FailedToStart and self._run_folder
+        if (error == QProcess.ProcessError.FailedToStart and self._run_folder and self.data
                 and not os.path.isdir(self._run_folder)):
             # The program is fine; the folder it was to start in is gone
             # (deleted mid-cascade, a drive unplugged, a share dropped).
