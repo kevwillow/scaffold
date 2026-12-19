@@ -14553,6 +14553,10 @@ class MainWindow(QMainWindow):
             self.process.setProcessEnvironment(env)
         self.process.setProgram(program)
         self.process.setArguments(arguments)
+        # Scaffold never writes to a child's stdin. Left as an open pipe, a tool
+        # that reads stdin when no input file is given (jq, mlr, openssl dgst)
+        # waits until the timeout; the null device gives it end-of-input instead.
+        self.process.setStandardInputFile(QProcess.nullDevice())
         self.process.readyReadStandardOutput.connect(self._on_stdout_ready)
         self.process.readyReadStandardError.connect(self._on_stderr_ready)
         self.process.finished.connect(self._on_finished)
