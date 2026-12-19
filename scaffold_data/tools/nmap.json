@@ -12,7 +12,7 @@
       "flag": "-iL",
       "short_flag": null,
       "type": "file",
-      "description": "Read targets from a file, one host or network per line. Don't use '-' (stdin): it hangs under Scaffold.",
+      "description": "Read targets from a file, one host or network per line. Don't use '-' (stdin): it is empty under Scaffold.",
       "required": false,
       "default": null,
       "choices": null,

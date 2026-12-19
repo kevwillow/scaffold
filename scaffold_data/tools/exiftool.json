@@ -2793,7 +2793,7 @@
       "flag": "FILE",
       "short_flag": null,
       "type": "file",
-      "description": "File or folder to read (folders are scanned for supported types; add -r for subfolders). Wildcards like *.jpg only work on Windows, where ExifTool expands them itself. A lone - reads stdin, which hangs under Scaffold.",
+      "description": "File or folder to read (folders are scanned for supported types; add -r for subfolders). Wildcards like *.jpg only work on Windows, where ExifTool expands them itself. A lone - reads stdin, which is empty under Scaffold.",
       "required": false,
       "default": null,
       "choices": null,
@@ -2811,5 +2811,5 @@
       "dangerous": false
     }
   ],
-  "_coverage": "partial: [-TAG, --TAG, -TAG=VALUE, -TAG<=DATFILE and -DSTTAG<SRCTAG tag arguments (tag names, not options; one field per tag isn't possible, type them in Additional Flags), -ver (version only), -k/-pause (waits for a keypress Scaffold can't send), -delete_original without ! (asks y/n on stdin; -delete_original! is included), -stay_open (keeps reading commands from an argfile or stdin and never exits), -execute and -common_args (split one command line into several commands; the form can't place arguments around them), -api, -charset and -lang with no value (list the available options, charsets or languages), -list/-listw/-listx -GROUP:All filter (tag syntax), -htmlDump with an offset other than 0, -ifNUM and -fileOrderNUM (fast-level variants of -if and -fileOrder), -efile summed NUM values and NUM! forms other than -efile!, -file2 and higher -fileNUM, -progress:TITLE (sets a console window title)]"
+  "_coverage": "partial: [-TAG, --TAG, -TAG=VALUE, -TAG<=DATFILE and -DSTTAG<SRCTAG tag arguments (tag names, not options; one field per tag isn't possible, type them in Additional Flags), -ver (version only), -k/-pause (wait for Enter before exiting, which is no use under Scaffold), -delete_original without ! (asks y/n on stdin; -delete_original! is included), -stay_open (keeps reading commands from an argfile or stdin and never exits), -execute and -common_args (split one command line into several commands; the form can't place arguments around them), -api, -charset and -lang with no value (list the available options, charsets or languages), -list/-listw/-listx -GROUP:All filter (tag syntax), -htmlDump with an offset other than 0, -ifNUM and -fileOrderNUM (fast-level variants of -if and -fileOrder), -efile summed NUM values and NUM! forms other than -efile!, -file2 and higher -fileNUM, -progress:TITLE (sets a console window title)]"
 }

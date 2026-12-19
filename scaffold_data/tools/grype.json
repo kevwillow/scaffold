@@ -556,7 +556,7 @@
       "flag": "SOURCE",
       "short_flag": null,
       "type": "string",
-      "description": "What to scan: an image reference, a path, SCHEME:PATH (dir:, file:, sbom:, registry:, docker:, podman:, docker-archive:, oci-archive:, oci-dir:, singularity:, zarf:), a single PURL or CPE, or purl:/cpes: with a file listing them. Required here: with it empty grype waits on stdin for an SBOM, and Scaffold's stdin never closes.",
+      "description": "What to scan: an image reference, a path, SCHEME:PATH (dir:, file:, sbom:, registry:, docker:, podman:, docker-archive:, oci-archive:, oci-dir:, singularity:, zarf:), a single PURL or CPE, or purl:/cpes: with a file listing them. Required here: with it empty grype looks for an SBOM on stdin, which is empty under Scaffold.",
       "required": true,
       "default": null,
       "choices": null,

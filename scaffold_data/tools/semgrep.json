@@ -2673,7 +2673,7 @@
           "flag": "TARGET",
           "short_flag": null,
           "type": "string",
-          "description": "File or folder to scan (semgrep default: the current folder). semgrep accepts several, but this field sends one. Don't use - (stdin): it hangs under Scaffold.",
+          "description": "File or folder to scan (semgrep default: the current folder). semgrep accepts several, but this field sends one. Don't use - (stdin): it is empty under Scaffold.",
           "required": false,
           "default": null,
           "choices": null,

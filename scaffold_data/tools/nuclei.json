@@ -3440,7 +3440,7 @@
       "flag": "-no-stdin",
       "short_flag": null,
       "type": "boolean",
-      "description": "Don't read targets from stdin. On by default here: Scaffold never writes to a tool's stdin, and without this nuclei waits on the empty pipe for -input-read-timeout (3 minutes) before it scans.",
+      "description": "Don't read targets from stdin. On by default here, since Scaffold gives tools an empty stdin.",
       "required": false,
       "default": true,
       "choices": null,

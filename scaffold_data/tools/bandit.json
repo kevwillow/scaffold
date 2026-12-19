@@ -532,7 +532,7 @@
       "flag": "TARGET",
       "short_flag": null,
       "type": "string",
-      "description": "Python file or folder to scan (use --recursive for folders). bandit accepts several, but this field sends one. Needed unless an --ini or .bandit file lists targets. Don't use - (stdin): it hangs under Scaffold.",
+      "description": "Python file or folder to scan (use --recursive for folders). bandit accepts several, but this field sends one. Needed unless an --ini or .bandit file lists targets. Don't use - (stdin): it is empty under Scaffold.",
       "required": false,
       "default": null,
       "choices": null,

@@ -402,7 +402,7 @@
       "flag": "INFILE",
       "short_flag": null,
       "type": "file",
-      "description": "Capture file to merge (pcap, pcapng or any format Wireshark opens). Put more files in Additional Flags, separated by spaces; their order matters only with Concatenate. Don't enter '-': mergecap would wait for standard input, which never ends under Scaffold",
+      "description": "Capture file to merge (pcap, pcapng or any format Wireshark opens). Put more files in Additional Flags, separated by spaces; their order matters only with Concatenate. Don't enter '-': mergecap would read standard input, which is empty under Scaffold",
       "required": true,
       "default": null,
       "choices": null,

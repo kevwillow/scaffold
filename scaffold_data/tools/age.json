@@ -217,7 +217,7 @@
       "flag": "INPUT",
       "short_flag": null,
       "type": "file",
-      "description": "File to encrypt or decrypt. Leave it empty and age reads standard input, which never ends under Scaffold, so the run hangs: always fill it in.",
+      "description": "File to encrypt or decrypt. Leave it empty and age reads standard input, which is empty under Scaffold: always fill it in.",
       "required": false,
       "default": null,
       "choices": null,

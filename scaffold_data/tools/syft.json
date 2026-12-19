@@ -534,7 +534,7 @@
           "flag": "SBOM",
           "short_flag": null,
           "type": "file",
-          "description": "SBOM file to convert (syft-json, SPDX or CycloneDX). Don't enter -: syft would read stdin, which Scaffold never closes, so the run would hang.",
+          "description": "SBOM file to convert (syft-json, SPDX or CycloneDX). Don't enter -: syft would read stdin, which is empty under Scaffold.",
           "required": true,
           "default": null,
           "choices": null,

@@ -5,14 +5,14 @@
   "description": "ProjectDiscovery's dnsx: fast DNS toolkit that resolves host lists, queries chosen record types, brute-forces subdomains from a wordlist and filters wildcard DNS. Documents dnsx 1.3.1.",
   "elevated": null,
   "subcommands": null,
-  "_coverage": "partial: [-stream (reads hosts only from standard input, which Scaffold never closes, so the run can't finish; it also rejects -list and -domain), -version (prints the version only)]",
+  "_coverage": "partial: [-stream (reads hosts only from standard input, which is empty under Scaffold; it also rejects -list and -domain), -version (prints the version only)]",
   "arguments": [
     {
       "name": "Host List",
       "flag": "-list",
       "short_flag": "-l",
       "type": "file",
-      "description": "Hosts to resolve: a file with one per line, or hosts typed here separated by commas (CIDR ranges and AS numbers are expanded). Set this or Domains, or dnsx waits on standard input forever",
+      "description": "Hosts to resolve: a file with one per line, or hosts typed here separated by commas (CIDR ranges and AS numbers are expanded). Set this or Domains: under Scaffold dnsx gets no hosts from standard input",
       "required": false,
       "default": null,
       "choices": null,

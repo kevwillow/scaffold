@@ -246,7 +246,7 @@
           "flag": "--scan-list",
           "short_flag": null,
           "type": "boolean",
-          "description": "TARGET is a text file listing the paths to scan, one per line (absolute or relative to the working folder). A TARGET of - reads the list from stdin, which hangs under Scaffold",
+          "description": "TARGET is a text file listing the paths to scan, one per line (absolute or relative to the working folder). A TARGET of - reads the list from stdin, which is empty under Scaffold",
           "required": false,
           "default": null,
           "choices": null,

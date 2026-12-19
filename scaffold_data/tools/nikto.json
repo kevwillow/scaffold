@@ -2,7 +2,7 @@
   "_format": "scaffold_schema",
   "tool": "Nikto",
   "binary": "nikto",
-  "description": "Web server vulnerability scanner that tests for dangerous files, outdated software, and misconfigurations. Linux distros and Homebrew install a nikto command. On Windows Nikto is a Perl script (perl program\\nikto.pl, e.g. with Strawberry Perl): put a nikto.cmd that runs it in a folder on Scaffold's custom PATH. Set Ask to no, or the scan can end on a prompt that waits forever. Documents nikto 2.6.1.",
+  "description": "Web server vulnerability scanner that tests for dangerous files, outdated software, and misconfigurations. Linux distros and Homebrew install a nikto command. On Windows Nikto is a Perl script (perl program\\nikto.pl, e.g. with Strawberry Perl): put a nikto.cmd that runs it in a folder on Scaffold's custom PATH. Set Ask to no, or the scan can end on a prompt Scaffold can't answer. Documents nikto 2.6.1.",
   "elevated": null,
   "subcommands": null,
   "arguments": [
@@ -213,7 +213,7 @@
       "flag": "-ask",
       "short_flag": null,
       "type": "enum",
-      "description": "Whether to offer unknown server version strings to cirt.net (nikto default: yes). The yes prompt comes at the end of the scan and hangs the run under Scaffold, so pick no; auto sends them without asking.",
+      "description": "Whether to offer unknown server version strings to cirt.net (nikto default: yes). The yes prompt comes at the end of the scan and Scaffold can't answer it, so pick no; auto sends them without asking.",
       "required": false,
       "default": null,
       "choices": [

@@ -880,7 +880,7 @@
       "flag": "-no-stdin",
       "short_flag": null,
       "type": "boolean",
-      "description": "Exit after the options instead of reading commands from standard input. Without it (and without Run Command, Script File or SQL) DuckDB waits on standard input, which Scaffold never closes.",
+      "description": "Exit after the options instead of reading commands from standard input. Without it (and without Run Command, Script File or SQL) DuckDB reads commands from standard input, which is empty under Scaffold.",
       "required": false,
       "default": null,
       "choices": null,
@@ -997,5 +997,5 @@
       "dangerous": false
     }
   ],
-  "_coverage": "partial: [-h/-help and -version (print and exit); -format (reads the SQL to format from standard input, which Scaffold never closes, so it hangs; use -format-file); -interactive (forces interactive line editing on Scaffold's never-closing standard input, so it hangs); the double-dash spellings (--init etc.) and underscore spellings (-storage_version) DuckDB also accepts]"
+  "_coverage": "partial: [-h/-help and -version (print and exit); -format (reads the SQL to format from standard input, which is empty under Scaffold; use -format-file); -interactive (forces the interactive shell, which has only Scaffold's empty standard input to read); the double-dash spellings (--init etc.) and underscore spellings (-storage_version) DuckDB also accepts]"
 }

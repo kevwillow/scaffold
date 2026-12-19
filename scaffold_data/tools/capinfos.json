@@ -1013,7 +1013,7 @@
       "flag": "FILE",
       "short_flag": null,
       "type": "file",
-      "description": "Capture file to report on (any format Wireshark reads, compressed too). Several files can be given; - reads standard input, which hangs under Scaffold.",
+      "description": "Capture file to report on (any format Wireshark reads, compressed too). Several files can be given; - reads standard input, which is empty under Scaffold.",
       "required": true,
       "default": null,
       "choices": null,

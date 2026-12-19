@@ -1054,7 +1054,7 @@
       "flag": "INFILE",
       "short_flag": null,
       "type": "file",
-      "description": "Capture file to read (pcap, pcapng or any format Wireshark opens; gzip, zstd and lz4 compression are detected). Don't enter '-': editcap would wait for standard input, which never ends under Scaffold",
+      "description": "Capture file to read (pcap, pcapng or any format Wireshark opens; gzip, zstd and lz4 compression are detected). Don't enter '-': editcap would read standard input, which is empty under Scaffold",
       "required": true,
       "default": null,
       "choices": null,
