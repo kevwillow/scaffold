@@ -6,7 +6,7 @@ Scaffold: Your CLI Tools, but with Buttons
 ![PySide6](https://img.shields.io/badge/GUI-PySide6-41CD52?logo=qt&logoColor=white)
 ![Single File](https://img.shields.io/badge/architecture-single%20file-blue)
 ![Lines of Code](https://img.shields.io/badge/lines-15%2C000%2B-informational)
-![Tests](https://img.shields.io/badge/tests-4%2C941%20assertions-brightgreen)
+![Tests](https://img.shields.io/badge/tests-4%2C967%20assertions-brightgreen)
 ![Test Suites](https://img.shields.io/badge/test%20suites-6-brightgreen)
 ![Bundled Tools](https://img.shields.io/badge/bundled%20tools-66%20schemas-orange)
 ![No Shell](https://img.shields.io/badge/shell%3DTrue-never-critical)
@@ -197,7 +197,7 @@ To open a specific tool directly: `python scaffold.py scaffold_data/tools/nmap.j
 - **Portable mode**: run from a USB stick with local settings via `portable.txt`
 - **Custom PATH directories**: let Scaffold find and run scripts and tools that aren't on your system PATH, without changing your system PATH
 - **Elevated execution**: optional `pkexec` (Linux) or `gsudo` (Windows) elevation per tool
-- **Cascade chaining**: chain up to 20 tool runs with per-step delays, loop mode, stop-on-error, runtime variables, output captures and saveable cascade files
+- **Cascade chaining**: chain up to 20 tool runs with per-step delays, loop mode, stop-on-error, runtime variables, output captures, a run folder (optionally a new one per run) and saveable cascade files
 - **Headless cascades**: run a saved cascade from a terminal, script or scheduled task with `--run-cascade`, or preview it with `--dry-run`
 - **LLM-powered preset generation**: generate presets from a plain-English description with `--preset-prompt` and `PRESET_PROMPT.txt`
 - **Copy as shell formats**: Bash, PowerShell or CMD, quoted correctly for each, via right-click
@@ -410,6 +410,8 @@ A regex capture searches the last 64 KB of its stream. As in Python, `^` and `$`
 
 **Dry run** shows each step's command, with passwords masked and its options listed, without running anything. A capture shows as its `{name}`, because nothing has run to fill it, and conditions are left for the real run. A step that couldn't run, such as one with a missing preset or an empty required field, stops the dry run as it would stop a run. **Step** turns on step-through: the cascade pauses before every step after the first, with that step loaded in the form so you can check its command, and Resume runs it. You can turn it off at a pause to let the rest run. Step-through is a setting, not part of the cascade file, and a headless run ignores it.
 
+**Run folder** sets the folder every step starts in, so the files a step writes by name, like `subdomains.txt`, land there instead of in the folder Scaffold was started from. Type or browse to it in the sidebar's run folder box, below the Step and Dry run buttons. Leave the box empty to keep running in the start folder. Tick **New folder per run** to give each run its own folder inside it, named after the cascade with a number one past the highest already there: `External_surface_check-01`, `External_surface_check-02` and so on. In loop mode each pass gets its own. The output panel says where each run went, a dry run names the folder it would use without creating it, and Cascade History shows a run's folder when you hover over its name. If the folder can't be created, the cascade doesn't start. A relative path you give a `file` or `directory` field through a variable, when it names something in Scaffold's start folder, is passed as its full path, so inputs still resolve. Anything else, such as a new output file name, is passed as typed and lands in the run folder. The run folder is a setting, not part of the cascade file.
+
 You can save, load, import, export and delete cascade files from the sidebar, and the sidebar remembers its state between sessions. Cascades run through the same list-based QProcess pipeline as single runs, with no shell involved and the same security guarantees. Seventeen example cascades come with Scaffold and are copied into your `cascades/` folder: `recon_basic`, `ping_then_nmap`, `cascade_archive_playlist`, `cascade_pandoc_dual_output`, `cascade_ssh_scp` and `cascade_nmap_ncat`, plus eleven for security work: `security_external_surface` (subfinder → httpx → nuclei on a domain), `security_tls_vuln_check` (sslyze, then nuclei, on one host), `security_domain_posture` (rdap → dnsx → sslyze → curl), `security_web_app_recon` (nmap → nikto → gobuster), `security_repo_check` (gitleaks → osv-scanner → trivy), `security_sbom_vuln_gate` (syft → grype), `security_vendor_download_check` (openssl hash → gpg signature check → syft → grype), `security_file_triage` (gpg hash → exiftool → floss → yara-x), `security_pcap_triage` (capinfos, then tshark three times), `security_windows_event_logs` (rhash → hayabusa → chainsaw) and `security_evidence_preservation` (rhash → tar → age → openssl hash).
 
 Saved cascades can also run without the GUI. See [Running cascades headless](#running-cascades-headless).
@@ -518,6 +520,7 @@ python scaffold.py --run-cascade cascades/recon.json \
     --var TARGET=10.0.0.0/24 \
     --var --output=scan.xml \
     --loop 3 \
+    --run-folder runs --number-runs \
     --summary run.json
 ```
 
@@ -526,7 +529,9 @@ python scaffold.py --run-cascade cascades/recon.json \
 | `--var NAME=VALUE` | Sets a cascade variable. `NAME` is the variable's flag exactly as the cascade defines it, like `--output` or `TARGET`. Repeat it once per variable. |
 | `--vars FILE` | Loads variables from a JSON object that uses the same names, for example `{"TARGET": "10.0.0.1", "--output": "scan.xml"}`. If a name is set both ways, `--var` wins. |
 | `--loop N` | Runs the whole cascade N times (1 to 1000). It's required when the cascade was saved with loop mode on, so a saved loop can't run forever from a cron job. Otherwise the cascade runs once. |
-| `--summary PATH` | Writes a JSON summary of the run to PATH. |
+| `--summary PATH` | Writes a JSON summary of the run to PATH, including `run_folders`, the folders the run used. |
+| `--run-folder DIR` | Runs every step in DIR, created if it doesn't exist. A relative DIR is relative to the folder you run Scaffold from. Without it, steps run in that folder, whatever run folder the GUI has set. |
+| `--number-runs` | With `--run-folder`, gives each run, and each `--loop` pass, a new folder inside DIR named after the cascade: `<name>-01`, `<name>-02` and so on, one past the highest number already there. |
 | `--allow-dangerous` | Runs steps that have an argument marked `dangerous` turned on. Without it, the run stops at such a step with exit code 2, since there's no one to ask. |
 | `--dry-run` | Prints each step's command and options to stdout without running anything. It makes one pass, so a looping cascade needs no `--loop`. It exits 0, 1 if the run can't start, or 2 if a step couldn't run, as a real run would. |
 
@@ -535,7 +540,7 @@ The options can go in any order.
 | Exit code | Meaning |
 |-----------|---------|
 | 0 | Every step finished with exit code 0 |
-| 1 | The run couldn't start or was aborted (bad arguments, an unreadable cascade file, missing variables, a step's tool or preset file that doesn't exist) |
+| 1 | The run couldn't start or was aborted (bad arguments, an unreadable cascade file, missing variables, a step's tool or preset file that doesn't exist, a run folder that can't be created) |
 | 2 | The cascade stopped early: stop-on-error or a step's own error setting halted it at a failing step, or a step couldn't run (an invalid preset, a required field left empty, a variable value a number field can't take, a dangerous argument without `--allow-dangerous`) |
 | 3 | The cascade finished, but at least one step exited non-zero |
 | 130 | Interrupted with Ctrl+C |
@@ -570,7 +575,7 @@ I built Scaffold the way a real team would build software, just with an AI writi
 
 1. **Architecture first.** It started with a design document for the widget type system, the schema format and the command assembly pipeline, before any code was written.
 2. **Staged deliverables.** It was built in phases: core engine, widget rendering, command execution, presets, subcommands, dark mode, elevated execution, UI polish, and the schema generation prompt.
-3. **Tests alongside features.** Tests were planned with each stage instead of added at the end. The suites (4,941 assertions across 6 suites) were written to check each feature as it was delivered.
+3. **Tests alongside features.** Tests were planned with each stage instead of added at the end. The suites (4,967 assertions across 6 suites) were written to check each feature as it was delivered.
 4. **Code review cycles.** Once the core was stable, the code went through several review passes: cleanup, an error-handling audit, performance profiling and linting.
 5. **A lot of iteration.** Most features took several rounds of build, test and fix. The dark mode scrollbar alone went through QSS, then QProxyStyle, and finally native `setColorScheme` before it worked right.
 6. **Manual QA on every release.** I tested every version by hand on real tools before tagging it.
