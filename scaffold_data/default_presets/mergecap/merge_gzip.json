@@ -3,7 +3,7 @@
   "_tool": "mergecap",
   "_schema_hash": "b07610d8",
   "_subcommand": null,
-  "_description": "Merge captures by timestamp into a gzip-compressed merged.pcapng.gz, without the comment mergecap normally adds. Pick the first capture as Input File and type the others in Additional Flags",
+  "_description": "Merge captures by timestamp into a gzip-compressed merged.pcapng.gz, without the comment mergecap normally adds. Pick the first capture as Input File and type the others in Additional Flags. Needs Wireshark newer than 4.2, which has no --compress or --no-merging-comment.",
   "-w": "merged.pcapng.gz",
   "--compress": "gzip",
   "--no-merging-comment": true

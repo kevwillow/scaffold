@@ -3,7 +3,7 @@
   "_tool": "editcap",
   "_schema_hash": "1158f719",
   "_subcommand": null,
-  "_description": "Copy a capture to scrubbed.pcapng without its decryption secrets, name-resolution records, process info and comments, before sending it outside the team. Pick the capture as Input File",
+  "_description": "Copy a capture to scrubbed.pcapng without its decryption secrets, name-resolution records, process info and comments, before sending it outside the team. Pick the capture as Input File. Needs Wireshark newer than 4.2, which has no --discard-name-resolution or --discard-process-info.",
   "--discard-all-secrets": true,
   "--discard-name-resolution": true,
   "--discard-process-info": true,

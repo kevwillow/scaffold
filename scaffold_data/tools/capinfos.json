@@ -881,7 +881,7 @@
       "flag": "--log-fatal-count",
       "short_flag": null,
       "type": "integer",
-      "description": "How many fatal-level messages may pass before capinfos aborts.",
+      "description": "How many fatal-level messages may pass before capinfos aborts. Not in Wireshark 4.2 or older.",
       "required": false,
       "default": null,
       "choices": null,
