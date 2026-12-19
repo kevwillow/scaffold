@@ -4401,6 +4401,53 @@ def _cascades_dir() -> Path:
     return d
 
 
+def _next_run_number(base: Path, name: str) -> int:
+    """Return one more than the highest <name>-<digits> folder in base, or 1."""
+    pattern = re.compile(re.escape(name) + r"-(\d+)")
+    highest = 0
+    try:
+        entries = list(base.iterdir())
+    except OSError:
+        return 1
+    for entry in entries:
+        m = pattern.fullmatch(entry.name)
+        if m and entry.is_dir():
+            highest = max(highest, int(m.group(1)))
+    return highest + 1
+
+
+def _next_run_folder(base: Path, name: str) -> Path:
+    """Create and return base/<name>-NN, NN one past the highest there.
+
+    Numbers never go back to a gap, so runs sort in the order they ran. A
+    number another run creates first is skipped, not shared.
+    """
+    base.mkdir(parents=True, exist_ok=True)
+    n = _next_run_number(base, name)
+    while True:
+        folder = base / f"{name}-{n:02d}"
+        try:
+            folder.mkdir()
+            return folder
+        except FileExistsError:
+            n += 1
+
+
+def _keep_relative_path(value):
+    """Return value as a full path when it is a relative path to something
+    that exists in Scaffold's own current folder; otherwise unchanged.
+
+    A cascade with a run folder starts its steps there, so a relative input
+    path given for a variable would otherwise name a file in the run folder.
+    A name that doesn't exist yet, such as an output file, is left to land
+    in the run folder, and a {capture} is left for substitution.
+    """
+    if not isinstance(value, str) or not value or "{" in value or os.path.isabs(value):
+        return value
+    full = os.path.abspath(value)
+    return full if os.path.exists(full) else value
+
+
 def _cascade_path_is_safe(base: Path, value: str) -> bool:
     """Return True if a cascade step's path value is safe to join with base.
 
@@ -6086,6 +6133,8 @@ class CascadeHistoryDialog(QDialog):
                 italic_font = cascade_item.font(1)
                 italic_font.setItalic(True)
                 cascade_item.setFont(1, italic_font)
+            if entry.get("run_folder"):
+                cascade_item.setToolTip(1, _plain_tooltip(f"Ran in {entry['run_folder']}"))
 
             # Col 3 — steps completed / total
             steps = entry.get("steps", [])
@@ -6448,9 +6497,14 @@ class CascadeHeadlessRunner:
         summary_path: str | None = None,
         allow_dangerous: bool = False,
         dry_run: bool = False,
+        run_folder: str | None = None,
+        number_runs: bool = False,
     ) -> None:
         self.cascade_path = str(cascade_path)
         self.dry_run = dry_run
+        self.run_folder = run_folder
+        self.number_runs = number_runs
+        self._run_folders: list[str] = []
         self.variables: dict = dict(variables or {})
         self.loop_count = max(1, int(loop_count))
         self.summary_path = str(summary_path) if summary_path else None
@@ -6595,6 +6649,10 @@ class CascadeHeadlessRunner:
         # The cascade's loop_enabled is intentionally ignored in headless mode;
         # outer loop count is controlled exclusively via --loop.
         dock._loop_enabled = False
+        # Only the command line picks the run folder, never the GUI's saved one
+        # (_save_cascade is patched out, so this doesn't change it either).
+        dock.run_folder_edit.setText(self.run_folder or "")
+        dock.run_folder_numbered_cb.setChecked(self.number_runs)
 
         old_sigint = None
         try:
@@ -6612,6 +6670,9 @@ class CascadeHeadlessRunner:
                 self._current_loop_index = loop_idx
 
                 started = self._run_one_iteration()
+                # Without --number-runs every pass shares one folder: list it once
+                self._run_folders.extend(f for f in dock._chain_run_folders
+                                         if f not in self._run_folders)
                 if not started:
                     break
 
@@ -6998,6 +7059,7 @@ class CascadeHeadlessRunner:
             "finished_at": _iso(self._finished_at),
             "duration_seconds": duration,
             "loop_count": self.loop_count,
+            "run_folders": self._run_folders,
             "steps": self._step_records,
         }
         _atomic_write_json(Path(self.summary_path), summary)
@@ -7017,6 +7079,10 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
     callers can distinguish "user didn't pass --loop" from "user passed
     --loop 1". main() uses this to enforce explicit ``--loop N`` when the
     cascade JSON has ``loop_mode`` set.
+
+    ``run_folder`` (str | None) is ``--run-folder``'s path and
+    ``number_runs`` (bool) whether ``--number-runs`` was passed; it needs
+    ``--run-folder``.
     """
     cascade_path: str | None = None
     variables: dict[str, str] = {}
@@ -7025,6 +7091,8 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
     summary_path: str | None = None
     allow_dangerous = False
     dry_run = False
+    run_folder: str | None = None
+    number_runs = False
 
     i = 0
     while i < len(argv):
@@ -7100,6 +7168,14 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
                 return {}, "--summary requires a path argument"
             summary_path = argv[i + 1]
             i += 2
+        elif a == "--run-folder":
+            if i + 1 >= len(argv):
+                return {}, "--run-folder requires a folder path"
+            run_folder = argv[i + 1]
+            i += 2
+        elif a == "--number-runs":
+            number_runs = True
+            i += 1
         elif a.startswith("--"):
             return {}, f"unknown flag {a!r}"
         else:
@@ -7107,6 +7183,8 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
 
     if not cascade_path:
         return {}, "--run-cascade requires a path argument"
+    if number_runs and not run_folder:
+        return {}, "--number-runs needs --run-folder: the folder to number runs in"
 
     # Merge: --vars first, then --var overrides on conflict
     merged = dict(file_vars)
@@ -7120,6 +7198,8 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
             "summary_path": summary_path,
             "allow_dangerous": allow_dangerous,
             "dry_run": dry_run,
+            "run_folder": run_folder,
+            "number_runs": number_runs,
         },
         None,
     )
@@ -9353,11 +9433,38 @@ class CascadeSidebar(QDockWidget):
         chain_row3.addWidget(self.step_through_btn, 1)
         chain_row3.addWidget(self.dry_run_btn, 1)
 
+        # Run folder: where every step starts, so files a step writes by name
+        # land there. Saved in settings, not in the cascade file.
+        run_folder_row = QHBoxLayout()
+        run_folder_row.setSpacing(4)
+        self.run_folder_edit = QLineEdit()
+        self.run_folder_edit.setPlaceholderText("Run in: where Scaffold started")
+        self.run_folder_edit.setToolTip(
+            "<p>The folder every step runs in, so files a step writes by name land "
+            "there. Empty: the folder Scaffold was started from.</p>")
+        self.run_folder_btn = QPushButton("...")
+        self.run_folder_btn.setFixedWidth(30)
+        self.run_folder_btn.setToolTip("<p>Choose the run folder</p>")
+        self.run_folder_btn.setStyleSheet(self._chain_qss)
+        self.run_folder_btn.clicked.connect(
+            lambda: _browse_directory(self.run_folder_edit, self))
+        run_folder_row.addWidget(self.run_folder_edit, 1)
+        run_folder_row.addWidget(self.run_folder_btn)
+        self.run_folder_numbered_cb = QCheckBox("New folder per run")
+        self.run_folder_numbered_cb.setToolTip(
+            "<p>Make a new folder in the run folder for each run, named after the "
+            "cascade: name-01, name-02 and so on. In loop mode each pass gets one.</p>")
+        self.run_folder_numbered_cb.setEnabled(False)
+        self.run_folder_edit.textChanged.connect(self._on_run_folder_changed)
+        self.run_folder_numbered_cb.toggled.connect(lambda _on: self._save_cascade())
+
         chain_controls = QVBoxLayout()
         chain_controls.setSpacing(4)
         chain_controls.addLayout(chain_row1)
         chain_controls.addLayout(chain_row2)
         chain_controls.addLayout(chain_row3)
+        chain_controls.addLayout(run_folder_row)
+        chain_controls.addWidget(self.run_folder_numbered_cb)
         content_layout.addLayout(chain_controls)
 
         self._loaded_label = QLabel("")
@@ -9421,6 +9528,9 @@ class CascadeSidebar(QDockWidget):
         self._cascade_step_start: float | None = None
         self._cascade_finish_status: str | None = None
         self._cascade_run_loop_index: int = 0
+        self._chain_run_folder: str | None = None  # this pass's folder (a dry run's would-be one)
+        self._chain_run_folders: list[str] = []  # folders the last run created, one per pass
+        self._run_folder_note: str | None = None  # "Running in" line for the pass's first step
         self._current_cascade_name: str | None = None
 
         # Load saved state (populates self._slots and builds widgets)
@@ -9692,6 +9802,9 @@ class CascadeSidebar(QDockWidget):
         settings.setValue("cascade/step_through", 1 if self._step_through else 0)
         settings.setValue("cascade/variables", json.dumps(self._cascade_variables))
         settings.setValue("cascade/current_name", self._current_cascade_name or "")
+        settings.setValue("cascade/run_folder", self.run_folder_edit.text().strip())
+        settings.setValue("cascade/run_folder_numbered",
+                          1 if self.run_folder_numbered_cb.isChecked() else 0)
 
     def _load_cascade(self) -> None:
         """Restore slot data from QSettings, migrating from old keys if needed."""
@@ -9753,6 +9866,17 @@ class CascadeSidebar(QDockWidget):
         self._style_stop_on_error_btn()
         self._step_through = _settings_int(self._main_window.settings, "cascade/step_through", 0) == 1
         self._style_step_through_btn()
+
+        # Restore the run folder without saving back mid-load
+        run_folder = settings.value("cascade/run_folder", "")
+        for widget in (self.run_folder_edit, self.run_folder_numbered_cb):
+            widget.blockSignals(True)
+        self.run_folder_edit.setText(run_folder if isinstance(run_folder, str) else "")
+        self.run_folder_numbered_cb.setChecked(
+            _settings_int(settings, "cascade/run_folder_numbered", 0) == 1)
+        for widget in (self.run_folder_edit, self.run_folder_numbered_cb):
+            widget.blockSignals(False)
+        self.run_folder_numbered_cb.setEnabled(bool(self.run_folder_edit.text().strip()))
 
         # Restore cascade variables
         raw_vars = settings.value("cascade/variables")
@@ -10579,6 +10703,53 @@ class CascadeSidebar(QDockWidget):
         self._chain_dry_run_requested = True
         self._on_run_chain()
 
+    def _on_run_folder_changed(self, text: str) -> None:
+        """Numbering needs a folder to number in; save the change."""
+        self.run_folder_numbered_cb.setEnabled(bool(text.strip()))
+        self._save_cascade()
+
+    def _start_run_folder(self, dry_run: bool) -> bool:
+        """Set up the folder this pass's steps start in.
+
+        An empty box keeps the folder Scaffold started in. Otherwise the
+        folder is the box's path (relative to Scaffold's own folder), or with
+        New folder per run a new <cascade name>-NN inside it. It is created
+        unless dry_run and recorded for the main window, the history and the
+        output. Returns False, after warning, when it can't be created: the
+        pass must not run anywhere else.
+        """
+        self._chain_run_folder = None
+        self._run_folder_note = None
+        self._main_window._run_folder = None
+        text = self.run_folder_edit.text().strip()
+        if not text:
+            return True
+        base = Path(text).expanduser()
+        if not base.is_absolute():
+            base = Path.cwd() / base
+        name = _sanitize_filename_component(self._current_cascade_name or "") or "cascade"
+        numbered = self.run_folder_numbered_cb.isChecked()
+        try:
+            if dry_run:
+                folder = base / f"{name}-{_next_run_number(base, name):02d}" if numbered else base
+            elif numbered:
+                folder = _next_run_folder(base, name)
+            else:
+                base.mkdir(parents=True, exist_ok=True)
+                folder = base
+        except OSError as exc:
+            QMessageBox.warning(self, "Cascade Not Started", _no_markup(
+                f"Couldn't create the run folder {base}: {exc}", limit=None))
+            return False
+        self._chain_run_folder = str(folder)
+        if dry_run:
+            self._run_folder_note = f"[dry run] Would run in: {folder}"
+        else:
+            self._main_window._run_folder = str(folder)
+            self._chain_run_folders.append(str(folder))
+            self._run_folder_note = f"[cascade] Running in: {folder}"
+        return True
+
     def _on_run_chain(self) -> None:
         """Start running all assigned cascade steps sequentially."""
         dry_run = self._chain_dry_run_requested
@@ -10619,6 +10790,10 @@ class CascadeSidebar(QDockWidget):
             if dlg.exec() != QDialog.DialogCode.Accepted:
                 return
             self._chain_variable_values = dlg.get_values()
+
+        self._chain_run_folders = []
+        if not self._start_run_folder(dry_run):
+            return
 
         self._chain_queue = queue
         self._chain_secret_captures = set()
@@ -10661,6 +10836,7 @@ class CascadeSidebar(QDockWidget):
                 "stop_on_error": self._stop_on_error,
                 "steps": [],
                 "config": self._build_cascade_config_snapshot(),
+                "run_folder": self._chain_run_folder,
             }
             self._main_window._append_cascade_run(run_entry)
 
@@ -10675,6 +10851,8 @@ class CascadeSidebar(QDockWidget):
         self.loop_btn.setEnabled(False)
         self.stop_on_error_btn.setEnabled(False)
         self.add_step_btn.setEnabled(False)
+        for widget in (self.run_folder_edit, self.run_folder_btn, self.run_folder_numbered_cb):
+            widget.setEnabled(False)
         for info in self._slot_widgets:
             info["main_btn"].setEnabled(False)
             info["arrow_btn"].setEnabled(False)
@@ -11025,6 +11203,12 @@ class CascadeSidebar(QDockWidget):
                         "finished_at": time.time(),
                         "steps": self._steps_for_history(),
                     })
+                if self.run_folder_numbered_cb.isChecked() and self._chain_run_folder is not None:
+                    if not self._start_run_folder(dry_run=False):
+                        self._cascade_run_id = None  # the finished pass keeps "completed"
+                        self._cascade_finish_status = "error_halted"
+                        self._chain_cleanup("Cascade stopped: couldn't create the next run folder")
+                        return
                 self._chain_loop_count += 1
                 self._chain_current = -1
                 self._chain_prev_exit = None
@@ -11048,6 +11232,7 @@ class CascadeSidebar(QDockWidget):
                     "stop_on_error": self._stop_on_error,
                     "steps": [],
                     "config": self._build_cascade_config_snapshot(),
+                    "run_folder": self._chain_run_folder,
                 }
                 self._main_window._append_cascade_run(run_entry)
                 self._main_window.statusBar().showMessage(
@@ -11163,6 +11348,11 @@ class CascadeSidebar(QDockWidget):
             )
             return
         self._form_slot = (self._main_window.form, slot_index, None)
+        # Where this pass runs, once its first step's tool has loaded: before
+        # that a fresh window has no output panel to show it in.
+        if self._run_folder_note:
+            self._chain_note(self._run_folder_note, "gray", stdout=self._chain_dry_run)
+            self._run_folder_note = None
 
         # Disable main window controls (_load_tool_path re-enables them)
         self._main_window.run_btn.setEnabled(False)
@@ -11363,6 +11553,8 @@ class CascadeSidebar(QDockWidget):
                                             f"value {value!r} is not {kind} ({flag})"
                                         )
                                         return
+                                if arg_type in ("file", "directory") and self._chain_run_folder is not None:
+                                    value = _keep_relative_path(value)
                                 form._set_field_value(key, value)
                                 if _unapplied_choice(form, {pk: value}):
                                     var_name = var.get('name') or flag
@@ -11950,6 +12142,9 @@ class CascadeSidebar(QDockWidget):
         self._chain_capture_step = {}
         self._main_window._chain_preserve_output = False
         self._main_window._autosave_timer.stop()
+        self._main_window._run_folder = None
+        self._chain_run_folder = None
+        self._run_folder_note = None
 
         # Restore original _on_finished if it was replaced
         if self._stored_original_on_finished is not None:
@@ -11967,6 +12162,9 @@ class CascadeSidebar(QDockWidget):
         self.loop_btn.setEnabled(True)
         self.stop_on_error_btn.setEnabled(True)
         self.add_step_btn.setEnabled(len(self._slots) < CASCADE_MAX_SLOTS)
+        self.run_folder_edit.setEnabled(True)
+        self.run_folder_btn.setEnabled(True)
+        self.run_folder_numbered_cb.setEnabled(bool(self.run_folder_edit.text().strip()))
         for info in self._slot_widgets:
             info["main_btn"].setEnabled(True)
             info["arrow_btn"].setEnabled(True)
@@ -12078,6 +12276,8 @@ class MainWindow(QMainWindow):
         self._autosave_warned = False
         self._default_form_snapshot = None
         self._chain_preserve_output = False
+        # Folder a cascade's steps start in (None: the one Scaffold started in)
+        self._run_folder: str | None = None
         self._copy_password_choice: bool | None = None
         # Cache bound method to preserve identity across attribute accesses.
         # Python creates a fresh bound-method wrapper on each `self._on_finished`
@@ -14567,6 +14767,8 @@ class MainWindow(QMainWindow):
             self.process.setProcessEnvironment(env)
         self.process.setProgram(program)
         self.process.setArguments(arguments)
+        if self._run_folder:
+            self.process.setWorkingDirectory(self._run_folder)
         # Scaffold never writes to a child's stdin. Left as an open pipe, a tool
         # that reads stdin when no input file is given (jq, mlr, openssl dgst)
         # waits until the timeout; the null device gives it end-of-input instead.
@@ -15296,6 +15498,11 @@ def main() -> None:
             "                     [--dry-run]                     Print each step's command and options\n"
             "                                                     without running anything; one pass,\n"
             "                                                     no --loop needed\n"
+            "                     [--run-folder DIR]              Run every step in DIR, created if missing\n"
+            "                                                     (a relative DIR is relative to the\n"
+            "                                                     current folder)\n"
+            "                     [--number-runs]                 With --run-folder: each run, and each\n"
+            "                                                     --loop pass, gets a new DIR/<name>-NN\n"
 "                     Options may appear in any order.\n"
             "\n"
             "Portable mode:  Place portable.txt next to scaffold.py to store settings locally\n"
@@ -15344,7 +15551,8 @@ def main() -> None:
             print(
                 "  python scaffold.py --run-cascade <cascade.json>\n"
                 "                     [--var name=value] [--vars file.json]\n"
-                "                     [--loop N] [--summary path] [--allow-dangerous] [--dry-run]",
+                "                     [--loop N] [--summary path] [--allow-dangerous] [--dry-run]\n"
+                "                     [--run-folder DIR [--number-runs]]",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -15392,6 +15600,8 @@ def main() -> None:
             summary_path=parsed["summary_path"],
             allow_dangerous=parsed["allow_dangerous"],
             dry_run=parsed["dry_run"],
+            run_folder=parsed["run_folder"],
+            number_runs=parsed["number_runs"],
         )
         sys.exit(runner.run())
 
