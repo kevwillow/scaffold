@@ -34,6 +34,10 @@ What it checks, from generated (mostly hostile) input:
 3. The migration and cascade path helpers keep their safety invariants: a
    remapped path stays inside the new root, and a '..' path is never judged
    safe.
+4. The cascade run folder: a numbered folder is always new, directly inside
+   the run folder and past the highest number there; a relative variable
+   value is only ever replaced by the full path of something that exists;
+   and --run-folder / --number-runs parse to a usable pair or an error.
 
 Properties that find a counterexample print the minimal failing input and
 make the whole run exit non-zero, so CI goes red with a reproducer.
@@ -41,6 +45,7 @@ make the whole run exit non-zero, so CI goes red with a reproducer.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -403,6 +408,81 @@ def cascade_traversal_never_safe(value):
         assert resolved.is_relative_to(base.resolve()), f"{value!r} judged safe but escapes base"
 
 
+# --- 4: cascade run folder -------------------------------------------------
+
+run_number = st.one_of(st.integers(min_value=0, max_value=200), st.integers(min_value=0, max_value=10**30))
+
+
+@SOME
+@given(text, st.lists(st.tuples(run_number, st.booleans()), max_size=6))
+def next_run_folder_is_new_and_past_the_highest(cascade_name, existing):
+    name = scaffold._sanitize_filename_component(cascade_name) or "cascade"
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp) / "runs"
+        base.mkdir()
+        highest = 0
+        for n, as_folder in existing:
+            entry = base / f"{name}-{n:02d}"
+            try:
+                if entry.exists():
+                    continue
+                if as_folder:
+                    entry.mkdir()
+                    highest = max(highest, n)
+                else:
+                    entry.write_text("x")  # a file with a run's name is skipped, not reused
+            except OSError:
+                continue  # longer than this file system takes
+        before = {e.name for e in base.iterdir()}
+        try:
+            folder = scaffold._next_run_folder(base, name)
+        except OSError:
+            return  # too long for this file system: the sidebar warns
+        assert folder.parent == base and folder.is_dir(), folder
+        assert folder.name not in before, f"{folder.name} already existed"
+        m = re.fullmatch(re.escape(name) + r"-(\d+)", folder.name)
+        assert m and len(m.group(1)) >= 2, folder.name
+        assert int(m.group(1)) > highest, (folder.name, highest)
+
+
+@SOME
+@given(st.one_of(text, token, st.sampled_from([".", "..", "tests", "scaffold.py", "./tests/", "{cap}", "~"])))
+def keep_relative_path_only_completes_existing(value):
+    out = scaffold._keep_relative_path(value)
+    assert isinstance(out, str), out
+    if out != value:
+        assert os.path.isabs(out) and os.path.exists(out), (value, out)
+        assert os.path.normcase(out) == os.path.normcase(os.path.abspath(value)), (value, out)
+
+
+run_folder_token = st.one_of(token, st.sampled_from([
+    "--run-folder", "--number-runs", "--dry-run", "--loop", "2", "--summary", "runs", "", "   ", "-x", "./--x",
+]))
+
+
+@SOME
+@given(st.lists(run_folder_token, max_size=8))
+def run_folder_flags_parse_to_a_usable_pair(extra):
+    parsed, err = scaffold._parse_run_cascade_args(["--run-cascade", "c.json", *extra])
+    if err is not None:
+        assert isinstance(err, str) and err and parsed == {}, (parsed, err)
+        return
+    folder, numbered = parsed["run_folder"], parsed["number_runs"]
+    assert isinstance(numbered, bool), parsed
+    assert folder is None or (isinstance(folder, str) and folder.strip() and not folder.startswith("--")), folder
+    assert folder or not numbered, parsed
+
+
+@SOME
+@given(st.lists(run_folder_token, max_size=4), st.sampled_from(["", " ", "\t", "--number-runs", "--loop", "--x"]),
+       st.lists(run_folder_token, max_size=4))
+def run_folder_never_takes_a_blank_or_a_flag(before, value, after):
+    parsed, err = scaffold._parse_run_cascade_args(
+        ["--run-cascade", "c.json", *before, "--run-folder", value, *after])
+    if err is None:
+        assert parsed["run_folder"] != value, (before, value, after, parsed)
+
+
 # --- runner ---------------------------------------------------------------
 
 PROPERTIES = [
@@ -414,6 +494,8 @@ PROPERTIES = [
     formatters_never_raise,
     bash_roundtrip, powershell_roundtrip, cmd_roundtrip,
     remap_stays_inside_new_root, cascade_traversal_never_safe,
+    next_run_folder_is_new_and_past_the_highest, keep_relative_path_only_completes_existing,
+    run_folder_flags_parse_to_a_usable_pair, run_folder_never_takes_a_blank_or_a_flag,
 ]
 
 
