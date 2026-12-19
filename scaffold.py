@@ -11917,7 +11917,10 @@ class CascadeSidebar(QDockWidget):
                         self._chain_current, _fsl, None, "failed_to_start",
                     ))
                 self._cascade_finish_status = "error_halted"
-                self._chain_cleanup("Cascade stopped: process failed to start")
+                # A headless run has no output panel: give the reason here too
+                why = getattr(self._main_window, "_start_error_msg", None)
+                self._chain_cleanup("Cascade stopped: process failed to start"
+                                    + (f" ({why.removeprefix('Error: ')})" if why else ""))
 
             # Start the command, with the step's own timeout if it has one
             self._main_window._timeout_override = self._slots[
@@ -12281,6 +12284,8 @@ class MainWindow(QMainWindow):
         self._chain_preserve_output = False
         # Folder a cascade's steps start in (None: the one Scaffold started in)
         self._run_folder: str | None = None
+        # Why the last run couldn't start, for a cascade's stop message
+        self._start_error_msg: str | None = None
         self._copy_password_choice: bool | None = None
         # Cache bound method to preserve identity across attribute accesses.
         # Python creates a fresh bound-method wrapper on each `self._on_finished`
@@ -14699,6 +14704,7 @@ class MainWindow(QMainWindow):
             QApplication.processEvents()  # Force repaint before kill
             self._stop_process()
             return
+        self._start_error_msg = None
 
         # Validate required fields
         missing = self.form.validate_required()
@@ -15051,6 +15057,14 @@ class MainWindow(QMainWindow):
             QProcess.ProcessError.ReadError: "Read error communicating with process.",
         }
         msg = error_messages.get(error, f"Unknown process error ({error}).")
+        if (error == QProcess.ProcessError.FailedToStart and self._run_folder
+                and not os.path.isdir(self._run_folder)):
+            # The program is fine; the folder it was to start in is gone
+            # (deleted mid-cascade, a drive unplugged, a share dropped).
+            msg = (f"Error: the run folder '{self._run_folder}' doesn't exist any more, "
+                   f"so '{self.data['binary']}' couldn't start in it.")
+        if error == QProcess.ProcessError.FailedToStart:
+            self._start_error_msg = msg
         # Flush first: on a crash Qt has already buffered the last output.
         self._flush_output()
         self._append_output(f"\n--- {msg} ---\n", COLOR_ERR)
