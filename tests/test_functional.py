@@ -39213,6 +39213,80 @@ check("Host List" in _s287_dnsx and "domain" not in _s287_dnsx.lower(),
       f"287b: the dnsx preset names Host List and doesn't say to type a domain ({_s287_dnsx!r})")
 
 # =====================================================================
+# Section 288
+# =====================================================================
+print("\n=== SECTION 288: tshark presets and the pcap cascade run on Wireshark 4.2 ===")
+# Ubuntu 24.04 and Linux Mint 22 ship Wireshark 4.2.2. Its tshark lists
+# --read-file, --read-filter and --display-filter in --help but has no such
+# long options, so every tshark preset (sent --read-file) and the pcap triage
+# cascade failed there with "unrecognized option". The tables below are
+# tshark 4.2.2's (tshark.c long_options and OPTSTRING, with capture_opts.h and
+# ui/dissect_opts.h); every option they hold is also in Wireshark 5.
+_s288_short = set("2" "aAbBcDfiILpsy" "dKnNtu" "MCeEFgGhHjJloOPqQrRSTUvVwWxXYz")
+_s288_long = set(("help version print export-objects export-tls-session-keys color no-duplicate-keys "
+                  "elastic-mapping-filter capture-comment hexdump selected-frame print-timers "
+                  "autostop buffer-size compress-type interface linktype list-data-link-types "
+                  "list-interfaces list-time-stamp-types monitor-mode no-promiscuous-mode ring-buffer "
+                  "snapshot-length temp-dir time-stamp-type update-interval disable-all-protocols "
+                  "disable-heuristic disable-protocol enable-heuristic enable-protocol only-protocols").split())
+_s288_root = Path(scaffold.__file__).parent
+_s288_tool = scaffold.normalize_tool(json.loads(
+    (_s288_root / "scaffold_data" / "tools" / "tshark.json").read_text(encoding="utf-8")))
+_s288_flags = {a["flag"] for a in _s288_tool["arguments"]}
+
+
+def _s288_unknown(cmd):
+    """Options in a tshark argv that tshark 4.2.2 doesn't accept."""
+    out = []
+    for tok in cmd[1:]:
+        if tok.startswith("--"):
+            if tok[2:].split("=")[0] not in _s288_long:
+                out.append(tok)
+        elif tok.startswith("-") and len(tok) == 2 and tok[1] not in _s288_short:
+            out.append(tok)
+    return out
+
+
+def _s288_cmd(preset, file_flag):
+    form = scaffold.ToolForm(_s288_tool)
+    form.apply_values(preset)
+    if file_flag in _s288_flags:
+        form._set_field_value((form.GLOBAL, file_flag), "capture.pcapng")
+    cmd = form.build_command()[0]
+    form.deleteLater()
+    return cmd
+
+
+# 288a: Read File, Read Filter and Display Filter send the forms every tshark accepts
+_s288_by_name = {a["name"]: a["flag"] for a in _s288_tool["arguments"]}
+_s288_sent = {n: _s288_by_name.get(n) for n in ("Read File", "Read Filter", "Display Filter")}
+check(_s288_sent == {"Read File": "-r", "Read Filter": "-R", "Display Filter": "-Y"},
+      f"288a: tshark's file and filter fields send -r, -R and -Y ({_s288_sent})")
+
+# 288b: every bundled tshark preset, with a capture file, sends only 4.2 options
+_s288_bad = {}
+for _s288_p in sorted((_s288_root / "scaffold_data" / "default_presets" / "tshark").glob("*.json")):
+    _s288_c = _s288_cmd(json.loads(_s288_p.read_text(encoding="utf-8")), "-r")
+    if _s288_unknown(_s288_c) or "capture.pcapng" not in _s288_c:
+        _s288_bad[_s288_p.stem] = _s288_c
+check(_s288_bad == {}, f"288b: tshark presets send only options tshark 4.2 knows ({_s288_bad})")
+
+# 288c: the pcap triage cascade's capture variable is a tshark field, and its steps send only 4.2 options
+_s288_cas = json.loads((_s288_root / "cascades" / "security_pcap_triage.json").read_text(encoding="utf-8"))
+_s288_rows = []
+for _s288_i, _s288_step in enumerate(_s288_cas["steps"]):
+    if not _s288_step["tool"].endswith("tshark.json"):
+        continue
+    _s288_var = next(v["flag"] for v in _s288_cas["variables"] if _s288_i in v["apply_to"])
+    _s288_c = _s288_cmd(json.loads((_s288_root / "scaffold_data" / "default_presets" /
+                                    Path(_s288_step["preset"]).relative_to("presets")).read_text(encoding="utf-8")),
+                        _s288_var)
+    _s288_rows.append((_s288_i, _s288_var, _s288_var in _s288_flags, _s288_unknown(_s288_c)))
+check(_s288_rows and all(known and not unknown for _, _, known, unknown in _s288_rows),
+      f"288c: the pcap cascade's tshark steps get the capture and send only 4.2 options ({_s288_rows})")
+app.processEvents()
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
