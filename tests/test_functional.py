@@ -39420,6 +39420,245 @@ finally:
 app.processEvents()
 
 # =====================================================================
+# Section 290 — cascade run folder
+# =====================================================================
+# Scaffold set no working folder for the tools it ran, so a cascade's files
+# (subdomains.txt, sbom.syft.json) landed wherever Scaffold was started and the
+# next run overwrote them. The sidebar's run folder sets where every step
+# starts, optionally a new <cascade>-NN folder per run; headless runs take
+# --run-folder and --number-runs.
+print("\n=== SECTION 290: cascade run folder ===")
+import ast as _s290_ast
+import re as _s290_re
+
+_s290_dir = Path(tempfile.mkdtemp(prefix="s290_"))
+_s290_code = "import os, sys; print('CWD=' + os.getcwd()); print('ARGS=' + repr(sys.argv[1:]))"
+
+
+def _s290_arg(name, flag, type_="string", **kw):
+    a = {"name": name, "flag": flag, "type": type_, "description": "", "required": False,
+         "default": None, "choices": None, "group": None, "depends_on": None,
+         "repeatable": False, "separator": "space", "positional": False,
+         "short_flag": None, "validation": None, "examples": None,
+         "display_group": None, "min": None, "max": None, "deprecated": None, "dangerous": False}
+    a.update(kw)
+    return a
+
+
+_s290_tool = _s290_dir / "s290_cwd.json"
+_s290_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s290_cwd", "binary": sys.executable, "description": "d",
+    "arguments": [_s290_arg("Code", "-c", default=_s290_code),
+                  _s290_arg("Input", "INPUT", "file", positional=True)],
+}), encoding="utf-8")
+_s290_count = [0]
+
+
+def _s290_cascade(variables=None):
+    _s290_count[0] += 1
+    data = {"_format": "scaffold_cascade", "name": "Run folder test", "description": "t",
+            "loop_mode": False, "stop_on_error": True, "steps": [{"tool": str(_s290_tool)}],
+            "variables": variables or []}
+    path = _s290_dir / f"cascade_{_s290_count[0]}.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path, data
+
+
+def _s290_run(path, variables=None, loop=1, summary=None, **kw):
+    runner = scaffold.CascadeHeadlessRunner(str(path), variables or {}, loop, summary, **kw)
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = runner.run()
+    return rc, out.getvalue(), err.getvalue()
+
+
+def _s290_norm(p):
+    return os.path.normcase(os.path.realpath(str(p)))
+
+
+def _s290_cwds(out):
+    return [_s290_norm(m.strip()) for m in _s290_re.findall(r"CWD=(.+)", out)]
+
+
+def _s290_args(out):
+    m = _s290_re.search(r"ARGS=(\[.*\])", out)
+    return _s290_ast.literal_eval(m.group(1)) if m else None
+
+
+_s290_settings = scaffold._create_settings()
+_s290_saved = _s290_settings.value("cascade/run_folder")
+_s290_old_cwd = os.getcwd()
+_s290_launch = _s290_dir / "launch"
+_s290_launch.mkdir()
+(_s290_launch / "sample.txt").write_text("x", encoding="utf-8")
+os.chdir(_s290_launch)
+try:
+    _s290_cas, _s290_data = _s290_cascade()
+    _s290_name = "Run_folder_test"
+
+    # 290a: every step starts in the run folder, which is created if missing
+    _s290_base = _s290_dir / "runs" / "plain"
+    _s290_rc, _s290_out, _s290_err = _s290_run(_s290_cas, run_folder=str(_s290_base))
+    check(_s290_rc == 0 and _s290_cwds(_s290_out) == [_s290_norm(_s290_base)],
+          f"290a: the step runs in the run folder (rc {_s290_rc}, {_s290_cwds(_s290_out)}, {_s290_err[-200:]!r})")
+    _s290_rc, _s290_out, _ = _s290_run(_s290_cas, run_folder="rel_out")
+    check(_s290_rc == 0 and _s290_cwds(_s290_out) == [_s290_norm(_s290_launch / "rel_out")],
+          f"290a: a relative run folder is relative to where Scaffold started ({_s290_cwds(_s290_out)})")
+
+    # 290b: a new numbered folder per run, one past the highest
+    _s290_base = _s290_dir / "runs" / "numbered"
+    _s290_got = []
+    for _ in range(2):
+        _s290_rc, _s290_out, _ = _s290_run(_s290_cas, run_folder=str(_s290_base), number_runs=True)
+        _s290_got += _s290_cwds(_s290_out)
+    check(_s290_got == [_s290_norm(_s290_base / f"{_s290_name}-01"),
+                        _s290_norm(_s290_base / f"{_s290_name}-02")],
+          f"290b: two runs get <cascade>-01 and -02 ({_s290_got})")
+    (_s290_base / f"{_s290_name}-07").mkdir()
+    _s290_rc, _s290_out, _ = _s290_run(_s290_cas, run_folder=str(_s290_base), number_runs=True)
+    check(_s290_cwds(_s290_out) == [_s290_norm(_s290_base / f"{_s290_name}-08")],
+          f"290b: the next number is one past the highest, not the first gap ({_s290_cwds(_s290_out)})")
+    check(scaffold._next_run_folder(_s290_base, "other") == _s290_base / "other-01"
+          and (_s290_base / "other-01").is_dir(),
+          "290b: _next_run_folder creates <name>-01 for a new name")
+
+    # 290c: with numbering each loop pass gets its own folder; without, they share one
+    _s290_base = _s290_dir / "runs" / "loop"
+    _s290_sum = _s290_dir / "summary.json"
+    _s290_rc, _s290_out, _ = _s290_run(_s290_cas, loop=2, summary=str(_s290_sum),
+                                      run_folder=str(_s290_base), number_runs=True)
+    _s290_want = [_s290_norm(_s290_base / f"{_s290_name}-0{i}") for i in (1, 2)]
+    _s290_summary = json.loads(_s290_sum.read_text(encoding="utf-8"))
+    check(_s290_rc == 0 and _s290_cwds(_s290_out) == _s290_want
+          and [_s290_norm(f) for f in _s290_summary.get("run_folders", [])] == _s290_want,
+          f"290c: two numbered passes, both in the summary ({_s290_cwds(_s290_out)}, {_s290_summary.get('run_folders')})")
+    _s290_base = _s290_dir / "runs" / "loop_shared"
+    _s290_rc, _s290_out, _ = _s290_run(_s290_cas, loop=2, summary=str(_s290_sum),
+                                      run_folder=str(_s290_base))
+    _s290_summary = json.loads(_s290_sum.read_text(encoding="utf-8"))
+    check(_s290_cwds(_s290_out) == [_s290_norm(_s290_base)] * 2
+          and [_s290_norm(f) for f in _s290_summary.get("run_folders", [])] == [_s290_norm(_s290_base)],
+          f"290c: without numbering both passes share the folder, listed once "
+          f"({_s290_cwds(_s290_out)}, {_s290_summary.get('run_folders')})")
+
+    # 290d: no run folder: the step starts where Scaffold started, even when
+    # the GUI has one saved, and a headless run doesn't change the saved one
+    _s290_settings.setValue("cascade/run_folder", str(_s290_dir / "gui_saved"))
+    _s290_settings.sync()
+    _s290_rc, _s290_out, _ = _s290_run(_s290_cas)
+    check(_s290_rc == 0 and _s290_cwds(_s290_out) == [_s290_norm(_s290_launch)],
+          f"290d: without a run folder the step starts where Scaffold started ({_s290_cwds(_s290_out)})")
+    _s290_rc, _s290_out, _ = _s290_run(_s290_cas, run_folder=str(_s290_dir / "runs" / "headless"))
+    _s290_settings.sync()
+    check(_s290_settings.value("cascade/run_folder") == str(_s290_dir / "gui_saved")
+          and not (_s290_dir / "gui_saved").exists(),
+          f"290d: headless runs leave the GUI's saved run folder alone ({_s290_settings.value('cascade/run_folder')!r})")
+
+    # 290e: a dry run creates nothing and says where it would run
+    _s290_base = _s290_dir / "runs" / "dry"
+    _s290_rc, _s290_out, _ = _s290_run(_s290_cas, run_folder=str(_s290_base),
+                                      number_runs=True, dry_run=True)
+    check(_s290_rc == 0 and not _s290_base.exists()
+          and f"Would run in: {_s290_base / (_s290_name + '-01')}" in _s290_out,
+          f"290e: a dry run creates no folder and names the one it would use ({_s290_out[-300:]!r})")
+
+    # 290f: a run folder that can't be created stops the cascade before step 1
+    _s290_file = _s290_dir / "a_file"
+    _s290_file.write_text("x", encoding="utf-8")
+    _s290_rc, _s290_out, _s290_err = _s290_run(_s290_cas, run_folder=str(_s290_file))
+    check(_s290_rc == 1 and "CWD=" not in _s290_out and "run folder" in _s290_err,
+          f"290f: a file as the run folder stops the cascade (rc {_s290_rc}, {_s290_err[-200:]!r})")
+    _s290_rc, _s290_out, _s290_err = _s290_run(_s290_cas, run_folder=str(_s290_file), number_runs=True)
+    check(_s290_rc == 1 and "CWD=" not in _s290_out,
+          f"290f: and so does numbering under it (rc {_s290_rc})")
+
+    # 290g: a relative path in a file field that names something where Scaffold
+    # started still means that file; anything else is passed as typed
+    _s290_vcas, _ = _s290_cascade([{"name": "Input", "flag": "INPUT", "type_hint": "string",
+                                    "apply_to": "all"}])
+    _s290_base = _s290_dir / "runs" / "vars"
+    _s290_rc, _s290_out, _ = _s290_run(_s290_vcas, {"INPUT": "sample.txt"}, run_folder=str(_s290_base))
+    _s290_a = _s290_args(_s290_out)
+    check(_s290_a is not None and len(_s290_a) == 1
+          and _s290_norm(_s290_a[0]) == _s290_norm(_s290_launch / "sample.txt"),
+          f"290g: an existing relative input becomes its full path ({_s290_a})")
+    _s290_rc, _s290_out, _ = _s290_run(_s290_vcas, {"INPUT": "new_out.txt"}, run_folder=str(_s290_base))
+    check(_s290_args(_s290_out) == ["new_out.txt"],
+          f"290g: a name that doesn't exist yet is passed as typed ({_s290_args(_s290_out)})")
+    _s290_rc, _s290_out, _ = _s290_run(_s290_vcas, {"INPUT": "sample.txt"})
+    check(_s290_args(_s290_out) == ["sample.txt"],
+          f"290g: without a run folder the value is untouched ({_s290_args(_s290_out)})")
+
+    # 290h: the headless flags
+    _s290_p, _s290_e = scaffold._parse_run_cascade_args(
+        ["--run-cascade", "c.json", "--run-folder", "D", "--number-runs"])
+    check(_s290_e is None and _s290_p.get("run_folder") == "D" and _s290_p.get("number_runs") is True,
+          f"290h: --run-folder and --number-runs parse ({_s290_p}, {_s290_e})")
+    _s290_p, _s290_e = scaffold._parse_run_cascade_args(["--run-cascade", "c.json"])
+    check(_s290_e is None and _s290_p.get("run_folder") is None and _s290_p.get("number_runs") is False,
+          f"290h: both default to off ({_s290_p})")
+    _s290_p, _s290_e = scaffold._parse_run_cascade_args(["--run-cascade", "c.json", "--number-runs"])
+    check(_s290_e is not None and "--run-folder" in _s290_e,
+          f"290h: --number-runs without --run-folder is a usage error ({_s290_e!r})")
+    _s290_p, _s290_e = scaffold._parse_run_cascade_args(["--run-cascade", "c.json", "--run-folder"])
+    check(_s290_e is not None, "290h: --run-folder needs a path")
+
+    # 290i: the sidebar: controls, saved settings, a GUI run and its history
+    _s290_settings.remove("cascade/run_folder")
+    _s290_settings.remove("cascade/run_folder_numbered")
+    _s290_settings.sync()
+    _s290_win = scaffold.MainWindow()
+    _s290_dock = _s290_win.cascade_dock
+    _s290_dock.run_folder_edit.setText("")
+    check(not _s290_dock.run_folder_numbered_cb.isEnabled(),
+          "290i: 'New folder per run' is off-limits without a run folder")
+    _s290_base = _s290_dir / "runs" / "gui"
+    _s290_dock.run_folder_edit.setText(str(_s290_base))
+    _s290_dock.run_folder_numbered_cb.setChecked(True)
+    check(_s290_dock.run_folder_numbered_cb.isEnabled(), "290i: and available once a folder is set")
+    _s290_dock._save_cascade()
+    _s290_win2 = scaffold.MainWindow()
+    check(_s290_win2.cascade_dock.run_folder_edit.text() == str(_s290_base)
+          and _s290_win2.cascade_dock.run_folder_numbered_cb.isChecked(),
+          "290i: the run folder and numbering are restored from settings")
+    _s290_win2.close()
+    _s290_win2.deleteLater()
+
+    _s290_dock._import_cascade_data(_s290_data)
+    _s290_dock.run_folder_edit.setText(str(_s290_base))
+    _s290_dock.run_folder_numbered_cb.setChecked(True)
+    _s290_entries = []
+    _s290_win._append_cascade_run = lambda entry: _s290_entries.append(dict(entry))
+    _s290_dock._on_run_chain()
+    check(not _s290_dock.run_folder_edit.isEnabled(), "290i: the run folder can't change mid-run")
+    _s290_deadline = time.time() + 30
+    while _s290_dock._chain_state != scaffold.CHAIN_IDLE and time.time() < _s290_deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    _s290_folder = _s290_base / f"{_s290_name}-01"
+    check(_s290_folder.is_dir() and _s290_entries
+          and _s290_norm(_s290_entries[0].get("run_folder") or "") == _s290_norm(_s290_folder),
+          f"290i: a GUI run makes the numbered folder and history records it ({_s290_entries[:1]})")
+    _s290_text = _s290_win.output.toPlainText()
+    check(f"Running in: {_s290_folder}" in _s290_text
+          and _s290_norm(_s290_folder) in _s290_cwds(_s290_text),
+          f"290i: the output says where it ran, and the step ran there ({_s290_text[-300:]!r})")
+    check(_s290_win._run_folder is None and _s290_dock.run_folder_edit.isEnabled(),
+          "290i: after the run a single tool run starts where Scaffold started again")
+    _s290_win.close()
+    _s290_win.deleteLater()
+    app.processEvents()
+finally:
+    os.chdir(_s290_old_cwd)
+    if _s290_saved is None:
+        _s290_settings.remove("cascade/run_folder")
+    else:
+        _s290_settings.setValue("cascade/run_folder", _s290_saved)
+    _s290_settings.remove("cascade/run_folder_numbered")
+    _s290_settings.sync()
+app.processEvents()
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
