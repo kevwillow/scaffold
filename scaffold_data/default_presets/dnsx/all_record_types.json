@@ -3,7 +3,7 @@
   "_tool": "dnsx",
   "_schema_hash": "712f7be5",
   "_subcommand": null,
-  "_description": "A, AAAA, CNAME, NS, MX, TXT and CAA records with their values for each host. Type a domain (or several, comma-separated) or pick a host file as List",
+  "_description": "A, AAAA, CNAME, NS, MX, TXT and CAA records with their values for each host. In Host List, type a host (several, comma-separated) or pick a file with one per line",
   "-a": true,
   "-aaaa": true,
   "-cname": true,

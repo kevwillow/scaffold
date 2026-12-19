@@ -3,7 +3,7 @@
   "_tool": "editcap",
   "_schema_hash": "1158f719",
   "_subcommand": null,
-  "_description": "Split a large capture into files of 100,000 packets named chunk_00000_<time>.pcapng and so on. Pick the capture as INFILE",
+  "_description": "Split a large capture into files of 100,000 packets named chunk_00000_<time>.pcapng and so on. Pick the capture as Input File",
   "-c": 100000,
   "OUTFILE": "chunk.pcapng"
 }

@@ -3,7 +3,7 @@
   "_tool": "Gobuster",
   "_schema_hash": "7dce0b2c",
   "_subcommand": "vhost",
-  "_description": "Find virtual hosts a web server answers for by trying name.domain in the Host header; results in gobuster_vhost.txt. Set URL and Wordlist, and set Domain when the URL is an IP address",
+  "_description": "Find virtual hosts a web server answers for by trying name.domain in the Host header; results in gobuster_vhost.txt. Set Target URL and Wordlist, and set Domain when the URL is an IP address",
   "vhost:--append-domain": true,
   "vhost:--exclude-status": "400",
   "vhost:--output": "gobuster_vhost.txt"

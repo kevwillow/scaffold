@@ -3,7 +3,7 @@
   "_tool": "volatility3",
   "_schema_hash": "50185c3d",
   "_subcommand": null,
-  "_description": "Every process in a Windows memory image (PID, parent, name, start and exit times) as CSV. Pick the image as File",
+  "_description": "Every process in a Windows memory image (PID, parent, name, start and exit times) as CSV. Pick the image as Memory Image",
   "--renderer": "csv",
   "--quiet": true,
   "PLUGIN": "windows.pslist"

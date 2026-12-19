@@ -3,7 +3,7 @@
   "_tool": "chainsaw",
   "_schema_hash": "660968b7",
   "_subcommand": "analyse gaps",
-  "_description": "Look for signs of log tampering: missing record IDs and unusual gaps in time, as JSON in chainsaw_gaps.json. Pick the EVTX folder as Path",
+  "_description": "Look for signs of log tampering: missing record IDs and unusual gaps in time, as JSON in chainsaw_gaps.json. Pick the EVTX folder as Evidence Path",
   "--no-banner": true,
   "analyse gaps:--json": true,
   "analyse gaps:--output": "chainsaw_gaps.json"

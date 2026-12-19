@@ -3,7 +3,7 @@
   "_tool": "chainsaw",
   "_schema_hash": "660968b7",
   "_subcommand": "search",
-  "_description": "Every event that contains a word or string (case ignored), as JSON Lines in chainsaw_search.jsonl. Type the word as Pattern and pick the EVTX folder as Path",
+  "_description": "Every event that contains a word or string (case ignored), as JSON Lines in chainsaw_search.jsonl. Type the word as Pattern and pick the EVTX folder as Evidence Path",
   "--no-banner": true,
   "search:--ignore-case": true,
   "search:--jsonl": true,

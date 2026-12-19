@@ -3,7 +3,7 @@
   "_tool": "nmap",
   "_schema_hash": "06070b5b",
   "_subcommand": null,
-  "_description": "Find open web ports (80, 443, 8000, 8080, 8443), identify the server software on each with the reason nmap gives, and save the results in nmap_web.txt. Set Target. Only scan what you're authorized to test",
+  "_description": "Find open web ports (80, 443, 8000, 8080, 8443), identify the server software on each with the reason nmap gives, and save the results in nmap_web.txt. Set Target Specification. Only scan what you're authorized to test",
   "-p": "80,443,8000,8080,8443",
   "-sV": true,
   "--reason": true,

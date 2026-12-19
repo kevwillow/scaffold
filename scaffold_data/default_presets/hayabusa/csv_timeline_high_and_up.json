@@ -3,7 +3,7 @@
   "_tool": "hayabusa",
   "_schema_hash": "388c9cbe",
   "_subcommand": "dfir-timeline",
-  "_description": "A CSV timeline of high and critical alerts only, timestamps in UTC, in hayabusa_timeline_high.csv (Hayabusa stops if that file already exists). Pick the EVTX folder as Directory",
+  "_description": "A CSV timeline of high and critical alerts only, timestamps in UTC, in hayabusa_timeline_high.csv (Hayabusa stops if that file already exists). Pick the EVTX folder as Log Folder",
   "dfir-timeline:--no-wizard": true,
   "dfir-timeline:--min-level": "high",
   "dfir-timeline:--output-type": "csv",

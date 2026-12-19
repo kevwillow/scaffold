@@ -3,7 +3,7 @@
   "_tool": "suricata",
   "_schema_hash": "3c926db9",
   "_subcommand": null,
-  "_description": "Run a capture through Suricata's rules and write eve.json, fast.log and stats.log to the folder Scaffold started in (appending to any already there). Pick the capture as Read Pcap; set Rules File, or the rules listed in suricata.yaml are used",
+  "_description": "Run a capture through Suricata's rules and write eve.json, fast.log and stats.log to the folder Scaffold started in (appending to any already there). Pick the capture as Pcap File or Folder; set Rules File Only, or the rules listed in suricata.yaml are used",
   "-k": "none",
   "-l": "."
 }
