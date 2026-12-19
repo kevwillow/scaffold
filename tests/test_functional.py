@@ -39874,6 +39874,94 @@ check(_s293_rc == 1 and "--run-folder requires a folder path" in _s293_err.getva
       f"293c: scaffold --run-folder \"\" exits 1 with the message (rc {_s293_rc}, {_s293_err.getvalue()[-160:]!r})")
 
 # =====================================================================
+# Section 294 — FailedToStart reported while the process says Starting
+# =====================================================================
+# Qt 6.6+ on Linux and macOS reports a missing working folder as
+# FailedToStart before it sets the state back to NotRunning. _on_error took
+# that for a running child and stopped it instead of releasing it: no child
+# existed, so finished never came, Run stayed on "Stopping..." and a headless
+# cascade waited forever (CI hung in section 292 on every Linux and macOS job).
+# _S294Process reproduces that order on every OS.
+print("\n=== SECTION 294: FailedToStart reported while the process says Starting ===")
+_s294_dir = Path(tempfile.mkdtemp(prefix="s294_"))
+_s294_gone = _s294_dir / "never_created"
+_s294_orig_qprocess = scaffold.QProcess
+
+
+class _S294Process(_s294_orig_qprocess):
+    def __init__(self, *a):
+        super().__init__(*a)
+        self._s294_starting = False
+
+    def state(self):
+        if self._s294_starting:
+            return _s294_orig_qprocess.ProcessState.Starting
+        return super().state()
+
+    def start(self, *a):
+        self._s294_starting = True
+        try:
+            self.errorOccurred.emit(_s294_orig_qprocess.ProcessError.FailedToStart)
+        finally:
+            self._s294_starting = False
+
+
+_s294_tool = _s294_dir / "s294_py.json"
+_s294_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s294_py", "binary": sys.executable, "description": "d",
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string", "description": "", "required": False,
+                   "default": "print(1)", "choices": None, "group": None, "depends_on": None,
+                   "repeatable": False, "separator": "space", "positional": False, "short_flag": None,
+                   "validation": None, "examples": None, "display_group": None, "min": None,
+                   "max": None, "deprecated": None, "dangerous": False}]}), encoding="utf-8")
+_s294_win = scaffold.MainWindow()
+scaffold.QProcess = _S294Process
+try:
+    # 294a: a single run lets go of the process and gives Run back
+    _s294_win._load_tool_path(str(_s294_tool))
+    _s294_win._run_folder = str(_s294_gone)
+    _s294_win._on_run_stop()
+    app.processEvents()
+    check(_s294_win.process is None and _s294_win.run_btn.text() == "Run"
+          and _s294_win.run_btn.isEnabled(),
+          f"294a: the run ends and Run comes back (process={_s294_win.process!r}, "
+          f"button={_s294_win.run_btn.text()!r})")
+    check("doesn't exist any more" in _s294_win.output.toPlainText(),
+          f"294a: the message names the missing run folder ({_s294_win.output.toPlainText().strip().splitlines()[-1:]})")
+    _s294_win._run_folder = None
+
+    # 294b: a cascade stops at that step instead of waiting for it forever
+    _s294_dock = _s294_win.cascade_dock
+    _s294_dock._save_cascade = lambda: None
+    _s294_dock._import_cascade_data({
+        "_format": "scaffold_cascade", "name": "Starting", "description": "t", "loop_mode": False,
+        "stop_on_error": True, "steps": [{"tool": str(_s294_tool)}], "variables": []})
+    _s294_dock.run_folder_edit.setText(str(_s294_dir / "base"))
+    _s294_dock.run_folder_numbered_cb.setChecked(False)
+    _s294_orig_start = _s294_dock._start_run_folder
+
+    def _s294_start_missing(dry_run=False):
+        ok = _s294_orig_start(dry_run)
+        _s294_win._run_folder = str(_s294_gone)  # gone again before the step starts
+        return ok
+    _s294_dock._start_run_folder = _s294_start_missing
+    _s294_dock._on_run_chain()
+    _s294_deadline = time.time() + 10
+    while _s294_dock._chain_state != scaffold.CHAIN_IDLE and time.time() < _s294_deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    _s294_status = _s294_win.statusBar().currentMessage()
+    check(_s294_dock._chain_state == scaffold.CHAIN_IDLE and "doesn't exist any more" in _s294_status,
+          f"294b: the cascade stops and says why (state {_s294_dock._chain_state!r}, {_s294_status!r})")
+finally:
+    scaffold.QProcess = _s294_orig_qprocess
+    _s294_win._run_folder = None
+    _s294_win.close()
+    _s294_win.deleteLater()
+    app.processEvents()
+    shutil.rmtree(_s294_dir, ignore_errors=True)
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
