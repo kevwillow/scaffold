@@ -7169,9 +7169,12 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
             summary_path = argv[i + 1]
             i += 2
         elif a == "--run-folder":
-            if i + 1 >= len(argv):
+            value = argv[i + 1] if i + 1 < len(argv) else ""
+            # An unset shell variable gives "", and a forgotten value takes the
+            # next flag: either would run the cascade somewhere not asked for.
+            if not value.strip() or value.startswith("--"):
                 return {}, "--run-folder requires a folder path"
-            run_folder = argv[i + 1]
+            run_folder = value
             i += 2
         elif a == "--number-runs":
             number_runs = True
