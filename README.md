@@ -17,9 +17,11 @@ Scaffold turns command-line tools into desktop GUIs. You describe a tool's flags
 
 When a tool fits the flag/positional/subcommand model and the schema describes it accurately, the form ends up nicer to use than the CLI itself. Every flag is on screen, every value has the right type, and bad input gets caught before anything runs. The schema is what makes or breaks that, so the more precise it is, the better the form. Tools that depend on interactive prompts, terminal detection or piped stdin don't fit as well. See [Limitations](#limitations).
 
-Nothing runs through a shell. Every command goes through PySide6's QProcess with its arguments passed as a list, so there's never a command string for anything to parse. Pipes, semicolons and backticks in a schema or in user input stay literal characters, because no shell ever sees them, and an injected `; rm -rf ~` has nothing to run in. The security suite (377 assertions) checks this, and you can run it yourself with `python tests/test_security.py`. Output streams into the app live, a history window keeps past runs, and you can copy or save any output.
+Nothing runs through a shell. Every command goes through PySide6's QProcess with its arguments passed as a list, so there's never a command string for anything to parse. Pipes, semicolons and backticks in a schema or in user input stay literal characters, because no shell ever sees them, and an injected `; rm -rf ~` has nothing to run in. The security suite (402 assertions) checks this, and you can run it yourself with `python tests/test_security.py`. Output streams into the app live, a history window keeps past runs, and you can copy or save any output.
 
 You don't need a famous tool for this to be useful. If your team has a deploy script, a migration tool or a build script with 30 flags nobody remembers, write a schema for it and everyone gets a GUI. Big tools work too. The bundled curl schema has 276 arguments.
+
+It's also ready for security work. The bundled schemas cover recon and web scanning (subfinder, httpx, nuclei, nmap), TLS checks (sslyze, testssl.sh), code and supply-chain scanning (gitleaks, semgrep, syft, grype, trivy), packet captures (tshark, suricata) and forensics (volatility3, hayabusa, chainsaw, yara-x), with presets for common jobs and eleven ready-made cascades, such as subdomains → live web hosts → vulnerability scan. Options that turn off verification, load outside code, upload data or delete files are marked dangerous, and Scaffold asks before running them.
 
 Tools don't have to be on your system PATH either. Add folders under File > Custom PATH Directories and Scaffold searches them both when it checks whether a tool is installed and when it launches it. That's handy for unzipped release archives, script collections or per-project tool folders. Settings persist between sessions, and in portable mode they're stored in `scaffold.ini` next to the app.
 
@@ -141,7 +143,7 @@ so a throwaway profile never touches your real ones.
 
 ### Prerequisites
 
-- **Windows, macOS or Linux.** I develop and test mostly on Windows, and the automated test suites also run on Linux. macOS has had the least testing, so if you hit something platform-specific, please open an issue.
+- **Windows, macOS or Linux.** I develop mostly on Windows. The automated test suites run on Windows, macOS and Linux for every change, and the security tool schemas, presets and cascades were run against the real tools on Linux. macOS has had the least hands-on testing, so if you hit something platform-specific, please open an issue.
 - **Python 3.10 or newer.** Check with `python --version`.
 - **The CLI tool itself.** Scaffold builds a GUI for tools that are already installed. To use the nmap schema, you need nmap installed and on your PATH (or in a Custom PATH directory).
 - **A schema for the tool.** Scaffold ships with schemas for 66 tools in `scaffold_data/tools/` (`pandoc` and `yt-dlp` are still experimental), plus example cascades in `scaffold_data/default_cascades/`. To add your own, see [Creating Tool Schemas](#creating-tool-schemas).

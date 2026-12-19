@@ -3,7 +3,7 @@
 All notable changes to Scaffold are documented here.
 
 
-## [v2.17.0] — 2026-12-18
+## [v2.17.0] — 2026-12-19
 
 A release for security teams: 38 new tool schemas, the curl, nmap, hashcat, gobuster and nikto schemas brought up to date, 138 new presets and eleven security cascades. Every new tool has an official build for Windows, Linux and macOS under the same command name, so its schema, presets and cascades work the same on all three. The release also carries the v2.16.1 bug pass, which was never released on its own: a malformed schema can no longer stop Scaffold from starting, a dangerous flag typed in Additional Flags is caught, and a cascade step that can't start is refused before you're asked to confirm it. Regression checks are in `test_functional.py` §273–§283 and `test_security.py` §21–§22.
 
