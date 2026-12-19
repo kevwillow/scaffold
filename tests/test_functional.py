@@ -39038,6 +39038,50 @@ _s283_win.deleteLater()
 app.processEvents()
 
 # =====================================================================
+# Section 284
+# =====================================================================
+print("\n=== SECTION 284: A tool that reads stdin gets end-of-input, not an open pipe ===")
+# Scaffold never writes to a child's stdin. Left as an open pipe, a tool that
+# reads stdin when no input file is given (jq, mlr, openssl dgst, s_client)
+# waited until the run's timeout killed it.
+_s284_dir = Path(tempfile.mkdtemp(prefix="scaffold_s284_"))
+_s284_tool = _s284_dir / "s284.json"
+_s284_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s284", "binary": sys.executable,
+    "description": "Reads stdin to the end, then reports how much it got",
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string",
+                   "default": "import sys; print('stdin-eof', len(sys.stdin.read()), flush=True)"}],
+}), encoding="utf-8")
+
+# 284a: a Run ends as soon as the tool has read its (empty) stdin
+_s284_win = scaffold.MainWindow()
+_s284_win._load_tool_path(str(_s284_tool))
+_s284_win.timeout_spin.setValue(10)
+_s284_win._clear_output()
+_s284_win._on_run_stop()
+_s284_done = _s215_wait_idle(_s284_win, timeout=30.0)
+_s284_win._flush_output()
+app.processEvents()
+_s284_text = _s284_win.output.toPlainText()
+check(_s284_done and not _s284_win._timed_out and "stdin-eof 0" in _s284_text,
+      f"284a: a Run of a stdin reader gets empty input and ends (done={_s284_done}, "
+      f"timed out={_s284_win._timed_out}, output={_s284_text[-160:]!r})")
+
+# 284b: so does a headless cascade step
+_s284_h = _p2_headless({
+    "_format": "scaffold_cascade", "name": "s284", "loop_mode": False, "stop_on_error": True,
+    "variables": [], "steps": [{"tool": str(_s284_tool), "delay": 0, "captures": [], "timeout": 10}],
+})
+check(_s284_h["rc"] == 0 and "stdin-eof 0" in _s284_h["out"],
+      f"284b: a headless step that reads stdin gets empty input and ends "
+      f"(rc={_s284_h['rc']}, out={_s284_h['out'][-160:]!r})")
+
+_s284_win.close()
+_s284_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s284_dir, ignore_errors=True)
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
