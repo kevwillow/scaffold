@@ -39770,6 +39770,78 @@ finally:
     scaffold.QMessageBox.warning = _s291_orig_warning
 
 # =====================================================================
+# Section 292 — a run folder that's gone when a step starts
+# =====================================================================
+# When the run folder had gone by the time a step started (deleted
+# mid-cascade, a drive unplugged), the error blamed the program: "'python'
+# not found. Is it installed and in your PATH?". It now names the folder.
+# Nothing here deletes a folder: the runs point at one never created.
+print("\n=== SECTION 292: a run folder that's gone when a step starts ===")
+_s292_dir = Path(tempfile.mkdtemp(prefix="s292_"))
+_s292_gone = _s292_dir / "never_created"
+
+
+def _s292_schema(name, binary):
+    path = _s292_dir / f"{name}.json"
+    path.write_text(json.dumps({
+        "_format": "scaffold_schema", "tool": name, "binary": binary, "description": "d",
+        "arguments": [{"name": "Code", "flag": "-c", "type": "string", "description": "", "required": False,
+                       "default": "print(1)", "choices": None, "group": None, "depends_on": None,
+                       "repeatable": False, "separator": "space", "positional": False, "short_flag": None,
+                       "validation": None, "examples": None, "display_group": None, "min": None,
+                       "max": None, "deprecated": None, "dangerous": False}]}), encoding="utf-8")
+    return str(path)
+
+
+def _s292_run_single(win, folder):
+    win._run_folder = str(folder)
+    win._on_run_stop()
+    deadline = time.time() + 20
+    while win.process is not None and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    app.processEvents()
+    win._run_folder = None
+    return win.output.toPlainText()
+
+
+_s292_win = scaffold.MainWindow()
+_s292_win._load_tool_path(_s292_schema("s292_py", sys.executable))
+_s292_text = _s292_run_single(_s292_win, _s292_gone)
+check(f"the run folder '{_s292_gone}' doesn't exist any more" in _s292_text
+      and "Is it installed" not in _s292_text,
+      f"292a: a missing run folder is named, not the program ({_s292_text.strip().splitlines()[-1:]})")
+
+# 292b: a program that really is missing, in a run folder that exists, keeps the PATH message
+_s292_win._load_tool_path(_s292_schema("s292_missing", "s292_no_such_program_xyz"))
+_s292_text = _s292_run_single(_s292_win, _s292_dir)
+check("not found" in _s292_text and "Is it installed" in _s292_text and "run folder" not in _s292_text,
+      f"292b: a missing program in an existing run folder still says so ({_s292_text.strip().splitlines()[-1:]})")
+_s292_win.close()
+_s292_win.deleteLater()
+app.processEvents()
+
+# 292c: headless: the numbered folder isn't there when the step starts
+_s292_cas = _s292_dir / "gone.json"
+_s292_cas.write_text(json.dumps({
+    "_format": "scaffold_cascade", "name": "Gone", "description": "t", "loop_mode": False,
+    "stop_on_error": True, "steps": [{"tool": _s292_schema("s292_py2", sys.executable)}],
+    "variables": []}), encoding="utf-8")
+_s292_orig_next = scaffold._next_run_folder
+scaffold._next_run_folder = lambda base, name: base / f"{name}-01"  # named, never created
+try:
+    _s292_runner = scaffold.CascadeHeadlessRunner(str(_s292_cas), {}, 1, None,
+                                                  run_folder=str(_s292_dir / "base"), number_runs=True)
+    _s292_out, _s292_err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(_s292_out), contextlib.redirect_stderr(_s292_err):
+        _s292_rc = _s292_runner.run()
+finally:
+    scaffold._next_run_folder = _s292_orig_next
+_s292_all = _s292_out.getvalue() + _s292_err.getvalue()
+check(_s292_rc != 0 and "doesn't exist any more" in _s292_all and "Is it installed" not in _s292_all,
+      f"292c: headless names the missing run folder and fails (rc {_s292_rc}, {_s292_all.strip().splitlines()[-2:]})")
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
