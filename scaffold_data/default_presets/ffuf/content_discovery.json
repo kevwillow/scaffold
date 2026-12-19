@@ -3,7 +3,7 @@
   "_tool": "ffuf",
   "_schema_hash": "63e947d1",
   "_subcommand": null,
-  "_description": "Find files and directories: set the URL to https://<target>/FUZZ. SecLists common.txt, auto-calibrated filtering, results to ffuf_results.json",
+  "_description": "Find files and directories: set Target URL to https://<target>/FUZZ. SecLists common.txt, auto-calibrated filtering, results to ffuf_results.json",
   "-w": "/usr/share/seclists/Discovery/Web-Content/common.txt",
   "-ac": true,
   "-mc": "200,204,301,302,307,401,403",

@@ -3,7 +3,7 @@
   "_tool": "miller",
   "_schema_hash": "347a979b",
   "_subcommand": null,
-  "_description": "Convert JSON or JSON Lines (dnsx, httpx and nuclei output, say) to CSV, filling in missing columns so every row has the same ones. Pick the file as FILE",
+  "_description": "Convert JSON or JSON Lines (dnsx, httpx and nuclei output, say) to CSV, filling in missing columns so every row has the same ones. Pick the file as Input File",
   "-i": "json",
   "-o": "csv",
   "VERB_CHAIN": "unsparsify"

@@ -3,7 +3,7 @@
   "_tool": "duckdb",
   "_schema_hash": "612a3eed",
   "_subcommand": null,
-  "_description": "Count the rows for each host in a CSV export, most first. Change alerts.csv and host in the Command to your file and column",
+  "_description": "Count the rows for each host in a CSV export, most first. Change alerts.csv and host in Run Command to your file and column",
   "-box": true,
   "-c": "SELECT host, count(*) AS n FROM 'alerts.csv' GROUP BY host ORDER BY n DESC"
 }

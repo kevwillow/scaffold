@@ -3,7 +3,7 @@
   "_tool": "age",
   "_schema_hash": "7ea51c34",
   "_subcommand": null,
-  "_description": "Encrypt a file to one person's age public key (age1...) as encrypted.age. Paste the key as Recipient, pick the file as INPUT, and rename Output if you like",
+  "_description": "Encrypt a file to one person's age public key (age1...) as encrypted.age. Paste the key as Recipient, pick the file as Input File, and rename Output File if you like",
   "--encrypt": true,
   "--output": "encrypted.age"
 }

@@ -3,7 +3,7 @@
   "_tool": "capinfos",
   "_schema_hash": "294ba6b6",
   "_subcommand": null,
-  "_description": "One CSV row per capture with every value, quoted, for a spreadsheet inventory. Pick FILE (add more FILE entries for more captures)",
+  "_description": "One CSV row per capture with every value, quoted, for a spreadsheet inventory. Pick the capture as Capture File (add more Capture File entries for more captures)",
   "-T": true,
   "-m": true,
   "-Q": true

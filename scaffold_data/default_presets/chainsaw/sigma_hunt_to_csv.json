@@ -3,7 +3,7 @@
   "_tool": "chainsaw",
   "_schema_hash": "660968b7",
   "_subcommand": "hunt",
-  "_description": "Hunt event logs with Sigma rules and write one CSV per detection type into the chainsaw_hunt folder. Set Sigma Rules (the rules folder of a SigmaHQ/sigma download) and Mapping (mappings/sigma-event-logs-all.yml in Chainsaw's folder), leave Chainsaw Rules Path empty, and pick the EVTX folder as Evidence Path",
+  "_description": "Hunt event logs with Sigma rules and write one CSV per detection type into the chainsaw_hunt folder. Set Sigma Rules (the rules folder of a SigmaHQ/sigma download) and Mapping File (mappings/sigma-event-logs-all.yml in Chainsaw's folder), leave Chainsaw Rules Path empty, and pick the EVTX folder as Evidence Path",
   "--no-banner": true,
   "hunt:--csv": true,
   "hunt:--output": "chainsaw_hunt",

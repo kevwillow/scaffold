@@ -3,7 +3,7 @@
   "_tool": "age",
   "_schema_hash": "7ea51c34",
   "_subcommand": null,
-  "_description": "Encrypt a file to every public key in a recipients file (age or SSH keys, one per line) as ASCII-armored encrypted.age, safe to paste into email or a ticket. Pick the recipients file and the file to encrypt as INPUT",
+  "_description": "Encrypt a file to every public key in a recipients file (age or SSH keys, one per line) as ASCII-armored encrypted.age, safe to paste into email or a ticket. Pick the recipients file as Recipients File and the file to encrypt as Input File",
   "--encrypt": true,
   "--armor": true,
   "--output": "encrypted.age"

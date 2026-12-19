@@ -3,7 +3,7 @@
   "_tool": "Hashcat",
   "_schema_hash": "06a6838a",
   "_subcommand": null,
-  "_description": "Crack unsalted SHA-256 hashes with a wordlist (straight attack, mode 1400). Set Hash File and Wordlist; without a wordlist hashcat reads words from stdin, which is empty under Scaffold, so it tries none",
+  "_description": "Crack unsalted SHA-256 hashes with a wordlist (straight attack, mode 1400). Set Hash File, and Wordlist or Mask to the wordlist; without a wordlist hashcat reads words from stdin, which is empty under Scaffold, so it tries none",
   "--hash-type": 1400,
   "--attack-mode": "0"
 }
