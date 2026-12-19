@@ -4308,47 +4308,53 @@ def _bundled_tools_dir() -> Path:
     return _bundled_root() / "tools"
 
 
-# Hidden file in presets/<tool>/ listing the shipped presets already copied
+# Hidden file in a user folder listing the shipped files already copied
 # there (one name per line).
 _SEEDED_PRESETS_FILE = ".scaffold_defaults"
+
+
+def _seed_shipped_files(shipped: Path, dest: Path) -> None:
+    """Copy each shipped *.json in shipped/ into dest/ once.
+
+    Files the user already has are never overwritten. The names copied are
+    recorded in _SEEDED_PRESETS_FILE, so a shipped file the user deletes
+    stays deleted, while files added in a later version are still copied in.
+    """
+    # Not while older data is still being copied in: a default seeded into a
+    # gap would take the name of the user's own edited copy.
+    if not shipped.is_dir() or _legacy_migration_pending:
+        return
+    marker = dest / _SEEDED_PRESETS_FILE
+    try:
+        seeded = set(marker.read_text(encoding="utf-8").splitlines())
+    except (OSError, UnicodeDecodeError):
+        seeded = set()
+    new = [src for src in shipped.glob("*.json") if src.name not in seeded]
+    for src in new:
+        target = dest / src.name
+        if not target.exists():
+            shutil.copy2(src, target)
+    if new:
+        try:
+            marker.write_text(
+                "\n".join(sorted(seeded | {src.name for src in new})) + "\n",
+                encoding="utf-8",
+            )
+        except OSError:
+            pass  # can't record: the next call copies missing defaults again
 
 
 def _presets_dir(tool_name: str) -> Path:
     """Return the presets/{tool_name}/ directory, creating it if needed.
 
-    Copies each bundled preset from {bundled}/default_presets/{tool_name}/
-    into the user's preset directory once (without overwriting existing
-    files). The names copied are recorded in _SEEDED_PRESETS_FILE, so a
-    shipped preset the user deletes stays deleted, while presets added in
-    a later version are still copied in.
+    Seeds it with the presets Scaffold ships for the tool, from
+    {bundled}/default_presets/{tool_name}/ (see _seed_shipped_files).
     """
     d = _user_data_root() / "presets" / tool_name
     if d.exists() and not d.is_dir():
         raise RuntimeError(f"Expected a directory but found a file at: {d}")
     d.mkdir(parents=True, exist_ok=True)
-    # Seed from bundled defaults (skip files the user already has). Not while
-    # older data is still being copied in: a default seeded into a gap would
-    # take the name of the user's own edited copy.
-    defaults = _bundled_root() / "default_presets" / tool_name
-    if defaults.is_dir() and not _legacy_migration_pending:
-        marker = d / _SEEDED_PRESETS_FILE
-        try:
-            seeded = set(marker.read_text(encoding="utf-8").splitlines())
-        except (OSError, UnicodeDecodeError):
-            seeded = set()
-        new = [src for src in defaults.glob("*.json") if src.name not in seeded]
-        for src in new:
-            dest = d / src.name
-            if not dest.exists():
-                shutil.copy2(src, dest)
-        if new:
-            try:
-                marker.write_text(
-                    "\n".join(sorted(seeded | {src.name for src in new})) + "\n",
-                    encoding="utf-8",
-                )
-            except OSError:
-                pass  # can't record: the next call copies missing defaults again
+    _seed_shipped_files(_bundled_root() / "default_presets" / tool_name, d)
     return d
 
 
