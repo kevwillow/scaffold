@@ -6,7 +6,7 @@ Scaffold: Your CLI Tools, but with Buttons
 ![PySide6](https://img.shields.io/badge/GUI-PySide6-41CD52?logo=qt&logoColor=white)
 ![Single File](https://img.shields.io/badge/architecture-single%20file-blue)
 ![Lines of Code](https://img.shields.io/badge/lines-15%2C000%2B-informational)
-![Tests](https://img.shields.io/badge/tests-4%2C967%20assertions-brightgreen)
+![Tests](https://img.shields.io/badge/tests-4%2C988%20assertions-brightgreen)
 ![Test Suites](https://img.shields.io/badge/test%20suites-6-brightgreen)
 ![Bundled Tools](https://img.shields.io/badge/bundled%20tools-66%20schemas-orange)
 ![No Shell](https://img.shields.io/badge/shell%3DTrue-never-critical)
@@ -530,7 +530,7 @@ python scaffold.py --run-cascade cascades/recon.json \
 | `--vars FILE` | Loads variables from a JSON object that uses the same names, for example `{"TARGET": "10.0.0.1", "--output": "scan.xml"}`. If a name is set both ways, `--var` wins. |
 | `--loop N` | Runs the whole cascade N times (1 to 1000). It's required when the cascade was saved with loop mode on, so a saved loop can't run forever from a cron job. Otherwise the cascade runs once. |
 | `--summary PATH` | Writes a JSON summary of the run to PATH, including `run_folders`, the folders the run used. |
-| `--run-folder DIR` | Runs every step in DIR, created if it doesn't exist. A relative DIR is relative to the folder you run Scaffold from. Without it, steps run in that folder, whatever run folder the GUI has set. |
+| `--run-folder DIR` | Runs every step in DIR, created if it doesn't exist. A relative DIR is relative to the folder you run Scaffold from. Without it, steps run in that folder, whatever run folder the GUI has set. An empty DIR, or another option in its place, is an error, so an unset variable in a script can't send the run back to the current folder. |
 | `--number-runs` | With `--run-folder`, gives each run, and each `--loop` pass, a new folder inside DIR named after the cascade: `<name>-01`, `<name>-02` and so on, one past the highest number already there. |
 | `--allow-dangerous` | Runs steps that have an argument marked `dangerous` turned on. Without it, the run stops at such a step with exit code 2, since there's no one to ask. |
 | `--dry-run` | Prints each step's command and options to stdout without running anything. It makes one pass, so a looping cascade needs no `--loop`. It exits 0, 1 if the run can't start, or 2 if a step couldn't run, as a real run would. |
@@ -575,7 +575,7 @@ I built Scaffold the way a real team would build software, just with an AI writi
 
 1. **Architecture first.** It started with a design document for the widget type system, the schema format and the command assembly pipeline, before any code was written.
 2. **Staged deliverables.** It was built in phases: core engine, widget rendering, command execution, presets, subcommands, dark mode, elevated execution, UI polish, and the schema generation prompt.
-3. **Tests alongside features.** Tests were planned with each stage instead of added at the end. The suites (4,967 assertions across 6 suites) were written to check each feature as it was delivered.
+3. **Tests alongside features.** Tests were planned with each stage instead of added at the end. The suites (4,988 assertions across 6 suites) were written to check each feature as it was delivered.
 4. **Code review cycles.** Once the core was stable, the code went through several review passes: cleanup, an error-handling audit, performance profiling and linting.
 5. **A lot of iteration.** Most features took several rounds of build, test and fix. The dark mode scrollbar alone went through QSS, then QProxyStyle, and finally native `setColorScheme` before it worked right.
 6. **Manual QA on every release.** I tested every version by hand on real tools before tagging it.
