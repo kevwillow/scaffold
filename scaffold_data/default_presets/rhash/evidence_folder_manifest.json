@@ -1,0 +1,12 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "rhash",
+  "_schema_hash": "c261f5bb",
+  "_subcommand": null,
+  "_description": "SHA-256 of every file under a folder, in sha256sum format with / separators (checkable on any OS), written to evidence.sha256. Pick the folder as File or Folder",
+  "--sha256": true,
+  "--simple": true,
+  "--recursive": true,
+  "--path-separator": "/",
+  "--output": "evidence.sha256"
+}

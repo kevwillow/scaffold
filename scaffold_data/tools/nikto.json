@@ -2,7 +2,7 @@
   "_format": "scaffold_schema",
   "tool": "Nikto",
   "binary": "nikto",
-  "description": "Web server vulnerability scanner that tests for dangerous files, outdated software, and misconfigurations.",
+  "description": "Web server vulnerability scanner that tests for dangerous files, outdated software, and misconfigurations. Linux distros and Homebrew install a nikto command. On Windows Nikto is a Perl script (perl program\\nikto.pl, e.g. with Strawberry Perl): put a nikto.cmd that runs it in a folder on Scaffold's custom PATH. Set Ask to no, or the scan can end on a prompt Scaffold can't answer. Documents nikto 2.6.1.",
   "elevated": null,
   "subcommands": null,
   "arguments": [
@@ -11,7 +11,7 @@
       "flag": "-host",
       "short_flag": "-h",
       "type": "string",
-      "description": "Host(s) to target. Can be an IP address, hostname, text file of hosts, or nmap -oG output.",
+      "description": "Target(s): IP address, hostname or URL (comma-separate several), or a file of hosts / nmap -oG output.",
       "required": true,
       "default": null,
       "choices": null,
@@ -31,10 +31,10 @@
       "name": "Port",
       "flag": "-port",
       "short_flag": "-p",
-      "type": "integer",
-      "description": "TCP port(s) to target. Supports ranges (80-90) and comma-delimited lists (80,88,90).",
+      "type": "string",
+      "description": "TCP port(s) to target: one port, a range (80-90) or a comma list (80,443). Can't be combined with a full URL in Host. (nikto default: 80)",
       "required": false,
-      "default": 80,
+      "default": null,
       "choices": null,
       "group": null,
       "depends_on": null,
@@ -42,7 +42,11 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": [
+        "443",
+        "80,443",
+        "8000-8010"
+      ]
     },
     {
       "name": "SSL",
@@ -79,11 +83,28 @@
       "examples": null
     },
     {
+      "name": "No SSL Keep-Alive",
+      "flag": "-nosslkeepalive",
+      "short_flag": null,
+      "type": "boolean",
+      "description": "Don't reuse TLS connections; helps with servers that break on reused sessions.",
+      "required": false,
+      "default": null,
+      "choices": null,
+      "group": null,
+      "depends_on": null,
+      "repeatable": false,
+      "separator": "none",
+      "positional": false,
+      "validation": null,
+      "examples": null
+    },
+    {
       "name": "Output File",
       "flag": "-output",
       "short_flag": "-o",
       "type": "file",
-      "description": "Write output to the file specified.",
+      "description": "Write the report to this file; '.' picks a name automatically. Without Output Format the format comes from the extension (.txt .htm .csv .json .xml .sql; any other extension writes no report). With it, nikto adds the format's extension if missing.",
       "required": false,
       "default": null,
       "choices": null,
@@ -99,8 +120,8 @@
       "name": "Output Format",
       "flag": "-Format",
       "short_flag": null,
-      "type": "enum",
-      "description": "Specify the output file format. If not set, the format is derived from the file extension of -output.",
+      "type": "multi_enum",
+      "description": "Report format(s), several allowed. Without Output File nikto auto-names the file(s). sqld writes straight to the database set in nikto.conf; xml needs the Perl module XML::Writer.",
       "required": false,
       "default": null,
       "choices": [
@@ -108,11 +129,12 @@
         "htm",
         "json",
         "sql",
+        "sqld",
         "txt",
         "xml"
       ],
       "group": null,
-      "depends_on": "-output",
+      "depends_on": null,
       "repeatable": false,
       "separator": "space",
       "positional": false,
@@ -168,7 +190,7 @@
       "flag": "-evasion",
       "short_flag": "-e",
       "type": "string",
-      "description": "LibWhisker IDS evasion techniques. Concatenate codes: 1=Random URI encoding, 2=Directory self-reference, 3=Premature URL ending, 4=Prepend long random string, 5=Fake parameter, 6=TAB as spacer, 7=Change URL case, 8=Windows dir separator, A=Carriage return spacer, B=Binary 0x0b spacer.",
+      "description": "LibWhisker IDS evasion techniques. Concatenate codes: 1=Random URI encoding, 2=Directory self-reference, 3=Premature URL ending, 4=Prepend long random string, 5=Fake parameter, 6=TAB as spacer, 7=Change URL case, 8=Windows dir separator, A=Carriage return spacer, B=Binary 0x0b spacer, R=Random User-Agent per request.",
       "required": false,
       "default": null,
       "choices": null,
@@ -182,7 +204,8 @@
         "1",
         "1234",
         "178",
-        "12AB"
+        "12AB",
+        "R"
       ]
     },
     {
@@ -190,9 +213,9 @@
       "flag": "-ask",
       "short_flag": null,
       "type": "enum",
-      "description": "Whether to ask about submitting updates to cirt.net.",
+      "description": "Whether to offer unknown server version strings to cirt.net (nikto default: yes). The yes prompt comes at the end of the scan and Scaffold can't answer it, so pick no; auto sends them without asking.",
       "required": false,
-      "default": "yes",
+      "default": null,
       "choices": [
         "yes",
         "no",
@@ -233,7 +256,7 @@
       "flag": "-config",
       "short_flag": null,
       "type": "file",
-      "description": "Specify an alternative config file to use instead of the default config.txt.",
+      "description": "Use this config file instead of the default nikto.conf.",
       "required": false,
       "default": null,
       "choices": null,
@@ -250,7 +273,7 @@
       "flag": "-dbcheck",
       "short_flag": null,
       "type": "boolean",
-      "description": "Check the scan databases for syntax errors.",
+      "description": "Check the scan databases for syntax errors, then exit (always with exit code 1).",
       "required": false,
       "default": null,
       "choices": null,
@@ -266,8 +289,8 @@
       "name": "Authentication ID",
       "flag": "-id",
       "short_flag": null,
-      "type": "string",
-      "description": "ID and password for host Basic authentication. Format is id:password or id:password:realm.",
+      "type": "password",
+      "description": "Basic authentication for the host, as id:password or id:password:realm.",
       "required": false,
       "default": null,
       "choices": null,
@@ -277,10 +300,7 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": [
-        "admin:password",
-        "user:pass:realm"
-      ]
+      "examples": null
     },
     {
       "name": "Client Certificate Key",
@@ -342,7 +362,7 @@
       "flag": "-mutate",
       "short_flag": null,
       "type": "string",
-      "description": "Mutation technique. Concatenate codes: 1=Test all files with all root dirs, 2=Guess password file names, 3=Enumerate users via Apache, 4=Enumerate users via cgiwrap, 5=Brute force sub-domain names, 6=Guess directory names from file.",
+      "description": "Guess extra file names. Concatenate codes: 1=Test all files with all root dirs, 2=Guess password file names, 3=Enumerate users via Apache (~user), 4=Enumerate users via cgiwrap.",
       "required": false,
       "default": null,
       "choices": null,
@@ -354,10 +374,10 @@
       "validation": null,
       "examples": [
         "1",
-        "12",
-        "1234",
-        "6"
-      ]
+        "2",
+        "34"
+      ],
+      "deprecated": "Deprecated by nikto: use Plugins instead (nikto prints the equivalent Plugins value when you use this)."
     },
     {
       "name": "Mutate Options",
@@ -374,48 +394,15 @@
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": null
-    },
-    {
-      "name": "No 404 Check",
-      "flag": "-no404",
-      "short_flag": null,
-      "type": "boolean",
-      "description": "Disable 404 (file not found) checking. Reduces requests but increases false positives.",
-      "required": false,
-      "default": null,
-      "choices": null,
-      "group": null,
-      "depends_on": null,
-      "repeatable": false,
-      "separator": "none",
-      "positional": false,
-      "validation": null,
-      "examples": null
+      "examples": null,
+      "deprecated": "Accepted but ignored by nikto 2.6.1: the mutate modes that read it were removed."
     },
     {
       "name": "No Interactive",
       "flag": "-nointeractive",
       "short_flag": null,
       "type": "boolean",
-      "description": "Disable interactive features during scanning.",
-      "required": false,
-      "default": null,
-      "choices": null,
-      "group": null,
-      "depends_on": null,
-      "repeatable": false,
-      "separator": "none",
-      "positional": false,
-      "validation": null,
-      "examples": null
-    },
-    {
-      "name": "No Cache",
-      "flag": "-nocache",
-      "short_flag": null,
-      "type": "boolean",
-      "description": "Disable response caching. (inferred -- verify)",
+      "description": "Don't poll the keyboard for live commands during the scan. It does not stop the end-of-scan update prompt: use Ask = no.",
       "required": false,
       "default": null,
       "choices": null,
@@ -431,8 +418,8 @@
       "name": "Pause",
       "flag": "-Pause",
       "short_flag": null,
-      "type": "integer",
-      "description": "Seconds to delay between each test.",
+      "type": "float",
+      "description": "Seconds to wait between tests (decimals allowed).",
       "required": false,
       "default": null,
       "choices": null,
@@ -449,9 +436,9 @@
       "flag": "-Plugins",
       "short_flag": null,
       "type": "string",
-      "description": "Select which plugins to run. Use ALL for all plugins, NONE for none, or comma-separated plugin names.",
+      "description": "Plugins to run, separated by semicolons; prefix one with - to drop it. Macros: @@ALL, @@NONE, @@DEFAULT (see List Plugins). A hand-picked list also drops the report writers, so start it with @@NONE when saving a report. (nikto default: @@DEFAULT)",
       "required": false,
-      "default": "ALL",
+      "default": null,
       "choices": null,
       "group": null,
       "depends_on": null,
@@ -460,10 +447,32 @@
       "positional": false,
       "validation": null,
       "examples": [
-        "ALL",
-        "NONE",
-        "apache_expect_xss,robots"
+        "@@NONE;headers;robots",
+        "@@DEFAULT;-sitefiles",
+        "@@ALL",
+        "@@NONE;tests"
       ]
+    },
+    {
+      "name": "Platform",
+      "flag": "-Platform",
+      "short_flag": null,
+      "type": "enum",
+      "description": "Target platform, to skip tests for the other one (nikto detects it by default).",
+      "required": false,
+      "default": null,
+      "choices": [
+        "nix",
+        "win",
+        "all"
+      ],
+      "group": null,
+      "depends_on": null,
+      "repeatable": false,
+      "separator": "space",
+      "positional": false,
+      "validation": null,
+      "examples": null
     },
     {
       "name": "Root Path",
@@ -490,9 +499,9 @@
       "flag": "-timeout",
       "short_flag": null,
       "type": "integer",
-      "description": "Seconds to wait before timing out a request.",
+      "description": "Seconds to wait before timing out a request. (nikto default: 10)",
       "required": false,
-      "default": 10,
+      "default": null,
       "choices": null,
       "group": null,
       "depends_on": null,
@@ -503,38 +512,23 @@
       "examples": null
     },
     {
-      "name": "Update",
-      "flag": "-update",
-      "short_flag": null,
-      "type": "boolean",
-      "description": "Update the plugins and databases directly from cirt.net.",
-      "required": false,
-      "default": null,
-      "choices": null,
-      "group": null,
-      "depends_on": null,
-      "repeatable": false,
-      "separator": "none",
-      "positional": false,
-      "validation": null,
-      "examples": null
-    },
-    {
       "name": "Use Proxy",
       "flag": "-useproxy",
       "short_flag": null,
-      "type": "boolean",
-      "description": "Use the HTTP proxy defined in the configuration file.",
+      "type": "string",
+      "description": "Send requests through this HTTP proxy (http://host:port). To use the proxy set in nikto.conf instead, leave this empty and add -useproxy to Additional Flags.",
       "required": false,
       "default": null,
       "choices": null,
       "group": null,
       "depends_on": null,
       "repeatable": false,
-      "separator": "none",
+      "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": [
+        "http://127.0.0.1:8080"
+      ]
     },
     {
       "name": "Virtual Host",
@@ -560,7 +554,7 @@
       "flag": "-Version",
       "short_flag": null,
       "type": "boolean",
-      "description": "Display the Nikto software, plugin, and database versions.",
+      "description": "Print the nikto and LibWhisker versions and exit.",
       "required": false,
       "default": null,
       "choices": null,
@@ -746,40 +740,6 @@
       "examples": null
     },
     {
-      "name": "Find Only",
-      "flag": "-findonly",
-      "short_flag": null,
-      "type": "boolean",
-      "description": "Find HTTP(S) ports only, do not perform a security scan.",
-      "required": false,
-      "default": null,
-      "choices": null,
-      "group": null,
-      "depends_on": null,
-      "repeatable": false,
-      "separator": "none",
-      "positional": false,
-      "validation": null,
-      "examples": null
-    },
-    {
-      "name": "Single Request",
-      "flag": "-Single",
-      "short_flag": null,
-      "type": "boolean",
-      "description": "Perform a single request to a target server with detailed output.",
-      "required": false,
-      "default": null,
-      "choices": null,
-      "group": null,
-      "depends_on": null,
-      "repeatable": false,
-      "separator": "none",
-      "positional": false,
-      "validation": null,
-      "examples": null
-    },
-    {
       "name": "No Cookies",
       "flag": "-nocookies",
       "short_flag": null,
@@ -818,7 +778,7 @@
       "flag": "-nocheck",
       "short_flag": null,
       "type": "boolean",
-      "description": "Skip update checks at startup.",
+      "description": "Skip the startup check for a newer nikto version (a request to the nikto version server).",
       "required": false,
       "default": null,
       "choices": null,
@@ -835,7 +795,7 @@
       "flag": "-Save",
       "short_flag": null,
       "type": "directory",
-      "description": "Save positive responses to the specified directory.",
+      "description": "Save positive responses to this directory; '.' picks a name automatically.",
       "required": false,
       "default": null,
       "choices": null,
@@ -851,11 +811,14 @@
       "name": "User Databases",
       "flag": "-Userdbs",
       "short_flag": null,
-      "type": "string",
-      "description": "Load only user-defined databases instead of the standard ones.",
+      "type": "enum",
+      "description": "Load user databases instead of the standard ones: all = only the udb_* files, tests = swap db_tests for udb_tests only.",
       "required": false,
       "default": null,
-      "choices": null,
+      "choices": [
+        "all",
+        "tests"
+      ],
       "group": null,
       "depends_on": null,
       "repeatable": false,
@@ -869,17 +832,22 @@
       "flag": "-Option",
       "short_flag": null,
       "type": "string",
-      "description": "Override a value set in the nikto.conf configuration file.",
+      "description": "Override a nikto.conf setting, as NAME=value. Repeatable. PROMPTS=no stops every interactive prompt.",
       "required": false,
       "default": null,
       "choices": null,
       "group": null,
       "depends_on": null,
-      "repeatable": false,
+      "repeatable": true,
       "separator": "space",
       "positional": false,
       "validation": null,
-      "examples": null
+      "examples": [
+        "PROMPTS=no",
+        "FAILURES=50",
+        "CHECKMETHODS=HEAD"
+      ]
     }
-  ]
+  ],
+  "_coverage": "partial: [-Help (meta flag); -url (alias of -host)]"
 }

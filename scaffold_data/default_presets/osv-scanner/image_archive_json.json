@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "osv-scanner",
+  "_schema_hash": "32f4680b",
+  "_subcommand": "scan image",
+  "_description": "Scan a saved container image (docker save output, no Docker needed) and write results to osv_image.json. Pick the .tar file as IMAGE",
+  "scan image:--archive": true,
+  "scan image:--format": "json",
+  "scan image:--output-file": "osv_image.json"
+}

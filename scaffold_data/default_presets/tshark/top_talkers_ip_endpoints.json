@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "tshark",
+  "_schema_hash": "cf81cfff",
+  "_subcommand": null,
+  "_description": "Every IP address in the capture with its packet and byte counts (the top talkers). Pick the capture as Read File",
+  "-q": true,
+  "-z": "endpoints,ip"
+}

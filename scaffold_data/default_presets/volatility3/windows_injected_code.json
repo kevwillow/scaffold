@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "volatility3",
+  "_schema_hash": "50185c3d",
+  "_subcommand": null,
+  "_description": "Memory regions that look like injected code (executable, private, not backed by a file) in each process of a Windows image. Pick the image as Memory Image; to save the regions, set Output Folder to an existing folder and type --dump in Additional Flags",
+  "--quiet": true,
+  "PLUGIN": "windows.malware.malfind"
+}

@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "curl",
+  "_schema_hash": "d03c916e",
+  "_subcommand": null,
+  "_description": "Fetch only a URL's response headers to check security headers such as Strict-Transport-Security, Content-Security-Policy and X-Frame-Options, giving up after 20 seconds. Set URL (https://...)",
+  "--head": true,
+  "--silent": true,
+  "--show-error": true,
+  "--max-time": 20
+}

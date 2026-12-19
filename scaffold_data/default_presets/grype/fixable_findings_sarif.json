@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "grype",
+  "_schema_hash": "4b958eab",
+  "_subcommand": null,
+  "_description": "Only findings that have a fixed version available, as SARIF in grype.sarif (for code-scanning dashboards). Type the SOURCE",
+  "--output": "sarif=grype.sarif",
+  "--only-fixed": true
+}

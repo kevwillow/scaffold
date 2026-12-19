@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "Hashcat",
+  "_schema_hash": "06a6838a",
+  "_subcommand": null,
+  "_description": "Crack NTLM hashes (Windows account hashes, mode 1000) with a wordlist. Set Hash File, and Wordlist or Mask to the wordlist",
+  "--hash-type": 1000,
+  "--attack-mode": "0"
+}

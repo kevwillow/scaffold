@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "sslyze",
+  "_schema_hash": "ecd00a57",
+  "_subcommand": null,
+  "_description": "sslyze's default scan (every check, plus compliance with TLSRef's intermediate configuration) with a JSON report in sslyze_results.json; exits 1 if the server doesn't comply. Type the target (the TLS cascade's first step)",
+  "--json_out": "sslyze_results.json"
+}

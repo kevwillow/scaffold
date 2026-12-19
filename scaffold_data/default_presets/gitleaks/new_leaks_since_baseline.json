@@ -1,0 +1,12 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "gitleaks",
+  "_schema_hash": "66840a97",
+  "_subcommand": "git",
+  "_description": "Only secrets not already in an earlier report (gitleaks_git.json from the full-history preset), written to gitleaks_new.json. Pick the repository folder as PATH",
+  "--no-banner": true,
+  "--baseline-path": "gitleaks_git.json",
+  "--report-path": "gitleaks_new.json",
+  "--report-format": "json",
+  "--redact": 100
+}

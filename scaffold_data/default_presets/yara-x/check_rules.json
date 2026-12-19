@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "yara-x",
+  "_schema_hash": "d905ebb7",
+  "_subcommand": "check",
+  "_description": "Check a rules file or folder for errors without scanning anything: exit 0 = clean, 1 = errors, 2 = warnings only. Pick RULES",
+  "check:--recursive": 1000
+}

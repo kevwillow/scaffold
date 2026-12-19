@@ -1,0 +1,59 @@
+{
+  "_format": "scaffold_cascade",
+  "name": "Evidence preservation",
+  "description": "Package a folder of evidence for handover: rhash records the SHA-256 of every file in evidence.sha256, tar packs the folder into archive.tar.gz, age encrypts that to one recipient's public key as archive.tar.gz.age, and OpenSSL prints the encrypted file's SHA-256 for the chain-of-custody log. Pick the folder for Evidence folder and Evidence folder (tar), and paste the recipient's age public key (age1...). Keep evidence.sha256 with the encrypted archive. Files land in the folder Scaffold was started from. tar is built into Windows 10 and 11, Linux and macOS.",
+  "loop_mode": false,
+  "stop_on_error": true,
+  "variables": [
+    {
+      "name": "Evidence folder",
+      "flag": "FILE",
+      "type_hint": "string",
+      "apply_to": [
+        0
+      ]
+    },
+    {
+      "name": "Evidence folder (tar)",
+      "flag": "FILES",
+      "type_hint": "string",
+      "apply_to": [
+        1
+      ]
+    },
+    {
+      "name": "Recipient public key (age1...)",
+      "flag": "--recipient",
+      "type_hint": "string",
+      "apply_to": [
+        2
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "tool": "tools/rhash.json",
+      "preset": "presets/rhash/evidence_folder_manifest.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/tar.json",
+      "preset": "presets/tar/create_tar_gz.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/age.json",
+      "preset": "presets/age/encrypt_archive_tar_gz.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/openssl.json",
+      "preset": "presets/openssl/sha256_of_encrypted_archive.json",
+      "delay": 0,
+      "captures": []
+    }
+  ]
+}

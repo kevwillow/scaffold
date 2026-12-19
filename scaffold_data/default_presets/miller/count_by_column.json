@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "miller",
+  "_schema_hash": "347a979b",
+  "_subcommand": null,
+  "_description": "Count the rows for each value of the host column, most first, as a table. Pick the CSV as Input File (--from), not the plain Input File field, and change host in Additional Flags to the column you want",
+  "-i": "csv",
+  "-o": "pprint",
+  "--barred": true,
+  "_extra_flags": "count-distinct -f host then sort -nr count"
+}

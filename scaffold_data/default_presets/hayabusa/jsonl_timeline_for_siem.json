@@ -1,0 +1,13 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "hayabusa",
+  "_schema_hash": "388c9cbe",
+  "_subcommand": "dfir-timeline",
+  "_description": "Every alert as JSON Lines with all fields (super-verbose profile) and ISO-8601 timestamps, in hayabusa_timeline.jsonl, ready for a SIEM. Pick the EVTX folder as Log Folder",
+  "dfir-timeline:--no-wizard": true,
+  "dfir-timeline:--output-type": "jsonl",
+  "dfir-timeline:--profile": "super-verbose",
+  "dfir-timeline:--output": "hayabusa_timeline.jsonl",
+  "dfir-timeline:--iso-8601": true,
+  "dfir-timeline:--quiet-errors": true
+}

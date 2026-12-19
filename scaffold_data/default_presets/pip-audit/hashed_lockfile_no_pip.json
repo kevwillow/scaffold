@@ -1,0 +1,14 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "pip-audit",
+  "_schema_hash": "079ded73",
+  "_subcommand": null,
+  "_description": "Check a fully pinned requirements.txt with hashes against OSV without running pip (so no build scripts run), report in pip_audit.json",
+  "--requirement": "requirements.txt",
+  "--require-hashes": true,
+  "--disable-pip": true,
+  "--vulnerability-service": "osv",
+  "--format": "json",
+  "--output": "pip_audit.json",
+  "--progress-spinner": "off"
+}

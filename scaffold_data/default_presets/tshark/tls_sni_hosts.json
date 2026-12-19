@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "tshark",
+  "_schema_hash": "cf81cfff",
+  "_subcommand": null,
+  "_description": "The server name (SNI) from every TLS Client Hello, one per line: which hosts encrypted connections went to. Pick the capture as Read File",
+  "-Y": "tls.handshake.type == 1",
+  "-T": "fields",
+  "-e": "tls.handshake.extensions_server_name"
+}

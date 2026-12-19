@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "subfinder",
+  "_schema_hash": "023fe43e",
+  "_subcommand": null,
+  "_description": "Enumerate every domain listed in domains.txt and write one result file per domain into subfinder_results/",
+  "-list": "domains.txt",
+  "-output-dir": "subfinder_results",
+  "-silent": true
+}

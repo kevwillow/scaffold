@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "testssl.sh",
+  "_schema_hash": "ef2728ff",
+  "_subcommand": null,
+  "_description": "testssl.sh's default full check, without keypress prompts, plus a structured JSON report in the current folder named after the host, port and time",
+  "--warnings": "batch",
+  "--jsonfile-pretty": "."
+}

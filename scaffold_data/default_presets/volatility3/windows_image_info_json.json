@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "volatility3",
+  "_schema_hash": "50185c3d",
+  "_subcommand": null,
+  "_description": "Which Windows build the memory image is from, kernel base, processors and capture time, as JSON. Pick the image as Memory Image. The first run on an image downloads its kernel symbols from Microsoft unless Offline is set",
+  "--renderer": "json",
+  "--quiet": true,
+  "PLUGIN": "windows.info"
+}

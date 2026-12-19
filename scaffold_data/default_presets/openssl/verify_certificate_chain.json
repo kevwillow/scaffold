@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "openssl",
+  "_schema_hash": "419d742c",
+  "_subcommand": "verify",
+  "_description": "Check a certificate against a CA file and print the chain that was built; exit code 2 means a certificate failed. Set CA File, Untrusted Certificates to the intermediates (if any) and Certificates to the leaf",
+  "verify:-show_chain": true
+}

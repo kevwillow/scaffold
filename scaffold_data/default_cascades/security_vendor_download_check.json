@@ -1,0 +1,67 @@
+{
+  "_format": "scaffold_cascade",
+  "name": "Vendor download acceptance",
+  "description": "Check a downloaded installer or archive before using it: OpenSSL prints its SHA-256 to compare with the vendor's published checksum, gpg checks the vendor's detached signature (import the vendor's public key first, or gpg exits 2), Syft inventories what the download contains, and Grype exits 2 on any high or critical vulnerability. Pick the download for Download, Download (gpg) and Download (Syft), and the .sig or .asc file as Signature. A bad or unverifiable signature stops the cascade. Files land in the folder Scaffold was started from.",
+  "loop_mode": false,
+  "stop_on_error": true,
+  "variables": [
+    {
+      "name": "Download",
+      "flag": "dgst:FILE",
+      "type_hint": "string",
+      "apply_to": [
+        0
+      ]
+    },
+    {
+      "name": "Signature (.sig or .asc)",
+      "flag": "FILE",
+      "type_hint": "string",
+      "apply_to": [
+        1
+      ]
+    },
+    {
+      "name": "Download (gpg)",
+      "flag": "DATA_FILE",
+      "type_hint": "string",
+      "apply_to": [
+        1
+      ]
+    },
+    {
+      "name": "Download (Syft)",
+      "flag": "scan:SOURCE",
+      "type_hint": "string",
+      "apply_to": [
+        2
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "tool": "tools/openssl.json",
+      "preset": "presets/openssl/sha256_of_file.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/gpg.json",
+      "preset": "presets/gpg/verify_detached_signature.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/syft.json",
+      "preset": "presets/syft/sbom_for_grype.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/grype.json",
+      "preset": "presets/grype/gate_sbom_on_high.json",
+      "delay": 0,
+      "captures": []
+    }
+  ]
+}

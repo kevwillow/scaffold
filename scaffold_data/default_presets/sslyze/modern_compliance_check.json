@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "sslyze",
+  "_schema_hash": "ecd00a57",
+  "_subcommand": null,
+  "_description": "Check the server against TLSRef's modern configuration (TLS 1.3 only, strongest settings); exits 1 if it doesn't comply. Type the target",
+  "--tls_config": "modern"
+}

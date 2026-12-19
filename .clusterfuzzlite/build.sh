@@ -13,7 +13,7 @@ done
 zip -q "$OUT/atheris_schema_seed_corpus.zip" scaffold_data/tools/*.json
 zip -q "$OUT/atheris_preset_seed_corpus.zip" tests/fuzz/seeds/preset/*.json \
   scaffold_data/default_presets/*/*.json
-zip -q "$OUT/atheris_cascade_seed_corpus.zip" cascades/*.json
+zip -q "$OUT/atheris_cascade_seed_corpus.zip" scaffold_data/default_cascades/*.json
 zip -q "$OUT/atheris_cli_seed_corpus.zip" tests/fuzz/seeds/cli/*
 
 for target in schema preset cascade; do

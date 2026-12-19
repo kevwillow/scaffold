@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "subfinder",
+  "_schema_hash": "023fe43e",
+  "_subcommand": null,
+  "_description": "Query every source, print subdomains only, and save them to subdomains.txt (the external-surface cascade's first step)",
+  "-all": true,
+  "-silent": true,
+  "-output": "subdomains.txt"
+}

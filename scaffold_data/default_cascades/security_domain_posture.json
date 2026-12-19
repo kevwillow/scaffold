@@ -1,0 +1,67 @@
+{
+  "_format": "scaffold_cascade",
+  "name": "Domain posture check",
+  "description": "Quick public-facing check of one domain: RDAP registration data (registrar, dates, status, nameservers), its DNS records (A, AAAA, CNAME, NS, MX, TXT, CAA) with dnsx, its TLS setup checked against TLSRef's intermediate configuration with sslyze (sslyze_results.json), and its HTTP response headers with curl, to see which security headers it sends. Type the domain for RDAP, dnsx and sslyze, and the full URL (https://...) for curl. Every step runs even if one fails. Files land in the folder Scaffold was started from. Only scan what you're authorized to test.",
+  "loop_mode": false,
+  "stop_on_error": false,
+  "variables": [
+    {
+      "name": "Domain (RDAP)",
+      "flag": "QUERY",
+      "type_hint": "string",
+      "apply_to": [
+        0
+      ]
+    },
+    {
+      "name": "Domain (dnsx)",
+      "flag": "-list",
+      "type_hint": "string",
+      "apply_to": [
+        1
+      ]
+    },
+    {
+      "name": "Host (sslyze)",
+      "flag": "TARGET",
+      "type_hint": "string",
+      "apply_to": [
+        2
+      ]
+    },
+    {
+      "name": "URL (curl)",
+      "flag": "URL",
+      "type_hint": "string",
+      "apply_to": [
+        3
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "tool": "tools/rdap.json",
+      "preset": "presets/rdap/domain_lookup_json.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/dnsx.json",
+      "preset": "presets/dnsx/all_record_types.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/sslyze.json",
+      "preset": "presets/sslyze/default_scan_json_report.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/curl.json",
+      "preset": "presets/curl/security_headers_only.json",
+      "delay": 0,
+      "captures": []
+    }
+  ]
+}

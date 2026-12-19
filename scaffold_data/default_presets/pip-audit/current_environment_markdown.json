@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "pip-audit",
+  "_schema_hash": "079ded73",
+  "_subcommand": null,
+  "_description": "Check the packages installed in the Python environment pip-audit itself runs in, with each vulnerability's description and other IDs, as a Markdown table",
+  "--desc": "on",
+  "--aliases": "on",
+  "--format": "markdown",
+  "--progress-spinner": "off"
+}

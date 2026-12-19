@@ -1,0 +1,13 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "trivy",
+  "_schema_hash": "d4ebfb95",
+  "_subcommand": "image",
+  "_description": "CI gate: scan an image for HIGH and CRITICAL vulnerabilities that already have a fix, and exit 1 if any are found; type the image name",
+  "image:--severity": [
+    "HIGH",
+    "CRITICAL"
+  ],
+  "image:--ignore-unfixed": true,
+  "image:--exit-code": 1
+}

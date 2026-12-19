@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "cosign",
+  "_schema_hash": "78d39594",
+  "_subcommand": "verify-blob",
+  "_description": "Check a downloaded release file against its Sigstore bundle (.sigstore.json) when the project signs releases from GitHub Actions without a key. Set Bundle, Blob, and Certificate Identity to the signing workflow's URL as the project documents it. Fetches Sigstore's trust root and checks the transparency log online",
+  "verify-blob:--certificate-oidc-issuer": "https://token.actions.githubusercontent.com"
+}

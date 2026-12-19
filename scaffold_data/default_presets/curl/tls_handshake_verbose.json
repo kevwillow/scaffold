@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "curl",
+  "_schema_hash": "d03c916e",
+  "_subcommand": null,
+  "_description": "Show the TLS handshake for a URL: protocol version, cipher, and the server certificate's subject, issuer, dates and verification result, then the response headers. Set URL (https://...)",
+  "--verbose": true,
+  "--head": true,
+  "--max-time": 20
+}

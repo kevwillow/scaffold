@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "tshark",
+  "_schema_hash": "cf81cfff",
+  "_subcommand": null,
+  "_description": "The name asked in every DNS query, one per line. Pick the capture as Read File",
+  "-Y": "dns.flags.response == 0",
+  "-T": "fields",
+  "-e": "dns.qry.name"
+}

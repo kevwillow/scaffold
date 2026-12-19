@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "gitleaks",
+  "_schema_hash": "66840a97",
+  "_subcommand": "git",
+  "_description": "Look for secrets in every commit of a git repository (all branches), redacted, report in gitleaks_git.json. Exits 1 if anything is found. Needs git on PATH. Pick the repository folder as PATH",
+  "--no-banner": true,
+  "--report-path": "gitleaks_git.json",
+  "--report-format": "json",
+  "--redact": 100
+}

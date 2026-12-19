@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "rhash",
+  "_schema_hash": "c261f5bb",
+  "_subcommand": null,
+  "_description": "SHA-256 of the chosen files in sha256sum format (digest  path), written to files.sha256. Pick a file as File or Folder (add more File or Folder entries for more files)",
+  "--sha256": true,
+  "--simple": true,
+  "--output": "files.sha256"
+}

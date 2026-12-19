@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "yq",
+  "_schema_hash": "4a5447c4",
+  "_subcommand": "eval-all",
+  "_description": "Deep-merge YAML files, later ones winning, and print the result (nothing is written). Pick the base file as FILE and type the override file in Additional Flags",
+  "eval-all:EXPRESSION": ". as $item ireduce ({}; . * $item)"
+}

@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "trivy",
+  "_schema_hash": "d4ebfb95",
+  "_subcommand": "image",
+  "_description": "Write a CycloneDX SBOM of an image's packages to sbom.cdx.json; type the image name",
+  "image:--format": "cyclonedx",
+  "image:--output": "sbom.cdx.json"
+}

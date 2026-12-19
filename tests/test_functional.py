@@ -195,7 +195,7 @@ def check(condition, name):
 # now is updating EXPECTED_VERSION here. Section-level tests should
 # verify section-level behavior, not the version constant.
 # =====================================================================
-EXPECTED_VERSION = "2.16.0"
+EXPECTED_VERSION = "2.17.0"
 check(scaffold.__version__ == EXPECTED_VERSION,
       f"version: scaffold.__version__ == {EXPECTED_VERSION!r} "
       f"(got {scaffold.__version__!r})")
@@ -21743,7 +21743,7 @@ print("\n=== SECTION 175: Bundled cascades intact after suite run ===")
 # forgets to monkey-patch _cascades_dir(), this test will catch it.
 # Mirrors the coverage-guard shape of 174a — iterate over a known list,
 # assert each is present.
-_s175_cascades_dir = _ROOT / "cascades"
+_s175_cascades_dir = _ROOT / "scaffold_data" / "default_cascades"
 for _s175_path in sorted(_s175_cascades_dir.glob("*.json")):
     check(_s175_path.exists(),
           f"175: bundled cascade {_s175_path.name} still present after test run")
@@ -24980,14 +24980,14 @@ app.processEvents()
 
 # 188d: cascades/ directory contains at least the 4 originally-hardcoded
 # examples (regression guard against accidental wipe of example files)
-_s188_cascades_dir = _ROOT / "cascades"
+_s188_cascades_dir = _ROOT / "scaffold_data" / "default_cascades"
 _s188_required = {"cascade_archive_playlist.json",
                   "cascade_pandoc_dual_output.json",
                   "ping_then_nmap.json",
                   "recon_basic.json"}
 _s188_present = {p.name for p in _s188_cascades_dir.glob("*.json")}
 check(_s188_required.issubset(_s188_present),
-      f"188d: cascades/ contains the 4 baseline examples (missing: {_s188_required - _s188_present})")
+      f"188d: scaffold_data/default_cascades/ contains the 4 baseline examples (missing: {_s188_required - _s188_present})")
 
 # 188e: §187 marker is unique (regression against re-introducing §30 duplication).
 # Split literals so this assertion block's own source doesn't self-match.
@@ -27521,6 +27521,12 @@ _s202_assert_fail("202I.8", {"--debug": 1.5}, "--debug",
 _s202_root = _ROOT
 _s202_default_dir = _s202_root / "scaffold_data" / "default_presets"
 _s202_tools_dir = _s202_root / "scaffold_data" / "tools"
+# A preset is filed under its schema's "tool" field, which needn't be the
+# schema's file name ("Gobuster" is gobuster.json). Look the schema up by
+# that field, as the app does: a file-name lookup passes only where the
+# file system ignores case.
+_s202_schema_by_tool = {json.loads(_p.read_text(encoding="utf-8")).get("tool"): _p
+                        for _p in sorted(_s202_tools_dir.glob("*.json"))}
 _s202_failures = []
 _s202_count = 0
 if _s202_default_dir.is_dir():
@@ -27532,8 +27538,8 @@ if _s202_default_dir.is_dir():
             _s202_failures.append((_s202_preset_path, f"parse error: {_s202_exc}"))
             continue
         _s202_tool_name = _s202_preset_data.get("_tool") or _s202_preset_path.parent.name
-        _s202_tool_path = _s202_tools_dir / f"{_s202_tool_name}.json"
-        if not _s202_tool_path.exists():
+        _s202_tool_path = _s202_schema_by_tool.get(_s202_tool_name)
+        if _s202_tool_path is None:
             _s202_failures.append((_s202_preset_path,
                                    f"missing tool schema: {_s202_tool_name}"))
             continue
@@ -27835,6 +27841,12 @@ print("\n=== SECTION 204: v2.11.4 shipped-preset audit via activated path ===")
 _s204_root = _ROOT
 _s204_default_dir = _s204_root / "scaffold_data" / "default_presets"
 _s204_tools_dir = _s204_root / "scaffold_data" / "tools"
+# A preset is filed under its schema's "tool" field, which needn't be the
+# schema's file name ("Gobuster" is gobuster.json). Look the schema up by
+# that field, as the app does: a file-name lookup passes only where the
+# file system ignores case.
+_s204_schema_by_tool = {json.loads(_p.read_text(encoding="utf-8")).get("tool"): _p
+                        for _p in sorted(_s204_tools_dir.glob("*.json"))}
 _s204_failures = []
 _s204_count = 0
 
@@ -27888,8 +27900,8 @@ if _s204_default_dir.is_dir():
             _s204_failures.append((_s204_preset_path, f"parse error: {_s204_exc}"))
             continue
         _s204_tool_name = _s204_preset_data.get("_tool") or _s204_preset_path.parent.name
-        _s204_tool_path = _s204_tools_dir / f"{_s204_tool_name}.json"
-        if not _s204_tool_path.exists():
+        _s204_tool_path = _s204_schema_by_tool.get(_s204_tool_name)
+        if _s204_tool_path is None:
             _s204_failures.append((_s204_preset_path,
                                    f"missing tool schema: {_s204_tool_name}"))
             continue
@@ -32975,8 +32987,11 @@ _s236_close(_s236_win)
 _s236_hc = json.loads((Path(scaffold.__file__).parent / "scaffold_data" / "tools" / "hashcat.json")
                       .read_text(encoding="utf-8"))
 _s236_seg = [a for a in _s236_hc["arguments"] if a["flag"] == "--segment-size"][0]
-check(_s236_seg["default"] == 32,
-      f"236f: hashcat --segment-size defaults to 32 MB ({_s236_seg['default']})")
+check(_s236_seg["default"] is None,
+      f"236f: hashcat --segment-size has no default, since hashcat 8 rejects the flag ({_s236_seg['default']})")
+_s236_hcf = scaffold.ToolForm(scaffold.normalize_tool(_s236_hc))
+check("--segment-size" not in _s236_hcf.build_command()[0],
+      f"236f: an empty hashcat form doesn't send --segment-size ({_s236_hcf.build_command()[0]})")
 
 
 # 236g: a preset value the widget can't hold falls back to the default
@@ -33784,7 +33799,7 @@ finally:
     scaffold._user_data_root = _s237_saved_udr
 
 # 237g4: the bundled nmap→ncat cascade feeds nmap's TARGET too
-_s237_nc = json.loads((Path(scaffold.__file__).parent / "cascades" / "cascade_nmap_ncat.json")
+_s237_nc = json.loads((Path(scaffold.__file__).parent / "scaffold_data" / "default_cascades" / "cascade_nmap_ncat.json")
                       .read_text("utf-8"))
 _s237_flags = {v["flag"]: v["apply_to"] for v in _s237_nc["variables"]}
 check(_s237_flags.get("TARGET") == [0] and _s237_flags.get("HOST") == [1],
@@ -39021,6 +39036,930 @@ _s283_win._clear_output()
 _s283_win.close()
 _s283_win.deleteLater()
 app.processEvents()
+
+# =====================================================================
+# Section 284
+# =====================================================================
+print("\n=== SECTION 284: A tool that reads stdin gets end-of-input, not an open pipe ===")
+# Scaffold never writes to a child's stdin. Left as an open pipe, a tool that
+# reads stdin when no input file is given (jq, mlr, openssl dgst, s_client)
+# waited until the run's timeout killed it.
+_s284_dir = Path(tempfile.mkdtemp(prefix="scaffold_s284_"))
+_s284_tool = _s284_dir / "s284.json"
+_s284_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s284", "binary": sys.executable,
+    "description": "Reads stdin to the end, then reports how much it got",
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string",
+                   "default": "import sys; print('stdin-eof', len(sys.stdin.read()), flush=True)"}],
+}), encoding="utf-8")
+
+# 284a: a Run ends as soon as the tool has read its (empty) stdin
+_s284_win = scaffold.MainWindow()
+_s284_win._load_tool_path(str(_s284_tool))
+_s284_win.timeout_spin.setValue(10)
+_s284_win._clear_output()
+_s284_win._on_run_stop()
+_s284_done = _s215_wait_idle(_s284_win, timeout=30.0)
+_s284_win._flush_output()
+app.processEvents()
+_s284_text = _s284_win.output.toPlainText()
+check(_s284_done and not _s284_win._timed_out and "stdin-eof 0" in _s284_text,
+      f"284a: a Run of a stdin reader gets empty input and ends (done={_s284_done}, "
+      f"timed out={_s284_win._timed_out}, output={_s284_text[-160:]!r})")
+
+# 284b: so does a headless cascade step
+_s284_h = _p2_headless({
+    "_format": "scaffold_cascade", "name": "s284", "loop_mode": False, "stop_on_error": True,
+    "variables": [], "steps": [{"tool": str(_s284_tool), "delay": 0, "captures": [], "timeout": 10}],
+})
+check(_s284_h["rc"] == 0 and "stdin-eof 0" in _s284_h["out"],
+      f"284b: a headless step that reads stdin gets empty input and ends "
+      f"(rc={_s284_h['rc']}, out={_s284_h['out'][-160:]!r})")
+
+_s284_win.close()
+_s284_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s284_dir, ignore_errors=True)
+
+# =====================================================================
+# Section 285
+# =====================================================================
+print("\n=== SECTION 285: hashcat's benchmark and info modes run without a hash file ===")
+# Hash File was required, so the benchmark preset couldn't start; and with a
+# hash file given, hashcat --benchmark prints its usage and exits 254.
+_s285_dir = Path(scaffold.__file__).parent / "scaffold_data"
+_s285_tool = scaffold.normalize_tool(json.loads(
+    (_s285_dir / "tools" / "hashcat.json").read_text(encoding="utf-8")))
+_s285_hash = next(a for a in _s285_tool["arguments"] if a["flag"] == "HASH_FILE")
+
+# 285a: the benchmark preset passes the required-field check and sends only --benchmark
+_s285_form = scaffold.ToolForm(_s285_tool)
+_s285_form.apply_values(json.loads(
+    (_s285_dir / "default_presets" / "Hashcat" / "benchmark.json").read_text(encoding="utf-8")))
+_s285_missing = _s285_form.validate_required()
+_s285_cmd = _s285_form.build_command()[0]
+check(_s285_missing == [] and _s285_cmd[1:] == ["--benchmark"],
+      f"285a: the benchmark preset can run and sends no hash file "
+      f"(missing={_s285_missing}, cmd={_s285_cmd})")
+
+# 285b: so can the other modes that take no hash file
+_s285_modes = {"--hash-info": True, "--backend-info": True}
+_s285_ok = []
+for _s285_flag in _s285_modes:
+    _s285_f = scaffold.ToolForm(_s285_tool)
+    _s285_f.apply_values({"_format": "scaffold_preset", _s285_flag: True})
+    _s285_ok.append((_s285_flag, _s285_f.validate_required(), _s285_f.build_command()[0][1:]))
+    _s285_f.deleteLater()
+check(all(m == [] and c == [f] for f, m, c in _s285_ok),
+      f"285b: Hash Info and Backend Info run with Hash File empty ({_s285_ok})")
+
+# 285c: a hash file typed in is still sent, first among the positionals
+_s285_form.apply_values({"_format": "scaffold_preset", "--hash-type": "1000",
+                         "HASH_FILE": "ntlm.hash", "WORDLIST_OR_MASK": "words.txt"})
+_s285_cmd = _s285_form.build_command()[0]
+check(_s285_cmd[-2:] == ["ntlm.hash", "words.txt"],
+      f"285c: Hash File and Wordlist go last, in that order ({_s285_cmd})")
+_s285_form.deleteLater()
+app.processEvents()
+
+# =====================================================================
+# Section 286
+# =====================================================================
+print("\n=== SECTION 286: A cascade step fed one file gets no recursion option ===")
+# The file triage cascade passed a single file to a yara-x preset that set
+# --recursive, and yr stops with "can't use '--recursive' when <TARGET_PATH>
+# is a file", so the cascade's last step always failed.
+import re as _s286_re
+_s286_root = Path(scaffold.__file__).parent
+_s286_bad = []
+for _s286_path in sorted((_s286_root / "scaffold_data" / "default_cascades").glob("*.json")):
+    _s286_cas = json.loads(_s286_path.read_text(encoding="utf-8"))
+    for _s286_i, _s286_step in enumerate(_s286_cas["steps"]):
+        _s286_names = [v["name"] for v in _s286_cas.get("variables", [])
+                       if isinstance(v.get("apply_to"), list) and _s286_i in v["apply_to"]]
+        _s286_file_vars = [n for n in _s286_names
+                           if _s286_re.search(r"\bfile\b", n, _s286_re.I) and not _s286_re.search(r"folder|director", n, _s286_re.I)]
+        if not _s286_file_vars or not _s286_step.get("preset"):
+            continue
+        _s286_preset = json.loads((_s286_root / "scaffold_data" / "default_presets" /
+                                   Path(_s286_step["preset"]).relative_to("presets"))
+                                  .read_text(encoding="utf-8"))
+        _s286_rec = [k for k in _s286_preset if not k.startswith("_") and "recursive" in k]
+        if _s286_rec:
+            _s286_bad.append((_s286_path.name, _s286_i, _s286_file_vars, _s286_rec))
+
+# 286a: no bundled cascade step fed a file has a preset that sets a recursion option
+check(_s286_bad == [], f"286a: steps fed a single file set no recursion option ({_s286_bad})")
+
+# 286b: the file triage cascade's yara-x step still shows matched strings
+_s286_triage = json.loads((_s286_root / "scaffold_data" / "default_cascades" / "security_file_triage.json").read_text(encoding="utf-8"))
+_s286_yr = next(s for s in _s286_triage["steps"] if s["tool"].endswith("yara-x.json"))
+_s286_yr_preset = json.loads((_s286_root / "scaffold_data" / "default_presets" /
+                              Path(_s286_yr["preset"]).relative_to("presets")).read_text(encoding="utf-8"))
+check(_s286_yr_preset.get("scan:--print-strings") and _s286_yr_preset.get("scan:--print-meta")
+      and "scan:--recursive" not in _s286_yr_preset,
+      f"286b: the triage yara-x step prints metadata and matched strings, without --recursive "
+      f"({_s286_yr['preset']}: {_s286_yr_preset})")
+
+# =====================================================================
+# Section 287
+# =====================================================================
+print("\n=== SECTION 287: Preset text names fields by the labels the form shows ===")
+# The dnsx preset said "Type a domain ... as List": the field is Host List, and
+# a tester typed the domain into Domains, which needs a wordlist. Other presets
+# named fields the form doesn't show at all ("Read Pcap", "Directory").
+# A name must equal a field's label (case aside). A positional's placeholder
+# such as FILE counts only when it is the label too: the form shows labels,
+# never placeholders. Covers "Pick/Type/Paste ... as X", "and the ... as X",
+# "Pick X", "Set/Change/Rename (the) X", each later field of a Set clause
+# (", X" and "and X"), "add ... to X", "in (the) X to" and "In X, type".
+import re as _s287_re
+_s287_root = Path(scaffold.__file__).parent / "scaffold_data"
+_s287_cap = r"([A-Z][\w\-]*(?: (?:or |and |of )?[A-Z][\w\-]*)*)"
+_s287_pats = [_s287_re.compile(r"\b(?:[Pp]ick|[Tt]ype|[Pp]aste) (?:the |a |an |your )?[\w\-./ ]*? as " + _s287_cap),
+              _s287_re.compile(r"\band (?:the |a |an )[\w\-./ ]*? as " + _s287_cap),
+              _s287_re.compile(r"\b[Pp]ick (?:the |a |an |your )?" + _s287_cap + r"\b(?! [a-z])"),
+              _s287_re.compile(r"\b(?:[Ss]et|[Cc]hange|[Rr]ename) (?:the )?" + _s287_cap),
+              _s287_re.compile(r"\badd [\w\-./ ]*? to " + _s287_cap),
+              _s287_re.compile(r"\bin (?:the )?" + _s287_cap + r" to\b"),
+              _s287_re.compile(r"\bIn " + _s287_cap + r", (?:type|pick)")]
+_s287_clause = _s287_re.compile(r"\b[Ss]et (.*?)(?:[.;](?:\s|$)|$)")
+_s287_later = _s287_re.compile(r"(?:, |\band )" + _s287_cap)
+_s287_tools = {}
+for _s287_p in (_s287_root / "tools").rglob("*.json"):
+    _s287_d = json.loads(_s287_p.read_text(encoding="utf-8"))
+    if _s287_d.get("_format") == "scaffold_schema":
+        _s287_tools.setdefault(_s287_d["tool"], _s287_d)
+_s287_bad = []
+_s287_seen = 0
+for _s287_p in sorted((_s287_root / "default_presets").rglob("*.json")):
+    _s287_pr = json.loads(_s287_p.read_text(encoding="utf-8"))
+    _s287_d = _s287_tools.get(_s287_pr.get("_tool"))
+    if not _s287_d:
+        continue
+    _s287_labels = {"additional flags"}  # the form's own box, on every tool
+    for _s287_args in [_s287_d.get("arguments", [])] + [s.get("arguments", []) for s in _s287_d.get("subcommands") or []]:
+        _s287_labels |= {_s287_a["name"].lower() for _s287_a in _s287_args}
+    _s287_desc = _s287_pr.get("_description", "")
+    _s287_names = [m.group(1) for pat in _s287_pats for m in pat.finditer(_s287_desc)]
+    for _s287_m in _s287_clause.finditer(_s287_desc):
+        _s287_names += [m.group(1) for m in _s287_later.finditer(_s287_m.group(1))]
+    for _s287_name in _s287_names:
+        _s287_seen += 1
+        _s287_w = _s287_name.split()
+        if not any(" ".join(_s287_w[:n]).lower() in _s287_labels for n in range(len(_s287_w), 0, -1)):
+            _s287_bad.append(f"{_s287_p.parent.name}/{_s287_p.name}: {_s287_name!r}")
+
+# 287a: every field a bundled preset's text names is a label on the form
+check(_s287_seen > 100 and _s287_bad == [],
+      f"287a: preset text names fields by their labels ({_s287_seen} names; {_s287_bad})")
+
+# 287b: the dnsx preset sends the user to Host List, not Domains
+_s287_dnsx = json.loads((_s287_root / "default_presets" / "dnsx" / "all_record_types.json")
+                        .read_text(encoding="utf-8"))["_description"]
+check("Host List" in _s287_dnsx and "domain" not in _s287_dnsx.lower(),
+      f"287b: the dnsx preset names Host List and doesn't say to type a domain ({_s287_dnsx!r})")
+
+# =====================================================================
+# Section 288
+# =====================================================================
+print("\n=== SECTION 288: tshark presets and the pcap cascade run on Wireshark 4.2 ===")
+# Ubuntu 24.04 and Linux Mint 22 ship Wireshark 4.2.2. Its tshark lists
+# --read-file, --read-filter and --display-filter in --help but has no such
+# long options, so every tshark preset (sent --read-file) and the pcap triage
+# cascade failed there with "unrecognized option". The tables below are
+# tshark 4.2.2's (tshark.c long_options and OPTSTRING, with capture_opts.h and
+# ui/dissect_opts.h); every option they hold is also in Wireshark 5.
+_s288_short = set("2" "aAbBcDfiILpsy" "dKnNtu" "MCeEFgGhHjJloOPqQrRSTUvVwWxXYz")
+_s288_long = set(("help version print export-objects export-tls-session-keys color no-duplicate-keys "
+                  "elastic-mapping-filter capture-comment hexdump selected-frame print-timers "
+                  "autostop buffer-size compress-type interface linktype list-data-link-types "
+                  "list-interfaces list-time-stamp-types monitor-mode no-promiscuous-mode ring-buffer "
+                  "snapshot-length temp-dir time-stamp-type update-interval disable-all-protocols "
+                  "disable-heuristic disable-protocol enable-heuristic enable-protocol only-protocols").split())
+_s288_root = Path(scaffold.__file__).parent
+_s288_tool = scaffold.normalize_tool(json.loads(
+    (_s288_root / "scaffold_data" / "tools" / "tshark.json").read_text(encoding="utf-8")))
+_s288_flags = {a["flag"] for a in _s288_tool["arguments"]}
+
+
+def _s288_unknown(cmd):
+    """Options in a tshark argv that tshark 4.2.2 doesn't accept."""
+    out = []
+    for tok in cmd[1:]:
+        if tok.startswith("--"):
+            if tok[2:].split("=")[0] not in _s288_long:
+                out.append(tok)
+        elif tok.startswith("-") and len(tok) == 2 and tok[1] not in _s288_short:
+            out.append(tok)
+    return out
+
+
+def _s288_cmd(preset, file_flag):
+    form = scaffold.ToolForm(_s288_tool)
+    form.apply_values(preset)
+    if file_flag in _s288_flags:
+        form._set_field_value((form.GLOBAL, file_flag), "capture.pcapng")
+    cmd = form.build_command()[0]
+    form.deleteLater()
+    return cmd
+
+
+# 288a: Read File, Read Filter and Display Filter send the forms every tshark accepts
+_s288_by_name = {a["name"]: a["flag"] for a in _s288_tool["arguments"]}
+_s288_sent = {n: _s288_by_name.get(n) for n in ("Read File", "Read Filter", "Display Filter")}
+check(_s288_sent == {"Read File": "-r", "Read Filter": "-R", "Display Filter": "-Y"},
+      f"288a: tshark's file and filter fields send -r, -R and -Y ({_s288_sent})")
+
+# 288b: every bundled tshark preset, with a capture file, sends only 4.2 options
+_s288_bad = {}
+for _s288_p in sorted((_s288_root / "scaffold_data" / "default_presets" / "tshark").glob("*.json")):
+    _s288_c = _s288_cmd(json.loads(_s288_p.read_text(encoding="utf-8")), "-r")
+    if _s288_unknown(_s288_c) or "capture.pcapng" not in _s288_c:
+        _s288_bad[_s288_p.stem] = _s288_c
+check(_s288_bad == {}, f"288b: tshark presets send only options tshark 4.2 knows ({_s288_bad})")
+
+# 288c: the pcap triage cascade's capture variable is a tshark field, and its steps send only 4.2 options
+_s288_cas = json.loads((_s288_root / "scaffold_data" / "default_cascades" / "security_pcap_triage.json").read_text(encoding="utf-8"))
+_s288_rows = []
+for _s288_i, _s288_step in enumerate(_s288_cas["steps"]):
+    if not _s288_step["tool"].endswith("tshark.json"):
+        continue
+    _s288_var = next(v["flag"] for v in _s288_cas["variables"] if _s288_i in v["apply_to"])
+    _s288_c = _s288_cmd(json.loads((_s288_root / "scaffold_data" / "default_presets" /
+                                    Path(_s288_step["preset"]).relative_to("presets")).read_text(encoding="utf-8")),
+                        _s288_var)
+    _s288_rows.append((_s288_i, _s288_var, _s288_var in _s288_flags, _s288_unknown(_s288_c)))
+check(_s288_rows and all(known and not unknown for _, _, known, unknown in _s288_rows),
+      f"288c: the pcap cascade's tshark steps get the capture and send only 4.2 options ({_s288_rows})")
+app.processEvents()
+
+# =====================================================================
+# Section 289 — the bundled cascades ship in the package
+# =====================================================================
+# setuptools packages only scaffold.py and scaffold_data/, so cascades kept in
+# the repo's top-level cascades/ never reached a pip install. They ship in
+# scaffold_data/default_cascades/ and are copied into the user's cascades
+# folder the way presets are: once, never over the user's own file, and a
+# deleted one stays deleted.
+print("\n=== SECTION 289: the bundled cascades ship in the package ===")
+
+_s289_shipped = Path(scaffold.__file__).parent / "scaffold_data" / "default_cascades"
+_s289_names = sorted(p.name for p in _s289_shipped.glob("*.json")) if _s289_shipped.is_dir() else []
+
+# 289a: they live in scaffold_data, which pyproject packages (**/*.json)
+check(sum(n.startswith("security_") for n in _s289_names) == 11
+      and "cascade_nmap_ncat.json" in _s289_names,
+      f"289a: the 11 security cascades and the examples are in scaffold_data/default_cascades ({_s289_names})")
+
+_s289_saved_udr = scaffold._user_data_root
+_s289_udr = Path(tempfile.mkdtemp(prefix="s289_"))
+scaffold._user_data_root = lambda: _s289_udr
+try:
+    # 289b: a fresh data folder gets every shipped cascade, byte for byte
+    _s289_dir = scaffold._cascades_dir()
+    _s289_got = sorted(p.name for p in _s289_dir.glob("*.json"))
+    check(_s289_names and _s289_got == _s289_names,
+          f"289b: a fresh cascades folder gets every shipped cascade (got {_s289_got})")
+    check(all((_s289_dir / n).read_bytes() == (_s289_shipped / n).read_bytes()
+              for n in _s289_got),
+          "289b: the copies are identical to the shipped files")
+
+    # 289c: every step's tool and preset resolves with nothing else in the
+    # data folder, as after a pip install
+    _s289_missing = []
+    for _s289_n in _s289_got:
+        _s289_data = json.loads((_s289_dir / _s289_n).read_text(encoding="utf-8"))
+        for _s289_i, _s289_step in enumerate(_s289_data["steps"], start=1):
+            for _s289_key in ("tool", "preset"):
+                _s289_v = _s289_step.get(_s289_key)
+                if _s289_v and scaffold._resolve_app_relative(_s289_v) is None:
+                    _s289_missing.append((_s289_n, _s289_i, _s289_v))
+    check(_s289_got and not _s289_missing,
+          f"289c: every step's schema and preset resolves on a fresh install ({_s289_missing})")
+
+    # 289d: the cascade list shows them
+    _s289_dlg = scaffold.CascadeListDialog(mode="load")
+    _s289_rows = {_s289_dlg.table.item(r, 0).text() for r in range(_s289_dlg.table.rowCount())}
+    check({"Packet capture triage", "Suspicious file triage"} <= _s289_rows,
+          f"289d: the cascade list shows the shipped cascades (rows {sorted(_s289_rows)})")
+    _s289_dlg.deleteLater()
+    app.processEvents()
+
+    # 289e: the user's own edit is kept and a deleted one stays deleted
+    if _s289_got:
+        (_s289_dir / "security_repo_check.json").write_text('{"edited": 1}', encoding="utf-8")
+        (_s289_dir / "security_pcap_triage.json").unlink()
+        scaffold._cascades_dir()
+        check((_s289_dir / "security_repo_check.json").read_text(encoding="utf-8") == '{"edited": 1}',
+              "289e: a cascade the user edited isn't overwritten")
+        check(not (_s289_dir / "security_pcap_triage.json").exists(),
+              "289e: a shipped cascade the user deleted stays deleted")
+
+        # 289f: one shipped in a later version is still copied in
+        _s289_marker = _s289_dir / scaffold._SEEDED_PRESETS_FILE
+        _s289_marker.write_text("".join(
+            line + "\n" for line in _s289_marker.read_text(encoding="utf-8").splitlines()
+            if line != "security_file_triage.json"), encoding="utf-8")
+        (_s289_dir / "security_file_triage.json").unlink()
+        scaffold._cascades_dir()
+        check((_s289_dir / "security_file_triage.json").is_file(),
+              "289f: a cascade new to this version is copied into an existing folder")
+
+    # 289h: a shipped cascade that can't be copied doesn't stop the folder
+    # opening, and is copied on a later call
+    _s289_udr3 = Path(tempfile.mkdtemp(prefix="s289c_"))
+    scaffold._user_data_root = lambda: _s289_udr3
+    _s289_copy2 = scaffold.shutil.copy2
+
+    def _s289_fail_one(src, dst, *a, **kw):
+        if Path(src).name == "security_repo_check.json":
+            raise PermissionError("read-only folder")
+        return _s289_copy2(src, dst, *a, **kw)
+
+    scaffold.shutil.copy2 = _s289_fail_one
+    try:
+        _s289_dir3 = scaffold._cascades_dir()
+        _s289_ok = True
+    except OSError as _s289_exc:
+        _s289_ok = False
+        _s289_dir3 = _s289_udr3 / "cascades"
+    finally:
+        scaffold.shutil.copy2 = _s289_copy2
+    check(_s289_ok and not (_s289_dir3 / "security_repo_check.json").exists()
+          and (_s289_dir3 / "security_pcap_triage.json").is_file(),
+          "289h: a failed copy skips that cascade, copies the rest and doesn't raise")
+    scaffold._cascades_dir()
+    check((_s289_dir3 / "security_repo_check.json").is_file(),
+          "289h: the skipped cascade is copied on the next call")
+
+    # 289g: a headless run copies them in before it reads the file, so the
+    # first `scaffold --run-cascade <data folder>/cascades/<name>.json` works
+    _s289_udr2 = Path(tempfile.mkdtemp(prefix="s289h_"))
+    scaffold._user_data_root = lambda: _s289_udr2
+    _s289_target = _s289_udr2 / "cascades" / "security_file_triage.json"
+    _s289_argv = sys.argv
+    sys.argv = ["scaffold.py", "--run-cascade", str(_s289_target), "--dry-run",
+                "--var", "FILE=sample.bin", "--var", "scan:RULES=rules.yar",
+                "--var", "scan:TARGET=sample.bin"]
+    _s289_err = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_s289_err):
+            scaffold.main()
+        _s289_rc = 0
+    except SystemExit as _s289_exit:
+        _s289_rc = _s289_exit.code
+    finally:
+        sys.argv = _s289_argv
+    check(_s289_target.is_file(),
+          "289g: --run-cascade copies the shipped cascades into the data folder first")
+    check(_s289_rc != 1 and "not a valid cascade" not in _s289_err.getvalue(),
+          f"289g: and the run reads it (exit {_s289_rc}, stderr {_s289_err.getvalue()[-300:]!r})")
+finally:
+    scaffold._user_data_root = _s289_saved_udr
+app.processEvents()
+
+# =====================================================================
+# Section 290 — cascade run folder
+# =====================================================================
+# Scaffold set no working folder for the tools it ran, so a cascade's files
+# (subdomains.txt, sbom.syft.json) landed wherever Scaffold was started and the
+# next run overwrote them. The sidebar's run folder sets where every step
+# starts, optionally a new <cascade>-NN folder per run; headless runs take
+# --run-folder and --number-runs.
+print("\n=== SECTION 290: cascade run folder ===")
+import ast as _s290_ast
+import re as _s290_re
+
+_s290_dir = Path(tempfile.mkdtemp(prefix="s290_"))
+_s290_code = "import os, sys; print('CWD=' + os.getcwd()); print('ARGS=' + repr(sys.argv[1:]))"
+
+
+def _s290_arg(name, flag, type_="string", **kw):
+    a = {"name": name, "flag": flag, "type": type_, "description": "", "required": False,
+         "default": None, "choices": None, "group": None, "depends_on": None,
+         "repeatable": False, "separator": "space", "positional": False,
+         "short_flag": None, "validation": None, "examples": None,
+         "display_group": None, "min": None, "max": None, "deprecated": None, "dangerous": False}
+    a.update(kw)
+    return a
+
+
+_s290_tool = _s290_dir / "s290_cwd.json"
+_s290_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s290_cwd", "binary": sys.executable, "description": "d",
+    "arguments": [_s290_arg("Code", "-c", default=_s290_code),
+                  _s290_arg("Input", "INPUT", "file", positional=True)],
+}), encoding="utf-8")
+_s290_count = [0]
+
+
+def _s290_cascade(variables=None):
+    _s290_count[0] += 1
+    data = {"_format": "scaffold_cascade", "name": "Run folder test", "description": "t",
+            "loop_mode": False, "stop_on_error": True, "steps": [{"tool": str(_s290_tool)}],
+            "variables": variables or []}
+    path = _s290_dir / f"cascade_{_s290_count[0]}.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path, data
+
+
+def _s290_run(path, variables=None, loop=1, summary=None, **kw):
+    runner = scaffold.CascadeHeadlessRunner(str(path), variables or {}, loop, summary, **kw)
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = runner.run()
+    return rc, out.getvalue(), err.getvalue()
+
+
+def _s290_norm(p):
+    return os.path.normcase(os.path.realpath(str(p)))
+
+
+def _s290_cwds(out):
+    return [_s290_norm(m.strip()) for m in _s290_re.findall(r"CWD=(.+)", out)]
+
+
+def _s290_args(out):
+    m = _s290_re.search(r"ARGS=(\[.*\])", out)
+    return _s290_ast.literal_eval(m.group(1)) if m else None
+
+
+_s290_settings = scaffold._create_settings()
+_s290_saved = _s290_settings.value("cascade/run_folder")
+_s290_old_cwd = os.getcwd()
+_s290_launch = _s290_dir / "launch"
+_s290_launch.mkdir()
+(_s290_launch / "sample.txt").write_text("x", encoding="utf-8")
+os.chdir(_s290_launch)
+try:
+    _s290_cas, _s290_data = _s290_cascade()
+    _s290_name = "Run_folder_test"
+
+    # 290a: every step starts in the run folder, which is created if missing
+    _s290_base = _s290_dir / "runs" / "plain"
+    _s290_rc, _s290_out, _s290_err = _s290_run(_s290_cas, run_folder=str(_s290_base))
+    check(_s290_rc == 0 and _s290_cwds(_s290_out) == [_s290_norm(_s290_base)],
+          f"290a: the step runs in the run folder (rc {_s290_rc}, {_s290_cwds(_s290_out)}, {_s290_err[-200:]!r})")
+    _s290_rc, _s290_out, _ = _s290_run(_s290_cas, run_folder="rel_out")
+    check(_s290_rc == 0 and _s290_cwds(_s290_out) == [_s290_norm(_s290_launch / "rel_out")],
+          f"290a: a relative run folder is relative to where Scaffold started ({_s290_cwds(_s290_out)})")
+
+    # 290b: a new numbered folder per run, one past the highest
+    _s290_base = _s290_dir / "runs" / "numbered"
+    _s290_got = []
+    for _ in range(2):
+        _s290_rc, _s290_out, _ = _s290_run(_s290_cas, run_folder=str(_s290_base), number_runs=True)
+        _s290_got += _s290_cwds(_s290_out)
+    check(_s290_got == [_s290_norm(_s290_base / f"{_s290_name}-01"),
+                        _s290_norm(_s290_base / f"{_s290_name}-02")],
+          f"290b: two runs get <cascade>-01 and -02 ({_s290_got})")
+    (_s290_base / f"{_s290_name}-07").mkdir()
+    _s290_rc, _s290_out, _ = _s290_run(_s290_cas, run_folder=str(_s290_base), number_runs=True)
+    check(_s290_cwds(_s290_out) == [_s290_norm(_s290_base / f"{_s290_name}-08")],
+          f"290b: the next number is one past the highest, not the first gap ({_s290_cwds(_s290_out)})")
+    check(scaffold._next_run_folder(_s290_base, "other") == _s290_base / "other-01"
+          and (_s290_base / "other-01").is_dir(),
+          "290b: _next_run_folder creates <name>-01 for a new name")
+
+    # 290c: with numbering each loop pass gets its own folder; without, they share one
+    _s290_base = _s290_dir / "runs" / "loop"
+    _s290_sum = _s290_dir / "summary.json"
+    _s290_rc, _s290_out, _ = _s290_run(_s290_cas, loop=2, summary=str(_s290_sum),
+                                      run_folder=str(_s290_base), number_runs=True)
+    _s290_want = [_s290_norm(_s290_base / f"{_s290_name}-0{i}") for i in (1, 2)]
+    _s290_summary = json.loads(_s290_sum.read_text(encoding="utf-8"))
+    check(_s290_rc == 0 and _s290_cwds(_s290_out) == _s290_want
+          and [_s290_norm(f) for f in _s290_summary.get("run_folders", [])] == _s290_want,
+          f"290c: two numbered passes, both in the summary ({_s290_cwds(_s290_out)}, {_s290_summary.get('run_folders')})")
+    _s290_base = _s290_dir / "runs" / "loop_shared"
+    _s290_rc, _s290_out, _ = _s290_run(_s290_cas, loop=2, summary=str(_s290_sum),
+                                      run_folder=str(_s290_base))
+    _s290_summary = json.loads(_s290_sum.read_text(encoding="utf-8"))
+    check(_s290_cwds(_s290_out) == [_s290_norm(_s290_base)] * 2
+          and [_s290_norm(f) for f in _s290_summary.get("run_folders", [])] == [_s290_norm(_s290_base)],
+          f"290c: without numbering both passes share the folder, listed once "
+          f"({_s290_cwds(_s290_out)}, {_s290_summary.get('run_folders')})")
+
+    # 290d: no run folder: the step starts where Scaffold started, even when
+    # the GUI has one saved, and a headless run doesn't change the saved one
+    _s290_settings.setValue("cascade/run_folder", str(_s290_dir / "gui_saved"))
+    _s290_settings.sync()
+    _s290_rc, _s290_out, _ = _s290_run(_s290_cas)
+    check(_s290_rc == 0 and _s290_cwds(_s290_out) == [_s290_norm(_s290_launch)],
+          f"290d: without a run folder the step starts where Scaffold started ({_s290_cwds(_s290_out)})")
+    _s290_rc, _s290_out, _ = _s290_run(_s290_cas, run_folder=str(_s290_dir / "runs" / "headless"))
+    _s290_settings.sync()
+    check(_s290_settings.value("cascade/run_folder") == str(_s290_dir / "gui_saved")
+          and not (_s290_dir / "gui_saved").exists(),
+          f"290d: headless runs leave the GUI's saved run folder alone ({_s290_settings.value('cascade/run_folder')!r})")
+
+    # 290e: a dry run creates nothing and says where it would run
+    _s290_base = _s290_dir / "runs" / "dry"
+    _s290_rc, _s290_out, _ = _s290_run(_s290_cas, run_folder=str(_s290_base),
+                                      number_runs=True, dry_run=True)
+    check(_s290_rc == 0 and not _s290_base.exists()
+          and f"Would run in: {_s290_base / (_s290_name + '-01')}" in _s290_out,
+          f"290e: a dry run creates no folder and names the one it would use ({_s290_out[-300:]!r})")
+
+    # 290f: a run folder that can't be created stops the cascade before step 1
+    _s290_file = _s290_dir / "a_file"
+    _s290_file.write_text("x", encoding="utf-8")
+    _s290_rc, _s290_out, _s290_err = _s290_run(_s290_cas, run_folder=str(_s290_file))
+    check(_s290_rc == 1 and "CWD=" not in _s290_out and "run folder" in _s290_err,
+          f"290f: a file as the run folder stops the cascade (rc {_s290_rc}, {_s290_err[-200:]!r})")
+    _s290_rc, _s290_out, _s290_err = _s290_run(_s290_cas, run_folder=str(_s290_file), number_runs=True)
+    check(_s290_rc == 1 and "CWD=" not in _s290_out,
+          f"290f: and so does numbering under it (rc {_s290_rc})")
+
+    # 290g: a relative path in a file field that names something where Scaffold
+    # started still means that file; anything else is passed as typed
+    _s290_vcas, _ = _s290_cascade([{"name": "Input", "flag": "INPUT", "type_hint": "string",
+                                    "apply_to": "all"}])
+    _s290_base = _s290_dir / "runs" / "vars"
+    _s290_rc, _s290_out, _ = _s290_run(_s290_vcas, {"INPUT": "sample.txt"}, run_folder=str(_s290_base))
+    _s290_a = _s290_args(_s290_out)
+    check(_s290_a is not None and len(_s290_a) == 1
+          and _s290_norm(_s290_a[0]) == _s290_norm(_s290_launch / "sample.txt"),
+          f"290g: an existing relative input becomes its full path ({_s290_a})")
+    _s290_rc, _s290_out, _ = _s290_run(_s290_vcas, {"INPUT": "new_out.txt"}, run_folder=str(_s290_base))
+    check(_s290_args(_s290_out) == ["new_out.txt"],
+          f"290g: a name that doesn't exist yet is passed as typed ({_s290_args(_s290_out)})")
+    _s290_rc, _s290_out, _ = _s290_run(_s290_vcas, {"INPUT": "sample.txt"})
+    check(_s290_args(_s290_out) == ["sample.txt"],
+          f"290g: without a run folder the value is untouched ({_s290_args(_s290_out)})")
+
+    # 290h: the headless flags
+    _s290_p, _s290_e = scaffold._parse_run_cascade_args(
+        ["--run-cascade", "c.json", "--run-folder", "D", "--number-runs"])
+    check(_s290_e is None and _s290_p.get("run_folder") == "D" and _s290_p.get("number_runs") is True,
+          f"290h: --run-folder and --number-runs parse ({_s290_p}, {_s290_e})")
+    _s290_p, _s290_e = scaffold._parse_run_cascade_args(["--run-cascade", "c.json"])
+    check(_s290_e is None and _s290_p.get("run_folder") is None and _s290_p.get("number_runs") is False,
+          f"290h: both default to off ({_s290_p})")
+    _s290_p, _s290_e = scaffold._parse_run_cascade_args(["--run-cascade", "c.json", "--number-runs"])
+    check(_s290_e is not None and "--run-folder" in _s290_e,
+          f"290h: --number-runs without --run-folder is a usage error ({_s290_e!r})")
+    _s290_p, _s290_e = scaffold._parse_run_cascade_args(["--run-cascade", "c.json", "--run-folder"])
+    check(_s290_e is not None, "290h: --run-folder needs a path")
+
+    # 290i: the sidebar: controls, saved settings, a GUI run and its history
+    _s290_settings.remove("cascade/run_folder")
+    _s290_settings.remove("cascade/run_folder_numbered")
+    _s290_settings.sync()
+    _s290_win = scaffold.MainWindow()
+    _s290_dock = _s290_win.cascade_dock
+    _s290_dock.run_folder_edit.setText("")
+    check(not _s290_dock.run_folder_numbered_cb.isEnabled(),
+          "290i: 'New folder per run' is off-limits without a run folder")
+    _s290_base = _s290_dir / "runs" / "gui"
+    _s290_dock.run_folder_edit.setText(str(_s290_base))
+    _s290_dock.run_folder_numbered_cb.setChecked(True)
+    check(_s290_dock.run_folder_numbered_cb.isEnabled(), "290i: and available once a folder is set")
+    _s290_dock._save_cascade()
+    _s290_win2 = scaffold.MainWindow()
+    check(_s290_win2.cascade_dock.run_folder_edit.text() == str(_s290_base)
+          and _s290_win2.cascade_dock.run_folder_numbered_cb.isChecked(),
+          "290i: the run folder and numbering are restored from settings")
+    _s290_win2.close()
+    _s290_win2.deleteLater()
+
+    _s290_dock._import_cascade_data(_s290_data)
+    _s290_dock.run_folder_edit.setText(str(_s290_base))
+    _s290_dock.run_folder_numbered_cb.setChecked(True)
+    _s290_entries = []
+    _s290_win._append_cascade_run = lambda entry: _s290_entries.append(dict(entry))
+    _s290_dock._on_run_chain()
+    check(not _s290_dock.run_folder_edit.isEnabled(), "290i: the run folder can't change mid-run")
+    _s290_deadline = time.time() + 30
+    while _s290_dock._chain_state != scaffold.CHAIN_IDLE and time.time() < _s290_deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    _s290_folder = _s290_base / f"{_s290_name}-01"
+    check(_s290_folder.is_dir() and _s290_entries
+          and _s290_norm(_s290_entries[0].get("run_folder") or "") == _s290_norm(_s290_folder),
+          f"290i: a GUI run makes the numbered folder and history records it ({_s290_entries[:1]})")
+    _s290_text = _s290_win.output.toPlainText()
+    check(f"Running in: {_s290_folder}" in _s290_text
+          and _s290_norm(_s290_folder) in _s290_cwds(_s290_text),
+          f"290i: the output says where it ran, and the step ran there ({_s290_text[-300:]!r})")
+    check(_s290_win._run_folder is None and _s290_dock.run_folder_edit.isEnabled(),
+          "290i: after the run a single tool run starts where Scaffold started again")
+    _s290_win.close()
+    _s290_win.deleteLater()
+    app.processEvents()
+finally:
+    os.chdir(_s290_old_cwd)
+    if _s290_saved is None:
+        _s290_settings.remove("cascade/run_folder")
+    else:
+        _s290_settings.setValue("cascade/run_folder", _s290_saved)
+    _s290_settings.remove("cascade/run_folder_numbered")
+    _s290_settings.sync()
+app.processEvents()
+
+# =====================================================================
+# Section 291 — run folder text that can't be a path
+# =====================================================================
+# A NUL in the run folder text (and, on Linux and macOS, ~user for a user
+# that doesn't exist) made pathlib raise ValueError or RuntimeError, which
+# escaped _start_run_folder: Run did nothing and showed nothing. Now every
+# such text gets the "Cascade Not Started" warning, and a seeded batch of
+# hostile strings never raises.
+print("\n=== SECTION 291: run folder text that can't be a path ===")
+import random as _s291_random
+
+_s291_dir = Path(tempfile.mkdtemp(prefix="s291_"))
+_s291_old_cwd = os.getcwd()
+_s291_warned = []
+_s291_orig_warning = scaffold.QMessageBox.warning
+scaffold.QMessageBox.warning = staticmethod(lambda *a, **k: _s291_warned.append(str(a[2])) or 0)
+_s291_pathcls = type(Path())
+_s291_orig_expand = _s291_pathcls.__dict__.get("expanduser")
+os.chdir(_s291_dir)
+try:
+    _s291_win = scaffold.MainWindow()
+    _s291_dock = _s291_win.cascade_dock
+    _s291_dock._save_cascade = lambda: None  # keep the test's text out of settings
+    _s291_dock._current_cascade_name = "Odd input"
+
+    def _s291_try(text, dry, numbered):
+        _s291_dock.run_folder_edit.setText(text)
+        _s291_dock.run_folder_numbered_cb.setChecked(numbered)
+        _s291_warned.clear()
+        try:
+            return _s291_dock._start_run_folder(dry), None
+        except Exception as exc:  # noqa: BLE001 - the defect under test
+            return None, exc
+
+    # 291a: NUL, in a real run and in a numbered dry run
+    for _s291_dry, _s291_num in ((False, False), (False, True), (True, True)):
+        _s291_ok, _s291_exc = _s291_try("runs\x00x", _s291_dry, _s291_num)
+        check(_s291_exc is None and _s291_ok is False and len(_s291_warned) == 1
+              and "run folder" in _s291_warned[0] and _s291_win._run_folder is None,
+              f"291a: a NUL in the run folder warns, dry={_s291_dry} numbered={_s291_num} "
+              f"({_s291_ok}, {_s291_exc!r}, {_s291_warned})")
+
+    # 291b: ~user for a user that doesn't exist: pathlib raises RuntimeError on
+    # Linux and macOS, reproduced here so every OS checks it
+    def _s291_expand(self):
+        if str(self).startswith("~"):
+            raise RuntimeError("Could not determine home directory.")
+        return _s291_orig_expand(self) if _s291_orig_expand else self
+    _s291_pathcls.expanduser = _s291_expand
+    try:
+        _s291_ok, _s291_exc = _s291_try("~nosuchuser/runs", False, True)
+    finally:
+        if _s291_orig_expand is None:
+            del _s291_pathcls.expanduser
+        else:
+            _s291_pathcls.expanduser = _s291_orig_expand
+    check(_s291_exc is None and _s291_ok is False and len(_s291_warned) == 1,
+          f"291b: ~user for an unknown user warns ({_s291_ok}, {_s291_exc!r}, {_s291_warned})")
+
+    # 291c: through Run: the cascade doesn't start, and says why
+    _s291_tool = _s291_dir / "s291_tool.json"
+    _s291_tool.write_text(json.dumps({
+        "_format": "scaffold_schema", "tool": "s291_tool", "binary": sys.executable, "description": "d",
+        "arguments": [{"name": "Code", "flag": "-c", "type": "string", "description": "", "required": False,
+                       "default": "print(1)", "choices": None, "group": None, "depends_on": None,
+                       "repeatable": False, "separator": "space", "positional": False, "short_flag": None,
+                       "validation": None, "examples": None, "display_group": None, "min": None,
+                       "max": None, "deprecated": None, "dangerous": False}]}), encoding="utf-8")
+    _s291_dock._import_cascade_data({
+        "_format": "scaffold_cascade", "name": "Odd input", "description": "t", "loop_mode": False,
+        "stop_on_error": True, "steps": [{"tool": str(_s291_tool)}], "variables": []})
+    _s291_dock.run_folder_edit.setText("runs\x00x")
+    _s291_warned.clear()
+    try:
+        _s291_dock._on_run_chain()
+        _s291_exc = None
+    except Exception as exc:  # noqa: BLE001
+        _s291_exc = exc
+    check(_s291_exc is None and _s291_dock._chain_state == scaffold.CHAIN_IDLE and len(_s291_warned) == 1,
+          f"291c: Run with a NUL run folder warns and starts nothing ({_s291_exc!r}, {_s291_warned})")
+
+    # 291d: a seeded batch of hostile text never raises. Real runs use relative
+    # text only (they create folders, here under the test's own folder); dry
+    # runs, which create nothing, also get absolute paths and ~.
+    _s291_rng = _s291_random.Random(291)
+    _s291_safe = list("abcXYZ09 _-.()[]{}#%$!@&+=,;'\"<>|?*\u00e9\u00df\u4e2d\u0627\u2603\U0001F600\x00\t") + ["/", "\\", "\u202e"]
+    _s291_wide = _s291_safe + [":", "..", "~", "//", "\\\\", "C:\\", "/tmp/", "~root", "$HOME", "%TEMP%"]
+    _s291_bad = []
+    for _s291_i in range(600):
+        _s291_dry = _s291_i % 2 == 1
+        _s291_alpha = _s291_wide if _s291_dry else _s291_safe
+        _s291_text = "".join(_s291_rng.choice(_s291_alpha) for _ in range(_s291_rng.randint(1, 24)))
+        if not _s291_dry:
+            _s291_text = "r" + _s291_text  # never a leading separator: stays under this folder
+        _s291_ok, _s291_exc = _s291_try(_s291_text, _s291_dry, _s291_i % 4 >= 2)
+        _s291_good = _s291_exc is None and isinstance(_s291_ok, bool)
+        if _s291_good and _s291_ok and not _s291_dry and _s291_dock._chain_run_folder:
+            _s291_good = Path(_s291_dock._chain_run_folder).is_dir()
+        if _s291_good and _s291_ok is False:
+            _s291_good = len(_s291_warned) == 1 and _s291_win._run_folder is None
+        if not _s291_good:
+            _s291_bad.append((_s291_text, _s291_dry, _s291_ok, repr(_s291_exc)))
+    check(not _s291_bad, f"291d: 600 hostile run folder texts never raise ({len(_s291_bad)} bad: {_s291_bad[:3]})")
+    _s291_win._run_folder = None
+    _s291_win.close()
+    _s291_win.deleteLater()
+    app.processEvents()
+finally:
+    os.chdir(_s291_old_cwd)
+    scaffold.QMessageBox.warning = _s291_orig_warning
+
+# =====================================================================
+# Section 292 — a run folder that's gone when a step starts
+# =====================================================================
+# When the run folder had gone by the time a step started (deleted
+# mid-cascade, a drive unplugged), the error blamed the program: "'python'
+# not found. Is it installed and in your PATH?". It now names the folder.
+# Nothing here deletes a folder: the runs point at one never created.
+print("\n=== SECTION 292: a run folder that's gone when a step starts ===")
+_s292_dir = Path(tempfile.mkdtemp(prefix="s292_"))
+_s292_gone = _s292_dir / "never_created"
+
+
+def _s292_schema(name, binary):
+    path = _s292_dir / f"{name}.json"
+    path.write_text(json.dumps({
+        "_format": "scaffold_schema", "tool": name, "binary": binary, "description": "d",
+        "arguments": [{"name": "Code", "flag": "-c", "type": "string", "description": "", "required": False,
+                       "default": "print(1)", "choices": None, "group": None, "depends_on": None,
+                       "repeatable": False, "separator": "space", "positional": False, "short_flag": None,
+                       "validation": None, "examples": None, "display_group": None, "min": None,
+                       "max": None, "deprecated": None, "dangerous": False}]}), encoding="utf-8")
+    return str(path)
+
+
+def _s292_run_single(win, folder):
+    win._run_folder = str(folder)
+    win._on_run_stop()
+    deadline = time.time() + 20
+    while win.process is not None and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    app.processEvents()
+    win._run_folder = None
+    return win.output.toPlainText()
+
+
+_s292_win = scaffold.MainWindow()
+_s292_win._load_tool_path(_s292_schema("s292_py", sys.executable))
+_s292_text = _s292_run_single(_s292_win, _s292_gone)
+check(f"the run folder '{_s292_gone}' doesn't exist any more" in _s292_text
+      and "Is it installed" not in _s292_text,
+      f"292a: a missing run folder is named, not the program ({_s292_text.strip().splitlines()[-1:]})")
+
+# 292b: a program that really is missing, in a run folder that exists, keeps the PATH message
+_s292_win._load_tool_path(_s292_schema("s292_missing", "s292_no_such_program_xyz"))
+_s292_text = _s292_run_single(_s292_win, _s292_dir)
+check("not found" in _s292_text and "Is it installed" in _s292_text and "run folder" not in _s292_text,
+      f"292b: a missing program in an existing run folder still says so ({_s292_text.strip().splitlines()[-1:]})")
+_s292_win.close()
+_s292_win.deleteLater()
+app.processEvents()
+
+# 292c: headless: the numbered folder isn't there when the step starts
+_s292_cas = _s292_dir / "gone.json"
+_s292_cas.write_text(json.dumps({
+    "_format": "scaffold_cascade", "name": "Gone", "description": "t", "loop_mode": False,
+    "stop_on_error": True, "steps": [{"tool": _s292_schema("s292_py2", sys.executable)}],
+    "variables": []}), encoding="utf-8")
+_s292_orig_next = scaffold._next_run_folder
+scaffold._next_run_folder = lambda base, name: base / f"{name}-01"  # named, never created
+try:
+    _s292_runner = scaffold.CascadeHeadlessRunner(str(_s292_cas), {}, 1, None,
+                                                  run_folder=str(_s292_dir / "base"), number_runs=True)
+    _s292_out, _s292_err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(_s292_out), contextlib.redirect_stderr(_s292_err):
+        _s292_rc = _s292_runner.run()
+finally:
+    scaffold._next_run_folder = _s292_orig_next
+_s292_all = _s292_out.getvalue() + _s292_err.getvalue()
+check(_s292_rc != 0 and "doesn't exist any more" in _s292_all and "Is it installed" not in _s292_all,
+      f"292c: headless names the missing run folder and fails (rc {_s292_rc}, {_s292_all.strip().splitlines()[-2:]})")
+
+# =====================================================================
+# Section 293 — --run-folder with no usable value
+# =====================================================================
+# `--run-folder "$OUT"` with OUT unset passed "" and the cascade ran in the
+# start folder, the thing the flag exists to stop; `--run-folder
+# --number-runs` made a folder named "--number-runs" with numbering off.
+print("\n=== SECTION 293: --run-folder with no usable value ===")
+for _s293_extra in (["--run-folder", ""], ["--run-folder", "   "], ["--run-folder", "--number-runs"],
+                    ["--run-folder", "--loop", "2"], ["--number-runs", "--run-folder", ""],
+                    ["--run-folder"]):
+    _s293_p, _s293_e = scaffold._parse_run_cascade_args(["--run-cascade", "c.json", *_s293_extra])
+    check(_s293_e is not None and "--run-folder requires a folder path" in _s293_e and _s293_p == {},
+          f"293a: {_s293_extra} is a usage error ({_s293_p}, {_s293_e!r})")
+for _s293_value in ("runs", "-runs", "./--odd", " spaced ", "C:\\runs" if sys.platform == "win32" else "/tmp/runs"):
+    _s293_p, _s293_e = scaffold._parse_run_cascade_args(
+        ["--run-cascade", "c.json", "--run-folder", _s293_value, "--number-runs"])
+    check(_s293_e is None and _s293_p.get("run_folder") == _s293_value and _s293_p.get("number_runs") is True,
+          f"293b: --run-folder {_s293_value!r} is taken as given ({_s293_p}, {_s293_e!r})")
+_s293_out, _s293_err = io.StringIO(), io.StringIO()
+_s293_argv = sys.argv
+sys.argv = ["scaffold.py", "--run-cascade", "c.json", "--run-folder", "", "--dry-run"]
+try:
+    with contextlib.redirect_stdout(_s293_out), contextlib.redirect_stderr(_s293_err):
+        scaffold.main()
+    _s293_rc = 0
+except SystemExit as _s293_exit:
+    _s293_rc = _s293_exit.code
+finally:
+    sys.argv = _s293_argv
+check(_s293_rc == 1 and "--run-folder requires a folder path" in _s293_err.getvalue(),
+      f"293c: scaffold --run-folder \"\" exits 1 with the message (rc {_s293_rc}, {_s293_err.getvalue()[-160:]!r})")
+
+# =====================================================================
+# Section 294 — FailedToStart reported while the process says Starting
+# =====================================================================
+# Qt 6.6+ on Linux and macOS reports a missing working folder as
+# FailedToStart before it sets the state back to NotRunning. _on_error took
+# that for a running child and stopped it instead of releasing it: no child
+# existed, so finished never came, Run stayed on "Stopping..." and a headless
+# cascade waited forever (CI hung in section 292 on every Linux and macOS job).
+# _S294Process reproduces that order on every OS.
+print("\n=== SECTION 294: FailedToStart reported while the process says Starting ===")
+_s294_dir = Path(tempfile.mkdtemp(prefix="s294_"))
+_s294_gone = _s294_dir / "never_created"
+_s294_orig_qprocess = scaffold.QProcess
+
+
+class _S294Process(_s294_orig_qprocess):
+    def __init__(self, *a):
+        super().__init__(*a)
+        self._s294_starting = False
+
+    def state(self):
+        if self._s294_starting:
+            return _s294_orig_qprocess.ProcessState.Starting
+        return super().state()
+
+    def start(self, *a):
+        self._s294_starting = True
+        try:
+            self.errorOccurred.emit(_s294_orig_qprocess.ProcessError.FailedToStart)
+        finally:
+            self._s294_starting = False
+
+
+_s294_tool = _s294_dir / "s294_py.json"
+_s294_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s294_py", "binary": sys.executable, "description": "d",
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string", "description": "", "required": False,
+                   "default": "print(1)", "choices": None, "group": None, "depends_on": None,
+                   "repeatable": False, "separator": "space", "positional": False, "short_flag": None,
+                   "validation": None, "examples": None, "display_group": None, "min": None,
+                   "max": None, "deprecated": None, "dangerous": False}]}), encoding="utf-8")
+_s294_win = scaffold.MainWindow()
+scaffold.QProcess = _S294Process
+try:
+    # 294a: a single run lets go of the process and gives Run back
+    _s294_win._load_tool_path(str(_s294_tool))
+    _s294_win._run_folder = str(_s294_gone)
+    _s294_win._on_run_stop()
+    app.processEvents()
+    check(_s294_win.process is None and _s294_win.run_btn.text() == "Run"
+          and _s294_win.run_btn.isEnabled(),
+          f"294a: the run ends and Run comes back (process={_s294_win.process!r}, "
+          f"button={_s294_win.run_btn.text()!r})")
+    check("doesn't exist any more" in _s294_win.output.toPlainText(),
+          f"294a: the message names the missing run folder ({_s294_win.output.toPlainText().strip().splitlines()[-1:]})")
+    _s294_win._run_folder = None
+
+    # 294b: a cascade stops at that step instead of waiting for it forever
+    _s294_dock = _s294_win.cascade_dock
+    _s294_dock._save_cascade = lambda: None
+    _s294_dock._import_cascade_data({
+        "_format": "scaffold_cascade", "name": "Starting", "description": "t", "loop_mode": False,
+        "stop_on_error": True, "steps": [{"tool": str(_s294_tool)}], "variables": []})
+    _s294_dock.run_folder_edit.setText(str(_s294_dir / "base"))
+    _s294_dock.run_folder_numbered_cb.setChecked(False)
+    _s294_orig_start = _s294_dock._start_run_folder
+
+    def _s294_start_missing(dry_run=False):
+        ok = _s294_orig_start(dry_run)
+        _s294_win._run_folder = str(_s294_gone)  # gone again before the step starts
+        return ok
+    _s294_dock._start_run_folder = _s294_start_missing
+    _s294_dock._on_run_chain()
+    _s294_deadline = time.time() + 10
+    while _s294_dock._chain_state != scaffold.CHAIN_IDLE and time.time() < _s294_deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    _s294_status = _s294_win.statusBar().currentMessage()
+    check(_s294_dock._chain_state == scaffold.CHAIN_IDLE and "doesn't exist any more" in _s294_status,
+          f"294b: the cascade stops and says why (state {_s294_dock._chain_state!r}, {_s294_status!r})")
+finally:
+    scaffold.QProcess = _s294_orig_qprocess
+    _s294_win._run_folder = None
+    _s294_win.close()
+    _s294_win.deleteLater()
+    app.processEvents()
+    shutil.rmtree(_s294_dir, ignore_errors=True)
 
 # =====================================================================
 # Final cleanup

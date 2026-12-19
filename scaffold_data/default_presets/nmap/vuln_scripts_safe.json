@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "nmap",
+  "_schema_hash": "06070b5b",
+  "_subcommand": null,
+  "_description": "Detect service versions and run nmap's vulnerability scripts that are also in the safe category, so none should crash or change the target. Set Target Specification. Only scan what you're authorized to test",
+  "-sV": true,
+  "--script": "vuln and safe"
+}

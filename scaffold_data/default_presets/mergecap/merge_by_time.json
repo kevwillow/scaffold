@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "mergecap",
+  "_schema_hash": "b07610d8",
+  "_subcommand": null,
+  "_description": "Merge captures into merged.pcapng with packets in timestamp order. Pick the first capture as Input File and type the others in Additional Flags",
+  "-w": "merged.pcapng"
+}

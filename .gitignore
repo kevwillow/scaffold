@@ -39,6 +39,7 @@ Desktop.ini
 
 # Scaffold runtime files
 presets/
+/cascades/
 recovery/
 test.txt
 

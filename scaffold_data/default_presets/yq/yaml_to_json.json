@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "yq",
+  "_schema_hash": "4a5447c4",
+  "_subcommand": "eval",
+  "_description": "Convert a YAML file to JSON. Pick the file as FILE",
+  "--output-format": "json",
+  "eval:EXPRESSION": "."
+}

@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "suricata",
+  "_schema_hash": "3c926db9",
+  "_subcommand": null,
+  "_description": "Load suricata.yaml and every rule it lists, report problems and exit without reading traffic; exits 1 on any error. Pick the config as Config File if it isn't in the default place",
+  "-T": true,
+  "-l": "."
+}

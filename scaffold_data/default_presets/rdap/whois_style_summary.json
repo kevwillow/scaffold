@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "rdap",
+  "_schema_hash": "61d7aab8",
+  "_subcommand": null,
+  "_description": "A domain or IP lookup printed as WHOIS-style key: value lines. Type the domain or address as QUERY",
+  "--whois": true
+}

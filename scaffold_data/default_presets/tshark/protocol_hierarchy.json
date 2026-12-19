@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "tshark",
+  "_schema_hash": "cf81cfff",
+  "_subcommand": null,
+  "_description": "Which protocols the capture holds, as a tree with packet and byte counts. Pick the capture as Read File (left empty, tshark captures live instead)",
+  "-q": true,
+  "-z": "io,phs"
+}

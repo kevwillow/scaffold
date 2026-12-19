@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "exiftool",
+  "_schema_hash": "1ba886b4",
+  "_subcommand": null,
+  "_description": "Every metadata tag in a file, unknown and duplicate ones included, grouped by where each was found. Pick the file as File or Folder; nothing is written",
+  "-groupHeadings": "1",
+  "-duplicates": true,
+  "-unknown": true
+}

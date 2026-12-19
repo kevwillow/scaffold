@@ -1,0 +1,13 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "ffuf",
+  "_schema_hash": "63e947d1",
+  "_subcommand": null,
+  "_description": "Like content discovery, but descends into each directory it finds, two levels deep: set Target URL to https://<target>/FUZZ",
+  "-w": "/usr/share/seclists/Discovery/Web-Content/common.txt",
+  "-ac": true,
+  "-recursion": true,
+  "-recursion-depth": 2,
+  "-o": "ffuf_recursive.json",
+  "-of": "json"
+}

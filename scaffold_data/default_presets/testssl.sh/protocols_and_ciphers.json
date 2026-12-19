@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "testssl.sh",
+  "_schema_hash": "ef2728ff",
+  "_subcommand": null,
+  "_description": "Quick look at which protocols and cipher categories are offered and whether the server picks the order, without keypress prompts",
+  "--protocols": true,
+  "--std": true,
+  "--server-preference": true,
+  "--warnings": "batch"
+}

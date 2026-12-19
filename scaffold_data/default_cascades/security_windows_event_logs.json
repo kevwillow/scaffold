@@ -1,0 +1,69 @@
+{
+  "_format": "scaffold_cascade",
+  "name": "Windows event log hunt",
+  "description": "Hunt through a folder of Windows event logs (.evtx) copied from a machine: rhash first records the SHA-256 of every log in evidence.sha256, then Hayabusa builds a timeline of high and critical detections (hayabusa_timeline_high.csv) and Chainsaw hunts the same logs with Sigma rules (one CSV per detection type in chainsaw_hunt). Pick the log folder for each of the three folder variables, the rules folder of a SigmaHQ/sigma download as Sigma rules, and mappings/sigma-event-logs-all.yml from Chainsaw's folder as Chainsaw mapping. Files land in the folder Scaffold was started from. All three tools run on Windows, Linux and macOS; Hayabusa must sit next to its rules folder.",
+  "loop_mode": false,
+  "stop_on_error": true,
+  "variables": [
+    {
+      "name": "Event log folder",
+      "flag": "FILE",
+      "type_hint": "string",
+      "apply_to": [
+        0
+      ]
+    },
+    {
+      "name": "Event log folder (Hayabusa)",
+      "flag": "dfir-timeline:--directory",
+      "type_hint": "string",
+      "apply_to": [
+        1
+      ]
+    },
+    {
+      "name": "Event log folder (Chainsaw)",
+      "flag": "hunt:PATH",
+      "type_hint": "string",
+      "apply_to": [
+        2
+      ]
+    },
+    {
+      "name": "Sigma rules",
+      "flag": "hunt:--sigma",
+      "type_hint": "string",
+      "apply_to": [
+        2
+      ]
+    },
+    {
+      "name": "Chainsaw mapping",
+      "flag": "hunt:--mapping",
+      "type_hint": "string",
+      "apply_to": [
+        2
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "tool": "tools/rhash.json",
+      "preset": "presets/rhash/evidence_folder_manifest.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/hayabusa.json",
+      "preset": "presets/hayabusa/csv_timeline_high_and_up.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/chainsaw.json",
+      "preset": "presets/chainsaw/sigma_hunt_to_csv.json",
+      "delay": 0,
+      "captures": []
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "_format": "scaffold_cascade",
+  "name": "External surface check",
+  "description": "Find a domain's subdomains (subfinder), keep the ones that answer HTTP(S) (httpx), then scan those with nuclei's default templates, low severity and up. The steps pass files by name: subdomains.txt, live_hosts.txt and nuclei_findings.txt land in the folder Scaffold was started from (for a --run-cascade run, the terminal's current folder). Only scan what you're authorized to test.",
+  "loop_mode": false,
+  "stop_on_error": true,
+  "variables": [
+    {
+      "name": "Domain",
+      "flag": "-domain",
+      "type_hint": "string",
+      "apply_to": [
+        0
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "tool": "tools/subfinder.json",
+      "preset": "presets/subfinder/all_sources_to_file.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/httpx.json",
+      "preset": "presets/httpx/live_hosts_from_subdomains.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/nuclei.json",
+      "preset": "presets/nuclei/scan_live_hosts_low_and_up.json",
+      "delay": 0,
+      "captures": []
+    }
+  ]
+}

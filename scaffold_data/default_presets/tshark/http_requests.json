@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "tshark",
+  "_schema_hash": "cf81cfff",
+  "_subcommand": null,
+  "_description": "The full URL of every plain-HTTP request, one per line. Pick the capture as Read File",
+  "-Y": "http.request",
+  "-T": "fields",
+  "-e": "http.request.full_uri"
+}

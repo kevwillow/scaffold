@@ -1,0 +1,14 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "httpx",
+  "_schema_hash": "5c84a313",
+  "_subcommand": null,
+  "_description": "Probe the hosts in hosts.txt and write status, title, IP and technologies as JSON Lines to httpx_results.jsonl",
+  "-list": "hosts.txt",
+  "-json": true,
+  "-status-code": true,
+  "-title": true,
+  "-ip": true,
+  "-tech-detect": true,
+  "-output": "httpx_results.jsonl"
+}

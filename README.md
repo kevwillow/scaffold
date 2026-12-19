@@ -6,9 +6,9 @@ Scaffold: Your CLI Tools, but with Buttons
 ![PySide6](https://img.shields.io/badge/GUI-PySide6-41CD52?logo=qt&logoColor=white)
 ![Single File](https://img.shields.io/badge/architecture-single%20file-blue)
 ![Lines of Code](https://img.shields.io/badge/lines-15%2C000%2B-informational)
-![Tests](https://img.shields.io/badge/tests-4%2C747%20assertions-brightgreen)
+![Tests](https://img.shields.io/badge/tests-4%2C991%20assertions-brightgreen)
 ![Test Suites](https://img.shields.io/badge/test%20suites-6-brightgreen)
-![Bundled Tools](https://img.shields.io/badge/bundled%20tools-28%20schemas-orange)
+![Bundled Tools](https://img.shields.io/badge/bundled%20tools-66%20schemas-orange)
 ![No Shell](https://img.shields.io/badge/shell%3DTrue-never-critical)
 ![Fully Offline](https://img.shields.io/badge/network-fully%20offline-success)
 ![License](https://img.shields.io/badge/license-AGPL%20v3-blue)
@@ -17,9 +17,11 @@ Scaffold turns command-line tools into desktop GUIs. You describe a tool's flags
 
 When a tool fits the flag/positional/subcommand model and the schema describes it accurately, the form ends up nicer to use than the CLI itself. Every flag is on screen, every value has the right type, and bad input gets caught before anything runs. The schema is what makes or breaks that, so the more precise it is, the better the form. Tools that depend on interactive prompts, terminal detection or piped stdin don't fit as well. See [Limitations](#limitations).
 
-Nothing runs through a shell. Every command goes through PySide6's QProcess with its arguments passed as a list, so there's never a command string for anything to parse. Pipes, semicolons and backticks in a schema or in user input stay literal characters, because no shell ever sees them, and an injected `; rm -rf ~` has nothing to run in. The security suite (377 assertions) checks this, and you can run it yourself with `python tests/test_security.py`. Output streams into the app live, a history window keeps past runs, and you can copy or save any output.
+Nothing runs through a shell. Every command goes through PySide6's QProcess with its arguments passed as a list, so there's never a command string for anything to parse. Pipes, semicolons and backticks in a schema or in user input stay literal characters, because no shell ever sees them, and an injected `; rm -rf ~` has nothing to run in. The security suite (402 assertions) checks this, and you can run it yourself with `python tests/test_security.py`. Output streams into the app live, a history window keeps past runs, and you can copy or save any output.
 
-You don't need a famous tool for this to be useful. If your team has a deploy script, a migration tool or a build script with 30 flags nobody remembers, write a schema for it and everyone gets a GUI. Big tools work too. The bundled curl schema has 271 arguments.
+You don't need a famous tool for this to be useful. If your team has a deploy script, a migration tool or a build script with 30 flags nobody remembers, write a schema for it and everyone gets a GUI. Big tools work too. The bundled curl schema has 276 arguments.
+
+It's also ready for security work. The bundled schemas cover recon and web scanning (subfinder, httpx, nuclei, nmap), TLS checks (sslyze, testssl.sh), code and supply-chain scanning (gitleaks, semgrep, syft, grype, trivy), packet captures (tshark, suricata) and forensics (volatility3, hayabusa, chainsaw, yara-x), with presets for common jobs and eleven ready-made cascades, such as subdomains → live web hosts → vulnerability scan. Options that turn off verification, load outside code, upload data or delete files are marked dangerous, and Scaffold asks before running them.
 
 Tools don't have to be on your system PATH either. Add folders under File > Custom PATH Directories and Scaffold searches them both when it checks whether a tool is installed and when it launches it. That's handy for unzipped release archives, script collections or per-project tool folders. Settings persist between sessions, and in portable mode they're stored in `scaffold.ini` next to the app.
 
@@ -72,7 +74,7 @@ To upgrade later, run `pipx upgrade scaffold-gui` or `pip install --upgrade scaf
 To install a tagged release straight from GitHub instead:
 
 ```bash
-pipx install git+https://github.com/kevwillow/scaffold.git@v2.16.0
+pipx install git+https://github.com/kevwillow/scaffold.git@v2.17.0
 ```
 
 ### From source (for development)
@@ -100,6 +102,9 @@ application data folder:
 
 Inside it you'll find `presets/`, `cascades/` and `tools/`. Drop a `*.json`
 schema into `tools/` and it shows up in the picker the next time you launch.
+Scaffold copies the presets and cascades it ships into `presets/` and
+`cascades/` the first time it opens them. It copies each one once: it never
+overwrites a file you already have, and one you delete stays deleted.
 From a source clone, the same folders are created next to `scaffold.py`.
 
 > **Upgrading from 2.13.1 or earlier?** Older pip installs actually kept data
@@ -138,10 +143,10 @@ so a throwaway profile never touches your real ones.
 
 ### Prerequisites
 
-- **Windows, macOS or Linux.** I develop and test mostly on Windows, and the automated test suites also run on Linux. macOS has had the least testing, so if you hit something platform-specific, please open an issue.
+- **Windows, macOS or Linux.** I develop mostly on Windows. The automated test suites run on Windows, macOS and Linux for every change, and the security tool schemas, presets and cascades were run against the real tools on Linux. macOS has had the least hands-on testing, so if you hit something platform-specific, please open an issue.
 - **Python 3.10 or newer.** Check with `python --version`.
 - **The CLI tool itself.** Scaffold builds a GUI for tools that are already installed. To use the nmap schema, you need nmap installed and on your PATH (or in a Custom PATH directory).
-- **A schema for the tool.** Scaffold ships with schemas for 27 tools in `scaffold_data/tools/` (`pandoc` and `yt-dlp` are still experimental), plus example cascades in `cascades/`. To add your own, see [Creating Tool Schemas](#creating-tool-schemas).
+- **A schema for the tool.** Scaffold ships with schemas for 66 tools in `scaffold_data/tools/` (`pandoc` and `yt-dlp` are still experimental), plus example cascades in `scaffold_data/default_cascades/`. To add your own, see [Creating Tool Schemas](#creating-tool-schemas).
 
 ### Install and Run
 
@@ -194,7 +199,7 @@ To open a specific tool directly: `python scaffold.py scaffold_data/tools/nmap.j
 - **Portable mode**: run from a USB stick with local settings via `portable.txt`
 - **Custom PATH directories**: let Scaffold find and run scripts and tools that aren't on your system PATH, without changing your system PATH
 - **Elevated execution**: optional `pkexec` (Linux) or `gsudo` (Windows) elevation per tool
-- **Cascade chaining**: chain up to 20 tool runs with per-step delays, loop mode, stop-on-error, runtime variables, output captures and saveable cascade files
+- **Cascade chaining**: chain up to 20 tool runs with per-step delays, loop mode, stop-on-error, runtime variables, output captures, a run folder (optionally a new one per run) and saveable cascade files
 - **Headless cascades**: run a saved cascade from a terminal, script or scheduled task with `--run-cascade`, or preview it with `--dry-run`
 - **LLM-powered preset generation**: generate presets from a plain-English description with `--preset-prompt` and `PRESET_PROMPT.txt`
 - **Copy as shell formats**: Bash, PowerShell or CMD, quoted correctly for each, via right-click
@@ -373,7 +378,7 @@ The preview shows the exact command as you change fields, with the binary, flags
 
 ### Process execution
 
-Run commands right from the GUI. Output is colored, with stdout and stderr in different colors, and you get exit codes and timestamps. The output panel is searchable (Ctrl+Shift+F), and you can copy it or save it to a file. ANSI escape codes are stripped out. The filter row above the output shows only stdout or stderr, or only the lines that contain some text (case-insensitive) or match a regex. Filtered lines are hidden, not removed: clearing the filter brings them back, Save Output still writes every line, and the output search skips hidden lines. Stopping a process sends SIGTERM first and falls back to SIGKILL if it doesn't exit. You can also set an auto-kill timeout per tool. When a run ends, the Output header shows how it went: the exit code (or stopped, timed out or crashed), how long it ran and how many lines it printed.
+Run commands right from the GUI. Output is colored, with stdout and stderr in different colors, and you get exit codes and timestamps. The output panel is searchable (Ctrl+Shift+F), and you can copy it or save it to a file. ANSI escape codes are stripped out. The filter row above the output shows only stdout or stderr, or only the lines that contain some text (case-insensitive) or match a regex. Filtered lines are hidden, not removed: clearing the filter brings them back, Save Output still writes every line, and the output search skips hidden lines. Stopping a process sends SIGTERM first and falls back to SIGKILL if it doesn't exit. Scaffold never writes to a tool's standard input: the tool gets end of input at once, as with `</dev/null`, so one that reads stdin when you give it no input file finishes instead of waiting. You can also set an auto-kill timeout per tool. When a run ends, the Output header shows how it went: the exit code (or stopped, timed out or crashed), how long it ran and how many lines it printed.
 
 ### 10 widget types
 
@@ -407,7 +412,9 @@ A regex capture searches the last 64 KB of its stream. As in Python, `^` and `$`
 
 **Dry run** shows each step's command, with passwords masked and its options listed, without running anything. A capture shows as its `{name}`, because nothing has run to fill it, and conditions are left for the real run. A step that couldn't run, such as one with a missing preset or an empty required field, stops the dry run as it would stop a run. **Step** turns on step-through: the cascade pauses before every step after the first, with that step loaded in the form so you can check its command, and Resume runs it. You can turn it off at a pause to let the rest run. Step-through is a setting, not part of the cascade file, and a headless run ignores it.
 
-You can save, load, import, export and delete cascade files from the sidebar, and the sidebar remembers its state between sessions. Cascades run through the same list-based QProcess pipeline as single runs, with no shell involved and the same security guarantees. Six example cascades come in the repo's `cascades/` folder: `recon_basic`, `ping_then_nmap`, `cascade_archive_playlist`, `cascade_pandoc_dual_output`, `cascade_ssh_scp` and `cascade_nmap_ncat`.
+**Run folder** sets the folder every step starts in, so the files a step writes by name, like `subdomains.txt`, land there instead of in the folder Scaffold was started from. Type or browse to it in the sidebar's run folder box, below the Step and Dry run buttons. Leave the box empty to keep running in the start folder. Tick **New folder per run** to give each run its own folder inside it, named after the cascade with a number one past the highest already there: `External_surface_check-01`, `External_surface_check-02` and so on. In loop mode each pass gets its own. The output panel says where each run went, a dry run names the folder it would use without creating it, and Cascade History shows a run's folder when you hover over its name. If the folder can't be created, the cascade doesn't start. A relative path you give a `file` or `directory` field through a variable, when it names something in Scaffold's start folder, is passed as its full path, so inputs still resolve. Anything else, such as a new output file name, is passed as typed and lands in the run folder. The run folder is a setting, not part of the cascade file.
+
+You can save, load, import, export and delete cascade files from the sidebar, and the sidebar remembers its state between sessions. Cascades run through the same list-based QProcess pipeline as single runs, with no shell involved and the same security guarantees. Seventeen example cascades come with Scaffold and are copied into your `cascades/` folder: `recon_basic`, `ping_then_nmap`, `cascade_archive_playlist`, `cascade_pandoc_dual_output`, `cascade_ssh_scp` and `cascade_nmap_ncat`, plus eleven for security work: `security_external_surface` (subfinder → httpx → nuclei on a domain), `security_tls_vuln_check` (sslyze, then nuclei, on one host), `security_domain_posture` (rdap → dnsx → sslyze → curl), `security_web_app_recon` (nmap → nikto → gobuster), `security_repo_check` (gitleaks → osv-scanner → trivy), `security_sbom_vuln_gate` (syft → grype), `security_vendor_download_check` (openssl hash → gpg signature check → syft → grype), `security_file_triage` (gpg hash → exiftool → floss → yara-x), `security_pcap_triage` (capinfos, then tshark three times), `security_windows_event_logs` (rhash → hayabusa → chainsaw) and `security_evidence_preservation` (rhash → tar → age → openssl hash).
 
 Saved cascades can also run without the GUI. See [Running cascades headless](#running-cascades-headless).
 
@@ -441,8 +448,9 @@ The main use is script-based tools. Write a schema with `"binary": "myscript.py"
 - **Format markers**: the `_format` key keeps you from loading a preset as a tool schema (or the other way around), with a clear error message if you try
 - **Bundled example schema**: `scaffold_data/tools/example.json` uses every feature in one file
 - **Portable mode**: put `portable.txt` next to `scaffold.py` to keep every setting in a local INI file instead of the system registry, so you can run from a USB drive with a fully isolated configuration
-- **Bundled tool schemas**: aircrack-ng, airodump-ng, ansible (4 tools), curl, docker (3 tools), ffmpeg, find, git, gobuster, hashcat, ncat, nikto, nmap, openclaw, ping, rsync, scp, ssh, tar and wget. Some haven't had much testing yet, so bug reports and contributions are welcome. Several come with presets under `default_presets/`, which get copied into your `presets/` folder the first time you open the tool. Right now that's `find`, `ncat`, `nmap`, `rsync`, `scp`, `ssh`, `tar` and `wget`
-- **Experimental schemas**: `pandoc.json` and `yt-dlp.json` are newer and still experimental. Their example presets are under `default_presets/pandoc/` and `default_presets/yt-dlp/` (copied into your `presets/` folder the first time you open them), and the example cascades are `cascades/cascade_pandoc_dual_output.json` and `cascades/cascade_archive_playlist.json`. Expect some rough edges, and please report anything you run into
+- **Bundled tool schemas**: age, aircrack-ng, airodump-ng, ansible (4 tools), bandit, capinfos, chainsaw, cosign, curl, dnsx, docker (3 tools), duckdb, editcap, exiftool, ffmpeg, ffuf, find, floss, git, gitleaks, gobuster, gpg, grype, hashcat, hayabusa, httpx, jq, mergecap, miller (mlr), ncat, nikto, nmap, nuclei, openclaw, openssl, osqueryi, osv-scanner, ping, pip-audit, rdap, rhash, ripgrep (rg), rsync, scp, semgrep, ssh, sslyze, subfinder, suricata, syft, tar, testssl.sh, trivy, tshark, volatility3 (vol), wget, yara-x (yr) and yq. The security tools were picked because each has an official build for Windows, Linux and macOS under the same command name; where a download has to be renamed or a folder added to Scaffold's PATH, the schema's description says so. The capture tools document Wireshark 5.0.1, but the tshark presets and the pcap triage cascade also run on Wireshark 4.2, the version Ubuntu 24.04 ships. The security schemas and most of their presets and cascades were run against the real tools on Linux before release; some of the other schemas haven't had much testing yet, so bug reports and contributions are welcome. Most come with presets under `default_presets/`, which get copied into your `presets/` folder the first time you open the tool. Right now that's every schema except aircrack-ng, airodump-ng, ansible, docker, ffmpeg, git, openclaw, ping and the example schema
+- **Security cascades**: eleven ready-made cascades: external surface (subfinder → httpx → nuclei), TLS and vulnerability check (sslyze → nuclei), domain posture (rdap → dnsx → sslyze → curl), web application recon (nmap → nikto → gobuster), code repository check (gitleaks → osv-scanner → trivy), SBOM and vulnerability gate (syft → grype), vendor download acceptance (openssl → gpg → syft → grype), suspicious file triage (gpg → exiftool → floss → yara-x), packet capture triage (capinfos → tshark), Windows event log hunt (rhash → hayabusa → chainsaw) and evidence preservation (rhash → tar → age → openssl). Scaffold copies them into your `cascades/` folder (see [Where files are stored](#where-files-are-stored)) the first time it opens that folder or runs `--run-cascade`. Open one from the cascade sidebar, fill in its variables and run it, or run it headless with `--run-cascade` and its path in that folder. The scanning ones probe their targets, so only point them at what you're authorized to test
+- **Experimental schemas**: `pandoc.json` and `yt-dlp.json` are newer and still experimental. Their example presets are under `default_presets/pandoc/` and `default_presets/yt-dlp/` (copied into your `presets/` folder the first time you open them), and the example cascades are `cascade_pandoc_dual_output.json` and `cascade_archive_playlist.json` in your `cascades/` folder. Expect some rough edges, and please report anything you run into
 
 ---
 
@@ -514,6 +522,7 @@ python scaffold.py --run-cascade cascades/recon.json \
     --var TARGET=10.0.0.0/24 \
     --var --output=scan.xml \
     --loop 3 \
+    --run-folder runs --number-runs \
     --summary run.json
 ```
 
@@ -522,7 +531,9 @@ python scaffold.py --run-cascade cascades/recon.json \
 | `--var NAME=VALUE` | Sets a cascade variable. `NAME` is the variable's flag exactly as the cascade defines it, like `--output` or `TARGET`. Repeat it once per variable. |
 | `--vars FILE` | Loads variables from a JSON object that uses the same names, for example `{"TARGET": "10.0.0.1", "--output": "scan.xml"}`. If a name is set both ways, `--var` wins. |
 | `--loop N` | Runs the whole cascade N times (1 to 1000). It's required when the cascade was saved with loop mode on, so a saved loop can't run forever from a cron job. Otherwise the cascade runs once. |
-| `--summary PATH` | Writes a JSON summary of the run to PATH. |
+| `--summary PATH` | Writes a JSON summary of the run to PATH, including `run_folders`, the folders the run used. |
+| `--run-folder DIR` | Runs every step in DIR, created if it doesn't exist. A relative DIR is relative to the folder you run Scaffold from. Without it, steps run in that folder, whatever run folder the GUI has set. An empty DIR, or another option in its place, is an error, so an unset variable in a script can't send the run back to the current folder. |
+| `--number-runs` | With `--run-folder`, gives each run, and each `--loop` pass, a new folder inside DIR named after the cascade: `<name>-01`, `<name>-02` and so on, one past the highest number already there. |
 | `--allow-dangerous` | Runs steps that have an argument marked `dangerous` turned on. Without it, the run stops at such a step with exit code 2, since there's no one to ask. |
 | `--dry-run` | Prints each step's command and options to stdout without running anything. It makes one pass, so a looping cascade needs no `--loop`. It exits 0, 1 if the run can't start, or 2 if a step couldn't run, as a real run would. |
 
@@ -531,7 +542,7 @@ The options can go in any order.
 | Exit code | Meaning |
 |-----------|---------|
 | 0 | Every step finished with exit code 0 |
-| 1 | The run couldn't start or was aborted (bad arguments, an unreadable cascade file, missing variables, a step's tool or preset file that doesn't exist) |
+| 1 | The run couldn't start or was aborted (bad arguments, an unreadable cascade file, missing variables, a step's tool or preset file that doesn't exist, a run folder that can't be created) |
 | 2 | The cascade stopped early: stop-on-error or a step's own error setting halted it at a failing step, or a step couldn't run (an invalid preset, a required field left empty, a variable value a number field can't take, a dangerous argument without `--allow-dangerous`) |
 | 3 | The cascade finished, but at least one step exited non-zero |
 | 130 | Interrupted with Ctrl+C |
@@ -566,7 +577,7 @@ I built Scaffold the way a real team would build software, just with an AI writi
 
 1. **Architecture first.** It started with a design document for the widget type system, the schema format and the command assembly pipeline, before any code was written.
 2. **Staged deliverables.** It was built in phases: core engine, widget rendering, command execution, presets, subcommands, dark mode, elevated execution, UI polish, and the schema generation prompt.
-3. **Tests alongside features.** Tests were planned with each stage instead of added at the end. The suites (4,747 assertions across 6 suites) were written to check each feature as it was delivered.
+3. **Tests alongside features.** Tests were planned with each stage instead of added at the end. The suites (4,991 assertions across 6 suites) were written to check each feature as it was delivered.
 4. **Code review cycles.** Once the core was stable, the code went through several review passes: cleanup, an error-handling audit, performance profiling and linting.
 5. **A lot of iteration.** Most features took several rounds of build, test and fix. The dark mode scrollbar alone went through QSS, then QProxyStyle, and finally native `setColorScheme` before it worked right.
 6. **Manual QA on every release.** I tested every version by hand on real tools before tagging it.

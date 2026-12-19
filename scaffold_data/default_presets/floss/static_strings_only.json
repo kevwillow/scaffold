@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "floss",
+  "_schema_hash": "6789758b",
+  "_subcommand": null,
+  "_description": "Only the plain (static) strings, one per line, like strings but aware of PE/ELF layout. Fast. Pick FILE",
+  "--only": "static",
+  "--quiet": true
+}

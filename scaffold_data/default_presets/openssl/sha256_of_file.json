@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "openssl",
+  "_schema_hash": "419d742c",
+  "_subcommand": "dgst",
+  "_description": "SHA-256 of a file, printed like sha256sum (hash, then file name) so it can be compared with a published checksum. Set Files",
+  "dgst:-": "sha256",
+  "dgst:-r": true
+}

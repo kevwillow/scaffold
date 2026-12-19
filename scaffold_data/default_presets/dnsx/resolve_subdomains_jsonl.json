@@ -1,0 +1,14 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "dnsx",
+  "_schema_hash": "712f7be5",
+  "_subcommand": null,
+  "_description": "Resolve every host in subdomains.txt to IPv4 and IPv6 addresses and append them as JSON Lines to dnsx.jsonl, for jq",
+  "-list": "subdomains.txt",
+  "-a": true,
+  "-aaaa": true,
+  "-json": true,
+  "-omit-raw": true,
+  "-silent": true,
+  "-output": "dnsx.jsonl"
+}

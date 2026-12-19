@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "Gobuster",
+  "_schema_hash": "7dce0b2c",
+  "_subcommand": "dir",
+  "_description": "Look for common files and folders, plus .php, .html and .txt versions, on a web server; results in gobuster_dir.txt. Set Target URL and Wordlist (SecLists' Discovery/Web-Content/common.txt is a good start). If gobuster stops on a wildcard response, set Exclude Length to that response's length",
+  "dir:--extensions": "php,html,txt",
+  "dir:--threads": 20,
+  "dir:--no-error": true,
+  "dir:--output": "gobuster_dir.txt"
+}

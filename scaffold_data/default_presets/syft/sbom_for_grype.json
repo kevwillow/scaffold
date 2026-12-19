@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "syft",
+  "_schema_hash": "d824f8bb",
+  "_subcommand": "scan",
+  "_description": "A syft-json SBOM written to sbom.syft.json, the format grype reads best (the supply-chain cascade's first step). Type the SOURCE",
+  "scan:--output": "syft-json=sbom.syft.json"
+}

@@ -1,0 +1,40 @@
+{
+  "_format": "scaffold_cascade",
+  "name": "TLS and vulnerability check on one host",
+  "description": "Check one host's TLS setup with sslyze (protocols, cipher suites, certificate, known TLS flaws, compliance with TLSRef's intermediate configuration, plus a JSON report in sslyze_results.json), then scan the same host with nuclei, medium severity and up. Type the host for each step: sslyze takes host or host:port; nuclei a host or URL. sslyze exits 1 when the server doesn't comply, and the nuclei step runs either way. Both tools run on Windows, Linux and macOS. Reports land in the folder Scaffold was started from. Only scan what you're authorized to test.",
+  "loop_mode": false,
+  "stop_on_error": true,
+  "variables": [
+    {
+      "name": "Host (sslyze)",
+      "flag": "TARGET",
+      "type_hint": "string",
+      "apply_to": [
+        0
+      ]
+    },
+    {
+      "name": "Target (nuclei)",
+      "flag": "-target",
+      "type_hint": "string",
+      "apply_to": [
+        1
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "tool": "tools/sslyze.json",
+      "preset": "presets/sslyze/default_scan_json_report.json",
+      "delay": 0,
+      "captures": [],
+      "on_error": "continue"
+    },
+    {
+      "tool": "tools/nuclei.json",
+      "preset": "presets/nuclei/one_target_medium_and_up.json",
+      "delay": 0,
+      "captures": []
+    }
+  ]
+}

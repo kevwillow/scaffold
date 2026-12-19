@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "semgrep",
+  "_schema_hash": "039bbb38",
+  "_subcommand": "scan",
+  "_description": "Find Python subprocess calls made with shell=True, a common command-injection risk, without downloading any rules. Set Target to the code folder",
+  "scan:--pattern": "subprocess.$FUNC(..., shell=True, ...)",
+  "scan:--lang": "python",
+  "scan:--metrics": "off",
+  "scan:--disable-version-check": true
+}

@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "rdap",
+  "_schema_hash": "61d7aab8",
+  "_subcommand": null,
+  "_description": "Registration data for a domain (registrar, dates, status, nameservers, contacts) as JSON. Type the domain as QUERY",
+  "--type": "domain",
+  "--json": true
+}

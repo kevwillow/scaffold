@@ -22,6 +22,7 @@ installed-mode detection, bundled data lookup through importlib.resources,
 the user data folder, and schema validation of the shipped tools.
 """
 
+import json
 import os
 import sys
 from importlib import metadata
@@ -73,6 +74,18 @@ print(f"  user data at {user_root}")
 if "site-packages" in user_root.parts or "dist-packages" in user_root.parts:
     fail("user data root is inside site-packages; it must be a per-user folder")
 
+# The bundled cascades ship in the package, and every step's schema and preset
+# resolves against the installed data, as a pip user's first run needs.
+cascades = sorted((bundled / "default_cascades").glob("*.json"))
+if sum(path.name.startswith("security_") for path in cascades) < 11:
+    fail(f"only {len(cascades)} bundled cascades found under {bundled / 'default_cascades'}")
+for path in cascades:
+    for i, step in enumerate(json.loads(path.read_text(encoding="utf-8")).get("steps", []), start=1):
+        for key in ("tool", "preset"):
+            if step.get(key) and scaffold._resolve_app_relative(step[key]) is None:
+                fail(f"{path.name} step {i}: {key} {step[key]!r} doesn't resolve in the installed package")
+print(f"  {len(cascades)} bundled cascades resolve")
+
 def _real_app_data_base(home: Path | None = None) -> Path:
     """Per-user app-data folder, worked out without Qt, the way README documents it."""
     if sys.platform == "win32":
@@ -98,7 +111,6 @@ if user_root != expected_root:
 # only runs on CI and only removes what it planted.
 LEGACY_NAME = {"win32": "python", "darwin": "Python"}.get(sys.platform, "scaffold")
 if len(sys.argv) > 1 and os.environ.get("GITHUB_ACTIONS") == "true":
-    import json
     import shutil
     import subprocess
     import tempfile

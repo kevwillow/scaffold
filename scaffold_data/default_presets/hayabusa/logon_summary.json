@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "hayabusa",
+  "_schema_hash": "388c9cbe",
+  "_subcommand": "logon-summary",
+  "_description": "Successful and failed logons per account and source, saved as two CSV files starting with hayabusa_logons, timestamps in UTC. Pick the EVTX folder as Log Folder",
+  "logon-summary:--output": "hayabusa_logons",
+  "logon-summary:--utc": true,
+  "logon-summary:--quiet-errors": true
+}

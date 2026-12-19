@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "jq",
+  "_schema_hash": "7a6a2412",
+  "_subcommand": null,
+  "_description": "The URL of every host that answered 200 in httpx JSON Lines output, one per line. Pick httpx_results.jsonl (or another httpx -json file) as FILE",
+  "FILTER": "select(.status_code == 200) | .url",
+  "--raw-output": true
+}

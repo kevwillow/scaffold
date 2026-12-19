@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "Gobuster",
+  "_schema_hash": "7dce0b2c",
+  "_subcommand": "dns",
+  "_description": "Brute-force subdomains of a domain and show where CNAMEs point; results in gobuster_dns.txt. Set Domain and Wordlist (SecLists' Discovery/DNS/subdomains-top1million-5000.txt is a good start)",
+  "dns:--check-cname": true,
+  "dns:--threads": 50,
+  "dns:--timeout": "3s",
+  "dns:--output": "gobuster_dns.txt"
+}

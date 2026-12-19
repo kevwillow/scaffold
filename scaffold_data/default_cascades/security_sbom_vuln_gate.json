@@ -1,0 +1,31 @@
+{
+  "_format": "scaffold_cascade",
+  "name": "Supply chain: SBOM and vulnerability gate",
+  "description": "Inventory what a folder, archive or container image contains with Syft (sbom.syft.json), then check that inventory with Grype, which exits 2 when any high or critical vulnerability is found. Type the folder, file or image for Syft (an image name like alpine:3.20 is pulled from its registry). Grype downloads its vulnerability database on first use. Files land in the folder Scaffold was started from.",
+  "loop_mode": false,
+  "stop_on_error": true,
+  "variables": [
+    {
+      "name": "Folder, file or image (Syft)",
+      "flag": "scan:SOURCE",
+      "type_hint": "string",
+      "apply_to": [
+        0
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "tool": "tools/syft.json",
+      "preset": "presets/syft/sbom_for_grype.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/grype.json",
+      "preset": "presets/grype/gate_sbom_on_high.json",
+      "delay": 0,
+      "captures": []
+    }
+  ]
+}

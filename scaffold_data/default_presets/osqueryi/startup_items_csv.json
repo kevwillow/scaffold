@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "osqueryi",
+  "_schema_hash": "ad3e63d9",
+  "_subcommand": null,
+  "_description": "Everything set to start automatically (Run keys, startup folders, launch agents, systemd units and so on) as CSV",
+  "--csv": true,
+  "--separator": ",",
+  "QUERY": "SELECT name, path, args, type, source, status, username FROM startup_items;"
+}

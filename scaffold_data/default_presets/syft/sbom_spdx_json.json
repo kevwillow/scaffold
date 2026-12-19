@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "syft",
+  "_schema_hash": "d824f8bb",
+  "_subcommand": "scan",
+  "_description": "An SPDX JSON SBOM written to sbom.spdx.json. Type the SOURCE: a folder, an image name, or docker-archive:image.tar",
+  "scan:--output": "spdx-json=sbom.spdx.json"
+}

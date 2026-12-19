@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "rdap",
+  "_schema_hash": "61d7aab8",
+  "_subcommand": null,
+  "_description": "Who holds an IP address: the network block, its owner and abuse contacts, as JSON. Type one address as QUERY (for a CIDR range, clear the type)",
+  "--type": "ip",
+  "--json": true
+}

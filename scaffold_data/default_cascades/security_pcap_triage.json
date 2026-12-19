@@ -1,0 +1,53 @@
+{
+  "_format": "scaffold_cascade",
+  "name": "Packet capture triage",
+  "description": "First look at a .pcap or .pcapng file: capinfos summarises it (packets, time span, data rates, hashes), then tshark lists the protocols it holds, the DNS names that were looked up, and the TLS server names (SNI) clients connected to. Pick the capture as Capture file and again as Capture file (tshark). Nothing is written to disk. capinfos and tshark come with Wireshark; on Windows add Wireshark's folder (usually C:\\Program Files\\Wireshark) to Scaffold's PATH.",
+  "loop_mode": false,
+  "stop_on_error": true,
+  "variables": [
+    {
+      "name": "Capture file",
+      "flag": "FILE",
+      "type_hint": "string",
+      "apply_to": [
+        0
+      ]
+    },
+    {
+      "name": "Capture file (tshark)",
+      "flag": "-r",
+      "type_hint": "string",
+      "apply_to": [
+        1,
+        2,
+        3
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "tool": "tools/capinfos.json",
+      "preset": "presets/capinfos/full_report.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/tshark.json",
+      "preset": "presets/tshark/protocol_hierarchy.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/tshark.json",
+      "preset": "presets/tshark/dns_queries.json",
+      "delay": 0,
+      "captures": []
+    },
+    {
+      "tool": "tools/tshark.json",
+      "preset": "presets/tshark/tls_sni_hosts.json",
+      "delay": 0,
+      "captures": []
+    }
+  ]
+}

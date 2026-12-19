@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "gpg",
+  "_schema_hash": "e8a3de5b",
+  "_subcommand": null,
+  "_description": "Check a detached signature against the file it signs; exits 1 on a bad signature and 2 when the signer's key isn't in the keyring. Pick the .asc or .sig file as FILE and the signed file as Signed Data File",
+  "--verify": true,
+  "--batch": true
+}

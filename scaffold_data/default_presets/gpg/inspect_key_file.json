@@ -1,0 +1,9 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "gpg",
+  "_schema_hash": "e8a3de5b",
+  "_subcommand": null,
+  "_description": "Show the keys, user IDs and full fingerprints in a key file without importing it. Pick the key file as FILE",
+  "--show-keys": true,
+  "--with-fingerprint": true
+}

@@ -1,0 +1,12 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "semgrep",
+  "_schema_hash": "039bbb38",
+  "_subcommand": "scan",
+  "_description": "Scan with your own rules, save SARIF in semgrep.sarif for code-scanning tools, and exit 1 when anything is found. No metrics and no version check. Set Config and Target",
+  "scan:--sarif": true,
+  "scan:--output": "semgrep.sarif",
+  "scan:--error": true,
+  "scan:--metrics": "off",
+  "scan:--disable-version-check": true
+}

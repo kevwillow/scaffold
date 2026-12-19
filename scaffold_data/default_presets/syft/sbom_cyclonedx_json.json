@@ -1,0 +1,8 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "syft",
+  "_schema_hash": "d824f8bb",
+  "_subcommand": "scan",
+  "_description": "A CycloneDX JSON SBOM written to sbom.cdx.json. Type the SOURCE: a folder, an image name, or docker-archive:image.tar",
+  "scan:--output": "cyclonedx-json=sbom.cdx.json"
+}

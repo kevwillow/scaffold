@@ -1,0 +1,11 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "ripgrep",
+  "_schema_hash": "9a214e8c",
+  "_subcommand": null,
+  "_description": "List every .log file under a folder, hidden and ignored ones included, sorted by path, without searching them. Change the glob as needed and pick the folder as PATH",
+  "--files": true,
+  "--glob": "*.log",
+  "--unrestricted": 2,
+  "--sort": "path"
+}

@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "osv-scanner",
+  "_schema_hash": "32f4680b",
+  "_subcommand": "scan source",
+  "_description": "The same recursive scan against local copies of the OSV databases (downloaded on the first run, reused after), so dependency names aren't sent to OSV.dev. Pick the folder as PATH",
+  "scan source:--recursive": true,
+  "scan source:--offline-vulnerabilities": true,
+  "scan source:--download-offline-databases": true
+}

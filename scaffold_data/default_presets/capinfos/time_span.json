@@ -1,0 +1,10 @@
+{
+  "_format": "scaffold_preset",
+  "_tool": "capinfos",
+  "_schema_hash": "294ba6b6",
+  "_subcommand": null,
+  "_description": "When a capture starts and ends and how long it lasts, for lining captures up. Pick the capture as Capture File",
+  "-a": true,
+  "-e": true,
+  "-u": true
+}
