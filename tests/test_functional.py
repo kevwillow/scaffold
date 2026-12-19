@@ -39842,6 +39842,38 @@ check(_s292_rc != 0 and "doesn't exist any more" in _s292_all and "Is it install
       f"292c: headless names the missing run folder and fails (rc {_s292_rc}, {_s292_all.strip().splitlines()[-2:]})")
 
 # =====================================================================
+# Section 293 — --run-folder with no usable value
+# =====================================================================
+# `--run-folder "$OUT"` with OUT unset passed "" and the cascade ran in the
+# start folder, the thing the flag exists to stop; `--run-folder
+# --number-runs` made a folder named "--number-runs" with numbering off.
+print("\n=== SECTION 293: --run-folder with no usable value ===")
+for _s293_extra in (["--run-folder", ""], ["--run-folder", "   "], ["--run-folder", "--number-runs"],
+                    ["--run-folder", "--loop", "2"], ["--number-runs", "--run-folder", ""],
+                    ["--run-folder"]):
+    _s293_p, _s293_e = scaffold._parse_run_cascade_args(["--run-cascade", "c.json", *_s293_extra])
+    check(_s293_e is not None and "--run-folder requires a folder path" in _s293_e and _s293_p == {},
+          f"293a: {_s293_extra} is a usage error ({_s293_p}, {_s293_e!r})")
+for _s293_value in ("runs", "-runs", "./--odd", " spaced ", "C:\\runs" if sys.platform == "win32" else "/tmp/runs"):
+    _s293_p, _s293_e = scaffold._parse_run_cascade_args(
+        ["--run-cascade", "c.json", "--run-folder", _s293_value, "--number-runs"])
+    check(_s293_e is None and _s293_p.get("run_folder") == _s293_value and _s293_p.get("number_runs") is True,
+          f"293b: --run-folder {_s293_value!r} is taken as given ({_s293_p}, {_s293_e!r})")
+_s293_out, _s293_err = io.StringIO(), io.StringIO()
+_s293_argv = sys.argv
+sys.argv = ["scaffold.py", "--run-cascade", "c.json", "--run-folder", "", "--dry-run"]
+try:
+    with contextlib.redirect_stdout(_s293_out), contextlib.redirect_stderr(_s293_err):
+        scaffold.main()
+    _s293_rc = 0
+except SystemExit as _s293_exit:
+    _s293_rc = _s293_exit.code
+finally:
+    sys.argv = _s293_argv
+check(_s293_rc == 1 and "--run-folder requires a folder path" in _s293_err.getvalue(),
+      f"293c: scaffold --run-folder \"\" exits 1 with the message (rc {_s293_rc}, {_s293_err.getvalue()[-160:]!r})")
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
