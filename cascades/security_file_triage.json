@@ -53,7 +53,7 @@
     },
     {
       "tool": "tools/yara-x.json",
-      "preset": "presets/yara-x/scan_folder_with_matched_strings.json",
+      "preset": "presets/yara-x/scan_file_with_matched_strings.json",
       "delay": 0,
       "captures": []
     }
