@@ -39295,6 +39295,131 @@ check(_s288_rows and all(known and not unknown for _, _, known, unknown in _s288
 app.processEvents()
 
 # =====================================================================
+# Section 289 — the bundled cascades ship in the package
+# =====================================================================
+# setuptools packages only scaffold.py and scaffold_data/, so cascades kept in
+# the repo's top-level cascades/ never reached a pip install. They ship in
+# scaffold_data/default_cascades/ and are copied into the user's cascades
+# folder the way presets are: once, never over the user's own file, and a
+# deleted one stays deleted.
+print("\n=== SECTION 289: the bundled cascades ship in the package ===")
+
+_s289_shipped = Path(scaffold.__file__).parent / "scaffold_data" / "default_cascades"
+_s289_names = sorted(p.name for p in _s289_shipped.glob("*.json")) if _s289_shipped.is_dir() else []
+
+# 289a: they live in scaffold_data, which pyproject packages (**/*.json)
+check(sum(n.startswith("security_") for n in _s289_names) == 11
+      and "cascade_nmap_ncat.json" in _s289_names,
+      f"289a: the 11 security cascades and the examples are in scaffold_data/default_cascades ({_s289_names})")
+
+_s289_saved_udr = scaffold._user_data_root
+_s289_udr = Path(tempfile.mkdtemp(prefix="s289_"))
+scaffold._user_data_root = lambda: _s289_udr
+try:
+    # 289b: a fresh data folder gets every shipped cascade, byte for byte
+    _s289_dir = scaffold._cascades_dir()
+    _s289_got = sorted(p.name for p in _s289_dir.glob("*.json"))
+    check(_s289_names and _s289_got == _s289_names,
+          f"289b: a fresh cascades folder gets every shipped cascade (got {_s289_got})")
+    check(all((_s289_dir / n).read_bytes() == (_s289_shipped / n).read_bytes()
+              for n in _s289_got),
+          "289b: the copies are identical to the shipped files")
+
+    # 289c: every step's tool and preset resolves with nothing else in the
+    # data folder, as after a pip install
+    _s289_missing = []
+    for _s289_n in _s289_got:
+        _s289_data = json.loads((_s289_dir / _s289_n).read_text(encoding="utf-8"))
+        for _s289_i, _s289_step in enumerate(_s289_data["steps"], start=1):
+            for _s289_key in ("tool", "preset"):
+                _s289_v = _s289_step.get(_s289_key)
+                if _s289_v and scaffold._resolve_app_relative(_s289_v) is None:
+                    _s289_missing.append((_s289_n, _s289_i, _s289_v))
+    check(_s289_got and not _s289_missing,
+          f"289c: every step's schema and preset resolves on a fresh install ({_s289_missing})")
+
+    # 289d: the cascade list shows them
+    _s289_dlg = scaffold.CascadeListDialog(mode="load")
+    _s289_rows = {_s289_dlg.table.item(r, 0).text() for r in range(_s289_dlg.table.rowCount())}
+    check({"Packet capture triage", "Suspicious file triage"} <= _s289_rows,
+          f"289d: the cascade list shows the shipped cascades (rows {sorted(_s289_rows)})")
+    _s289_dlg.deleteLater()
+    app.processEvents()
+
+    # 289e: the user's own edit is kept and a deleted one stays deleted
+    if _s289_got:
+        (_s289_dir / "security_repo_check.json").write_text('{"edited": 1}', encoding="utf-8")
+        (_s289_dir / "security_pcap_triage.json").unlink()
+        scaffold._cascades_dir()
+        check((_s289_dir / "security_repo_check.json").read_text(encoding="utf-8") == '{"edited": 1}',
+              "289e: a cascade the user edited isn't overwritten")
+        check(not (_s289_dir / "security_pcap_triage.json").exists(),
+              "289e: a shipped cascade the user deleted stays deleted")
+
+        # 289f: one shipped in a later version is still copied in
+        _s289_marker = _s289_dir / scaffold._SEEDED_PRESETS_FILE
+        _s289_marker.write_text("".join(
+            line + "\n" for line in _s289_marker.read_text(encoding="utf-8").splitlines()
+            if line != "security_file_triage.json"), encoding="utf-8")
+        (_s289_dir / "security_file_triage.json").unlink()
+        scaffold._cascades_dir()
+        check((_s289_dir / "security_file_triage.json").is_file(),
+              "289f: a cascade new to this version is copied into an existing folder")
+
+    # 289h: a shipped cascade that can't be copied doesn't stop the folder
+    # opening, and is copied on a later call
+    _s289_udr3 = Path(tempfile.mkdtemp(prefix="s289c_"))
+    scaffold._user_data_root = lambda: _s289_udr3
+    _s289_copy2 = scaffold.shutil.copy2
+
+    def _s289_fail_one(src, dst, *a, **kw):
+        if Path(src).name == "security_repo_check.json":
+            raise PermissionError("read-only folder")
+        return _s289_copy2(src, dst, *a, **kw)
+
+    scaffold.shutil.copy2 = _s289_fail_one
+    try:
+        _s289_dir3 = scaffold._cascades_dir()
+        _s289_ok = True
+    except OSError as _s289_exc:
+        _s289_ok = False
+        _s289_dir3 = _s289_udr3 / "cascades"
+    finally:
+        scaffold.shutil.copy2 = _s289_copy2
+    check(_s289_ok and not (_s289_dir3 / "security_repo_check.json").exists()
+          and (_s289_dir3 / "security_pcap_triage.json").is_file(),
+          "289h: a failed copy skips that cascade, copies the rest and doesn't raise")
+    scaffold._cascades_dir()
+    check((_s289_dir3 / "security_repo_check.json").is_file(),
+          "289h: the skipped cascade is copied on the next call")
+
+    # 289g: a headless run copies them in before it reads the file, so the
+    # first `scaffold --run-cascade <data folder>/cascades/<name>.json` works
+    _s289_udr2 = Path(tempfile.mkdtemp(prefix="s289h_"))
+    scaffold._user_data_root = lambda: _s289_udr2
+    _s289_target = _s289_udr2 / "cascades" / "security_file_triage.json"
+    _s289_argv = sys.argv
+    sys.argv = ["scaffold.py", "--run-cascade", str(_s289_target), "--dry-run",
+                "--var", "FILE=sample.bin", "--var", "scan:RULES=rules.yar",
+                "--var", "scan:TARGET=sample.bin"]
+    _s289_err = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_s289_err):
+            scaffold.main()
+        _s289_rc = 0
+    except SystemExit as _s289_exit:
+        _s289_rc = _s289_exit.code
+    finally:
+        sys.argv = _s289_argv
+    check(_s289_target.is_file(),
+          "289g: --run-cascade copies the shipped cascades into the data folder first")
+    check(_s289_rc != 1 and "not a valid cascade" not in _s289_err.getvalue(),
+          f"289g: and the run reads it (exit {_s289_rc}, stderr {_s289_err.getvalue()[-300:]!r})")
+finally:
+    scaffold._user_data_root = _s289_saved_udr
+app.processEvents()
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
