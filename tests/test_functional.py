@@ -39659,6 +39659,117 @@ finally:
 app.processEvents()
 
 # =====================================================================
+# Section 291 — run folder text that can't be a path
+# =====================================================================
+# A NUL in the run folder text (and, on Linux and macOS, ~user for a user
+# that doesn't exist) made pathlib raise ValueError or RuntimeError, which
+# escaped _start_run_folder: Run did nothing and showed nothing. Now every
+# such text gets the "Cascade Not Started" warning, and a seeded batch of
+# hostile strings never raises.
+print("\n=== SECTION 291: run folder text that can't be a path ===")
+import random as _s291_random
+
+_s291_dir = Path(tempfile.mkdtemp(prefix="s291_"))
+_s291_old_cwd = os.getcwd()
+_s291_warned = []
+_s291_orig_warning = scaffold.QMessageBox.warning
+scaffold.QMessageBox.warning = staticmethod(lambda *a, **k: _s291_warned.append(str(a[2])) or 0)
+_s291_pathcls = type(Path())
+_s291_orig_expand = _s291_pathcls.__dict__.get("expanduser")
+os.chdir(_s291_dir)
+try:
+    _s291_win = scaffold.MainWindow()
+    _s291_dock = _s291_win.cascade_dock
+    _s291_dock._save_cascade = lambda: None  # keep the test's text out of settings
+    _s291_dock._current_cascade_name = "Odd input"
+
+    def _s291_try(text, dry, numbered):
+        _s291_dock.run_folder_edit.setText(text)
+        _s291_dock.run_folder_numbered_cb.setChecked(numbered)
+        _s291_warned.clear()
+        try:
+            return _s291_dock._start_run_folder(dry), None
+        except Exception as exc:  # noqa: BLE001 - the defect under test
+            return None, exc
+
+    # 291a: NUL, in a real run and in a numbered dry run
+    for _s291_dry, _s291_num in ((False, False), (False, True), (True, True)):
+        _s291_ok, _s291_exc = _s291_try("runs\x00x", _s291_dry, _s291_num)
+        check(_s291_exc is None and _s291_ok is False and len(_s291_warned) == 1
+              and "run folder" in _s291_warned[0] and _s291_win._run_folder is None,
+              f"291a: a NUL in the run folder warns, dry={_s291_dry} numbered={_s291_num} "
+              f"({_s291_ok}, {_s291_exc!r}, {_s291_warned})")
+
+    # 291b: ~user for a user that doesn't exist: pathlib raises RuntimeError on
+    # Linux and macOS, reproduced here so every OS checks it
+    def _s291_expand(self):
+        if str(self).startswith("~"):
+            raise RuntimeError("Could not determine home directory.")
+        return _s291_orig_expand(self) if _s291_orig_expand else self
+    _s291_pathcls.expanduser = _s291_expand
+    try:
+        _s291_ok, _s291_exc = _s291_try("~nosuchuser/runs", False, True)
+    finally:
+        if _s291_orig_expand is None:
+            del _s291_pathcls.expanduser
+        else:
+            _s291_pathcls.expanduser = _s291_orig_expand
+    check(_s291_exc is None and _s291_ok is False and len(_s291_warned) == 1,
+          f"291b: ~user for an unknown user warns ({_s291_ok}, {_s291_exc!r}, {_s291_warned})")
+
+    # 291c: through Run: the cascade doesn't start, and says why
+    _s291_tool = _s291_dir / "s291_tool.json"
+    _s291_tool.write_text(json.dumps({
+        "_format": "scaffold_schema", "tool": "s291_tool", "binary": sys.executable, "description": "d",
+        "arguments": [{"name": "Code", "flag": "-c", "type": "string", "description": "", "required": False,
+                       "default": "print(1)", "choices": None, "group": None, "depends_on": None,
+                       "repeatable": False, "separator": "space", "positional": False, "short_flag": None,
+                       "validation": None, "examples": None, "display_group": None, "min": None,
+                       "max": None, "deprecated": None, "dangerous": False}]}), encoding="utf-8")
+    _s291_dock._import_cascade_data({
+        "_format": "scaffold_cascade", "name": "Odd input", "description": "t", "loop_mode": False,
+        "stop_on_error": True, "steps": [{"tool": str(_s291_tool)}], "variables": []})
+    _s291_dock.run_folder_edit.setText("runs\x00x")
+    _s291_warned.clear()
+    try:
+        _s291_dock._on_run_chain()
+        _s291_exc = None
+    except Exception as exc:  # noqa: BLE001
+        _s291_exc = exc
+    check(_s291_exc is None and _s291_dock._chain_state == scaffold.CHAIN_IDLE and len(_s291_warned) == 1,
+          f"291c: Run with a NUL run folder warns and starts nothing ({_s291_exc!r}, {_s291_warned})")
+
+    # 291d: a seeded batch of hostile text never raises. Real runs use relative
+    # text only (they create folders, here under the test's own folder); dry
+    # runs, which create nothing, also get absolute paths and ~.
+    _s291_rng = _s291_random.Random(291)
+    _s291_safe = list("abcXYZ09 _-.()[]{}#%$!@&+=,;'\"<>|?*\u00e9\u00df\u4e2d\u0627\u2603\U0001F600\x00\t") + ["/", "\\", "\u202e"]
+    _s291_wide = _s291_safe + [":", "..", "~", "//", "\\\\", "C:\\", "/tmp/", "~root", "$HOME", "%TEMP%"]
+    _s291_bad = []
+    for _s291_i in range(600):
+        _s291_dry = _s291_i % 2 == 1
+        _s291_alpha = _s291_wide if _s291_dry else _s291_safe
+        _s291_text = "".join(_s291_rng.choice(_s291_alpha) for _ in range(_s291_rng.randint(1, 24)))
+        if not _s291_dry:
+            _s291_text = "r" + _s291_text  # never a leading separator: stays under this folder
+        _s291_ok, _s291_exc = _s291_try(_s291_text, _s291_dry, _s291_i % 4 >= 2)
+        _s291_good = _s291_exc is None and isinstance(_s291_ok, bool)
+        if _s291_good and _s291_ok and not _s291_dry and _s291_dock._chain_run_folder:
+            _s291_good = Path(_s291_dock._chain_run_folder).is_dir()
+        if _s291_good and _s291_ok is False:
+            _s291_good = len(_s291_warned) == 1 and _s291_win._run_folder is None
+        if not _s291_good:
+            _s291_bad.append((_s291_text, _s291_dry, _s291_ok, repr(_s291_exc)))
+    check(not _s291_bad, f"291d: 600 hostile run folder texts never raise ({len(_s291_bad)} bad: {_s291_bad[:3]})")
+    _s291_win._run_folder = None
+    _s291_win.close()
+    _s291_win.deleteLater()
+    app.processEvents()
+finally:
+    os.chdir(_s291_old_cwd)
+    scaffold.QMessageBox.warning = _s291_orig_warning
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
