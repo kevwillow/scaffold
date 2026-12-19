@@ -3,7 +3,7 @@
   "_tool": "subfinder",
   "_schema_hash": "023fe43e",
   "_subcommand": null,
-  "_description": "Keep only subdomains that resolve, with their IPs, as JSON Lines in subdomains.jsonl",
+  "_description": "Keep only subdomains that resolve, with their IPs, as JSON Lines in subdomains.jsonl. Slow on big domains: resolving example.com's ~40,000 subdomains took over 10 minutes",
   "-active": true,
   "-ip": true,
   "-json": true,
