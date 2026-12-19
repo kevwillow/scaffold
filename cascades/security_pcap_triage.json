@@ -15,7 +15,7 @@
     },
     {
       "name": "Capture file (tshark)",
-      "flag": "--read-file",
+      "flag": "-r",
       "type_hint": "string",
       "apply_to": [
         1,

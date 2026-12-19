@@ -1,7 +1,7 @@
 {
   "_format": "scaffold_preset",
   "_tool": "tshark",
-  "_schema_hash": "dfeb582a",
+  "_schema_hash": "cf81cfff",
   "_subcommand": null,
   "_description": "Save every file carried over plain HTTP into the exported_http folder (created in the folder Scaffold started in). The files come straight from the traffic and may be malicious: don't open them. Pick the capture as Read File",
   "-q": true,
