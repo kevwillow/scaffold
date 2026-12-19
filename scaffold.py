@@ -15088,7 +15088,10 @@ class MainWindow(QMainWindow):
         self._timeout_timer.stop()
         self._elapsed_timer.stop()
         self._run_start_time = None
-        if self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
+        # FailedToStart never leaves a child, though Qt 6.6+ on Linux and macOS
+        # reports a missing working folder while the state still says Starting.
+        if (error != QProcess.ProcessError.FailedToStart and self.process is not None
+                and self.process.state() != QProcess.ProcessState.NotRunning):
             # Read/write errors leave the child running. Releasing it now would
             # let deleteLater kill it and block on it; stop it instead, and
             # _on_finished releases it (and restores Run) once it exits.
