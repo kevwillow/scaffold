@@ -39123,6 +39123,45 @@ _s285_form.deleteLater()
 app.processEvents()
 
 # =====================================================================
+# Section 286
+# =====================================================================
+print("\n=== SECTION 286: A cascade step fed one file gets no recursion option ===")
+# The file triage cascade passed a single file to a yara-x preset that set
+# --recursive, and yr stops with "can't use '--recursive' when <TARGET_PATH>
+# is a file", so the cascade's last step always failed.
+import re as _s286_re
+_s286_root = Path(scaffold.__file__).parent
+_s286_bad = []
+for _s286_path in sorted((_s286_root / "cascades").glob("*.json")):
+    _s286_cas = json.loads(_s286_path.read_text(encoding="utf-8"))
+    for _s286_i, _s286_step in enumerate(_s286_cas["steps"]):
+        _s286_names = [v["name"] for v in _s286_cas.get("variables", [])
+                       if isinstance(v.get("apply_to"), list) and _s286_i in v["apply_to"]]
+        _s286_file_vars = [n for n in _s286_names
+                           if _s286_re.search(r"\bfile\b", n, _s286_re.I) and not _s286_re.search(r"folder|director", n, _s286_re.I)]
+        if not _s286_file_vars or not _s286_step.get("preset"):
+            continue
+        _s286_preset = json.loads((_s286_root / "scaffold_data" / "default_presets" /
+                                   Path(_s286_step["preset"]).relative_to("presets"))
+                                  .read_text(encoding="utf-8"))
+        _s286_rec = [k for k in _s286_preset if not k.startswith("_") and "recursive" in k]
+        if _s286_rec:
+            _s286_bad.append((_s286_path.name, _s286_i, _s286_file_vars, _s286_rec))
+
+# 286a: no bundled cascade step fed a file has a preset that sets a recursion option
+check(_s286_bad == [], f"286a: steps fed a single file set no recursion option ({_s286_bad})")
+
+# 286b: the file triage cascade's yara-x step still shows matched strings
+_s286_triage = json.loads((_s286_root / "cascades" / "security_file_triage.json").read_text(encoding="utf-8"))
+_s286_yr = next(s for s in _s286_triage["steps"] if s["tool"].endswith("yara-x.json"))
+_s286_yr_preset = json.loads((_s286_root / "scaffold_data" / "default_presets" /
+                              Path(_s286_yr["preset"]).relative_to("presets")).read_text(encoding="utf-8"))
+check(_s286_yr_preset.get("scan:--print-strings") and _s286_yr_preset.get("scan:--print-meta")
+      and "scan:--recursive" not in _s286_yr_preset,
+      f"286b: the triage yara-x step prints metadata and matched strings, without --recursive "
+      f"({_s286_yr['preset']}: {_s286_yr_preset})")
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
