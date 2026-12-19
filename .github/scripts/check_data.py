@@ -159,7 +159,7 @@ def _bundled(step_path: str) -> Path | None:
 with tempfile.TemporaryDirectory():
     win = scaffold.MainWindow()
     dock = win.cascade_dock
-    for path in sorted((ROOT / "cascades").glob("*.json")):
+    for path in sorted((ROOT / "scaffold_data" / "default_cascades").glob("*.json")):
         checked += 1
         data = json.loads(path.read_text(encoding="utf-8"))
         if data.get("_format") != "scaffold_cascade":

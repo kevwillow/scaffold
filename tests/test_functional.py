@@ -21743,7 +21743,7 @@ print("\n=== SECTION 175: Bundled cascades intact after suite run ===")
 # forgets to monkey-patch _cascades_dir(), this test will catch it.
 # Mirrors the coverage-guard shape of 174a — iterate over a known list,
 # assert each is present.
-_s175_cascades_dir = _ROOT / "cascades"
+_s175_cascades_dir = _ROOT / "scaffold_data" / "default_cascades"
 for _s175_path in sorted(_s175_cascades_dir.glob("*.json")):
     check(_s175_path.exists(),
           f"175: bundled cascade {_s175_path.name} still present after test run")
@@ -24980,14 +24980,14 @@ app.processEvents()
 
 # 188d: cascades/ directory contains at least the 4 originally-hardcoded
 # examples (regression guard against accidental wipe of example files)
-_s188_cascades_dir = _ROOT / "cascades"
+_s188_cascades_dir = _ROOT / "scaffold_data" / "default_cascades"
 _s188_required = {"cascade_archive_playlist.json",
                   "cascade_pandoc_dual_output.json",
                   "ping_then_nmap.json",
                   "recon_basic.json"}
 _s188_present = {p.name for p in _s188_cascades_dir.glob("*.json")}
 check(_s188_required.issubset(_s188_present),
-      f"188d: cascades/ contains the 4 baseline examples (missing: {_s188_required - _s188_present})")
+      f"188d: scaffold_data/default_cascades/ contains the 4 baseline examples (missing: {_s188_required - _s188_present})")
 
 # 188e: §187 marker is unique (regression against re-introducing §30 duplication).
 # Split literals so this assertion block's own source doesn't self-match.
@@ -33799,7 +33799,7 @@ finally:
     scaffold._user_data_root = _s237_saved_udr
 
 # 237g4: the bundled nmap→ncat cascade feeds nmap's TARGET too
-_s237_nc = json.loads((Path(scaffold.__file__).parent / "cascades" / "cascade_nmap_ncat.json")
+_s237_nc = json.loads((Path(scaffold.__file__).parent / "scaffold_data" / "default_cascades" / "cascade_nmap_ncat.json")
                       .read_text("utf-8"))
 _s237_flags = {v["flag"]: v["apply_to"] for v in _s237_nc["variables"]}
 check(_s237_flags.get("TARGET") == [0] and _s237_flags.get("HOST") == [1],
@@ -39132,7 +39132,7 @@ print("\n=== SECTION 286: A cascade step fed one file gets no recursion option =
 import re as _s286_re
 _s286_root = Path(scaffold.__file__).parent
 _s286_bad = []
-for _s286_path in sorted((_s286_root / "cascades").glob("*.json")):
+for _s286_path in sorted((_s286_root / "scaffold_data" / "default_cascades").glob("*.json")):
     _s286_cas = json.loads(_s286_path.read_text(encoding="utf-8"))
     for _s286_i, _s286_step in enumerate(_s286_cas["steps"]):
         _s286_names = [v["name"] for v in _s286_cas.get("variables", [])
@@ -39152,7 +39152,7 @@ for _s286_path in sorted((_s286_root / "cascades").glob("*.json")):
 check(_s286_bad == [], f"286a: steps fed a single file set no recursion option ({_s286_bad})")
 
 # 286b: the file triage cascade's yara-x step still shows matched strings
-_s286_triage = json.loads((_s286_root / "cascades" / "security_file_triage.json").read_text(encoding="utf-8"))
+_s286_triage = json.loads((_s286_root / "scaffold_data" / "default_cascades" / "security_file_triage.json").read_text(encoding="utf-8"))
 _s286_yr = next(s for s in _s286_triage["steps"] if s["tool"].endswith("yara-x.json"))
 _s286_yr_preset = json.loads((_s286_root / "scaffold_data" / "default_presets" /
                               Path(_s286_yr["preset"]).relative_to("presets")).read_text(encoding="utf-8"))
@@ -39280,7 +39280,7 @@ for _s288_p in sorted((_s288_root / "scaffold_data" / "default_presets" / "tshar
 check(_s288_bad == {}, f"288b: tshark presets send only options tshark 4.2 knows ({_s288_bad})")
 
 # 288c: the pcap triage cascade's capture variable is a tshark field, and its steps send only 4.2 options
-_s288_cas = json.loads((_s288_root / "cascades" / "security_pcap_triage.json").read_text(encoding="utf-8"))
+_s288_cas = json.loads((_s288_root / "scaffold_data" / "default_cascades" / "security_pcap_triage.json").read_text(encoding="utf-8"))
 _s288_rows = []
 for _s288_i, _s288_step in enumerate(_s288_cas["steps"]):
     if not _s288_step["tool"].endswith("tshark.json"):

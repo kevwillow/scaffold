@@ -4329,17 +4329,20 @@ def _seed_shipped_files(shipped: Path, dest: Path) -> None:
         seeded = set(marker.read_text(encoding="utf-8").splitlines())
     except (OSError, UnicodeDecodeError):
         seeded = set()
-    new = [src for src in shipped.glob("*.json") if src.name not in seeded]
-    for src in new:
+    copied = set()
+    for src in shipped.glob("*.json"):
+        if src.name in seeded:
+            continue
         target = dest / src.name
-        if not target.exists():
-            shutil.copy2(src, target)
-    if new:
         try:
-            marker.write_text(
-                "\n".join(sorted(seeded | {src.name for src in new})) + "\n",
-                encoding="utf-8",
-            )
+            if not target.exists():
+                shutil.copy2(src, target)
+        except OSError:
+            continue  # a read-only or full folder: left unrecorded, tried again next call
+        copied.add(src.name)
+    if copied:
+        try:
+            marker.write_text("\n".join(sorted(seeded | copied)) + "\n", encoding="utf-8")
         except OSError:
             pass  # can't record: the next call copies missing defaults again
 
@@ -4385,11 +4388,16 @@ def _user_copy_of_preset(path: str) -> str:
 
 
 def _cascades_dir() -> Path:
-    """Return the cascades/ directory in user data, creating it if needed."""
+    """Return the cascades/ directory in user data, creating it if needed.
+
+    Seeds it with the cascades Scaffold ships, from
+    {bundled}/default_cascades/ (see _seed_shipped_files).
+    """
     d = _user_data_root() / "cascades"
     if d.exists() and not d.is_dir():
         raise RuntimeError(f"Expected a directory but found a file at: {d}")
     d.mkdir(parents=True, exist_ok=True)
+    _seed_shipped_files(_bundled_root() / "default_cascades", d)
     return d
 
 
@@ -15340,6 +15348,13 @@ def main() -> None:
                 file=sys.stderr,
             )
             sys.exit(1)
+
+        # Copy the shipped cascades into the user's folder first, so the
+        # first run can name one there without the GUI having opened.
+        try:
+            _cascades_dir()
+        except (OSError, RuntimeError):
+            pass  # the runner reports a path it can't read
 
         # Peek at the cascade's loop_mode so we can require an explicit --loop N
         # when it is set. File-read, JSON-parse, and wrong-format failures are
