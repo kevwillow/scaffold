@@ -5,7 +5,7 @@ All notable changes to Scaffold are documented here.
 
 ## [v2.17.0] — 2026-12-18
 
-A release for security teams: 38 new tool schemas, the curl, nmap, hashcat, gobuster and nikto schemas brought up to date, 137 new presets and eleven security cascades. Every new tool has an official build for Windows, Linux and macOS under the same command name, so its schema, presets and cascades work the same on all three. The release also carries the v2.16.1 bug pass, which was never released on its own: a malformed schema can no longer stop Scaffold from starting, a dangerous flag typed in Additional Flags is caught, and a cascade step that can't start is refused before you're asked to confirm it. Regression checks are in `test_functional.py` §273–§283 and `test_security.py` §21–§22.
+A release for security teams: 38 new tool schemas, the curl, nmap, hashcat, gobuster and nikto schemas brought up to date, 138 new presets and eleven security cascades. Every new tool has an official build for Windows, Linux and macOS under the same command name, so its schema, presets and cascades work the same on all three. The release also carries the v2.16.1 bug pass, which was never released on its own: a malformed schema can no longer stop Scaffold from starting, a dangerous flag typed in Additional Flags is caught, and a cascade step that can't start is refused before you're asked to confirm it. Regression checks are in `test_functional.py` §273–§283 and `test_security.py` §21–§22.
 
 ### Added
 
@@ -18,7 +18,7 @@ A release for security teams: 38 new tool schemas, the curl, nmap, hashcat, gobu
   - Forensics and endpoints: hayabusa, chainsaw, volatility3 (`vol`) and osqueryi.
   - Data wrangling: jq, yq, miller (`mlr`), duckdb and ripgrep (`rg`).
 
-  Descriptions say where a tool needs care under Scaffold: a release file that has to be renamed, a folder to add to Scaffold's PATH, a value that makes the tool read stdin or ask a question and so wait forever, and what each exit code means. Arguments that disable verification, load code or delete data are marked `dangerous`, and secrets are password fields.
+  Descriptions say where a tool needs care under Scaffold: a release file that has to be renamed, a folder to add to Scaffold's PATH, a value that makes the tool read stdin, which Scaffold leaves empty, or ask a question Scaffold can't answer, and what each exit code means. Each schema names the tool version it documents. The capture tools document Wireshark 5.0.1, but tshark's file and filter fields send `-r`, `-R` and `-Y`, so the tshark presets and the pcap triage cascade also run on Wireshark 4.2 (Ubuntu 24.04, Linux Mint 22); the fields for options 4.2 lacks say so. Arguments that disable verification, load code or delete data are marked `dangerous`, and secrets are password fields.
 - **Presets for curl, hashcat, gobuster and nikto**, which had none, and three more for nmap (a TLS cipher audit, the safe vulnerability scripts and a web-port service scan).
 - **Eleven security cascades** in `cascades/`: external surface (subfinder → httpx → nuclei), TLS and vulnerability check (sslyze → nuclei), domain posture (rdap → dnsx → sslyze → curl), web application recon (nmap → nikto → gobuster), code repository check (gitleaks → osv-scanner → trivy), SBOM and vulnerability gate (syft → grype), vendor download acceptance (openssl hash → gpg signature → syft → grype), suspicious file triage (gpg hash → exiftool → floss → yara-x), packet capture triage (capinfos → tshark), Windows event log hunt (rhash → hayabusa → chainsaw) and evidence preservation (rhash → tar → age → openssl hash).
 
@@ -32,6 +32,8 @@ A release for security teams: 38 new tool schemas, the curl, nmap, hashcat, gobu
 
 ### Fixed
 
+- **A tool that reads stdin waited until the run was stopped or timed out.** Scaffold left a child's stdin an open pipe it never wrote to or closed, so `jq .`, `mlr cat`, `gpg --print-md` and `openssl dgst` with no input file, and `openssl s_client` even with `-no-interactive`, never finished. A child's stdin is now empty, as with `</dev/null`, for a Run and every cascade step, headless too. Section 284.
+- **hashcat's Hash File was required**, so hashcat's benchmark preset couldn't start, and filling it in made `hashcat --benchmark` print its usage and exit 254. Benchmark, Hash Info and Backend Info take no hash file, and Keyspace and Stdout take only the wordlist or mask. Hash File is optional now, and its description says which modes need it. Section 285.
 - **Schemas sent defaults the tools apply anyway, and some of them changed what ran.** An empty hashcat form sent 41 flags, among them `--hash-type 0`, which forced MD5 instead of letting hashcat detect the type, and `--segment-size 32`, which hashcat 8 stops on as an unknown option, so every hashcat 8 run failed. `--segment-size` stays in the form, marked deprecated, for hashcat 7 and older. Section 236f. nikto's `-port 80` overrode the port in an `https://` host URL, and its `-ask yes` could stop a scan at a prompt Scaffold can't answer. gobuster's `--status-codes-blacklist 404` made every `dir` run that set `--status-codes` fail. These defaults now live in the descriptions.
 - **A malformed number in a schema stopped Scaffold from starting.** A validation regex with a repeat count past Python's limit (`a{4294967296}`), or a JSON integer longer than 4,300 digits, in a schema in your tools folder raised at startup, and gave a traceback from `--validate`, `--validate-schema` and `--import-schema`. The same values in a capture pattern, the output filter, a preset, a cascade or a saved setting raised instead of being refused. They're all reported as invalid now. Security §21.
 - **A dangerous flag typed in Additional Flags, or saved in a preset's `_extra_flags`, skipped every guard.** It wasn't red in the preview, Run and cascades didn't ask, and `--run-cascade` ran it without `--allow-dangerous`. It's caught now, alone or as `flag=value`. A dangerous short flag inside a combined group such as `-rf` still isn't. Section 273.
@@ -50,7 +52,7 @@ A release for security teams: 38 new tool schemas, the curl, nmap, hashcat, gobu
 
 ### Tests
 
-- New functional sections 273–283 and security sections 21–22. Functional 257b, 257k and 257m now expect Scaffold's own lines to stay visible under a stream filter, and 236f expects hashcat's `--segment-size` to have no default and to stay out of an empty form's command.
+- New functional sections 273–288 and security sections 21–22. Sections 286–288 check the bundled cascades and presets: a cascade step fed one file sets no recursion option, preset text names fields by their form labels, and the tshark presets and the pcap triage cascade send only options tshark 4.2 accepts. Functional 257b, 257k and 257m now expect Scaffold's own lines to stay visible under a stream filter, and 236f expects hashcat's `--segment-size` to have no default and to stay out of an empty form's command.
 
 
 ## [v2.16.0] — 2026-12-16
