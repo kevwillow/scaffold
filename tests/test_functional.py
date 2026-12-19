@@ -39168,43 +39168,51 @@ print("\n=== SECTION 287: Preset text names fields by the labels the form shows 
 # The dnsx preset said "Type a domain ... as List": the field is Host List, and
 # a tester typed the domain into Domains, which needs a wordlist. Other presets
 # named fields the form doesn't show at all ("Read Pcap", "Directory").
-# Covers "Pick ... as X", "and the ... as X", "Set X" and "In X, type"; a
-# positional may be named by its placeholder when its label shows it.
+# A name must equal a field's label (case aside). A positional's placeholder
+# such as FILE counts only when it is the label too: the form shows labels,
+# never placeholders. Covers "Pick/Type/Paste ... as X", "and the ... as X",
+# "Pick X", "Set/Change/Rename (the) X", each later field of a Set clause
+# (", X" and "and X"), "add ... to X", "in (the) X to" and "In X, type".
 import re as _s287_re
 _s287_root = Path(scaffold.__file__).parent / "scaffold_data"
 _s287_cap = r"([A-Z][\w\-]*(?: (?:or |and |of )?[A-Z][\w\-]*)*)"
-_s287_pats = [_s287_re.compile(r"\b[Pp]ick (?:the |a |an |your )?[\w\-./ ]*? as " + _s287_cap),
+_s287_pats = [_s287_re.compile(r"\b(?:[Pp]ick|[Tt]ype|[Pp]aste) (?:the |a |an |your )?[\w\-./ ]*? as " + _s287_cap),
               _s287_re.compile(r"\band (?:the |a |an )[\w\-./ ]*? as " + _s287_cap),
-              _s287_re.compile(r"\b[Ss]et " + _s287_cap),
+              _s287_re.compile(r"\b[Pp]ick (?:the |a |an |your )?" + _s287_cap + r"\b(?! [a-z])"),
+              _s287_re.compile(r"\b(?:[Ss]et|[Cc]hange|[Rr]ename) (?:the )?" + _s287_cap),
+              _s287_re.compile(r"\badd [\w\-./ ]*? to " + _s287_cap),
+              _s287_re.compile(r"\bin (?:the )?" + _s287_cap + r" to\b"),
               _s287_re.compile(r"\bIn " + _s287_cap + r", (?:type|pick)")]
+_s287_clause = _s287_re.compile(r"\b[Ss]et (.*?)(?:[.;](?:\s|$)|$)")
+_s287_later = _s287_re.compile(r"(?:, |\band )" + _s287_cap)
 _s287_tools = {}
 for _s287_p in (_s287_root / "tools").rglob("*.json"):
     _s287_d = json.loads(_s287_p.read_text(encoding="utf-8"))
     if _s287_d.get("_format") == "scaffold_schema":
         _s287_tools.setdefault(_s287_d["tool"], _s287_d)
 _s287_bad = []
+_s287_seen = 0
 for _s287_p in sorted((_s287_root / "default_presets").rglob("*.json")):
     _s287_pr = json.loads(_s287_p.read_text(encoding="utf-8"))
     _s287_d = _s287_tools.get(_s287_pr.get("_tool"))
     if not _s287_d:
         continue
-    _s287_labels, _s287_holders = set(), {}
+    _s287_labels = {"additional flags"}  # the form's own box, on every tool
     for _s287_args in [_s287_d.get("arguments", [])] + [s.get("arguments", []) for s in _s287_d.get("subcommands") or []]:
-        for _s287_a in _s287_args:
-            _s287_labels.add(_s287_a["name"].lower())
-            if _s287_a.get("positional"):
-                _s287_holders[_s287_a["flag"]] = _s287_a["name"].lower()
-    for _s287_pat in _s287_pats:
-        for _s287_m in _s287_pat.finditer(_s287_pr.get("_description", "")):
-            _s287_w = _s287_m.group(1).split()
-            _s287_ok = any(" ".join(_s287_w[:n]).lower() in _s287_labels for n in range(len(_s287_w), 0, -1))
-            _s287_ok = _s287_ok or (_s287_w[0] in _s287_holders
-                                    and _s287_w[0].lower().replace("_", " ") in _s287_holders[_s287_w[0]])
-            if not _s287_ok:
-                _s287_bad.append(f"{_s287_p.parent.name}/{_s287_p.name}: {_s287_m.group(1)!r}")
+        _s287_labels |= {_s287_a["name"].lower() for _s287_a in _s287_args}
+    _s287_desc = _s287_pr.get("_description", "")
+    _s287_names = [m.group(1) for pat in _s287_pats for m in pat.finditer(_s287_desc)]
+    for _s287_m in _s287_clause.finditer(_s287_desc):
+        _s287_names += [m.group(1) for m in _s287_later.finditer(_s287_m.group(1))]
+    for _s287_name in _s287_names:
+        _s287_seen += 1
+        _s287_w = _s287_name.split()
+        if not any(" ".join(_s287_w[:n]).lower() in _s287_labels for n in range(len(_s287_w), 0, -1)):
+            _s287_bad.append(f"{_s287_p.parent.name}/{_s287_p.name}: {_s287_name!r}")
 
 # 287a: every field a bundled preset's text names is a label on the form
-check(_s287_bad == [], f"287a: preset text names fields by their labels ({_s287_bad})")
+check(_s287_seen > 100 and _s287_bad == [],
+      f"287a: preset text names fields by their labels ({_s287_seen} names; {_s287_bad})")
 
 # 287b: the dnsx preset sends the user to Host List, not Domains
 _s287_dnsx = json.loads((_s287_root / "default_presets" / "dnsx" / "all_record_types.json")
