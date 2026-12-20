@@ -4244,15 +4244,19 @@ def _resolve_app_relative(rel_path: str) -> Path | None:
 
     Returns the first existing absolute Path, or None if neither exists.
     Absolute paths are returned as-is without lookup.
+
+    The checks use os.path, not Path methods: on Python 3.10-3.12, Linux and
+    macOS raise ENAMETOOLONG for a name over 255 bytes and Path.exists()
+    passes it on, which crashed cascade import.
     """
     p = Path(rel_path)
     if p.is_absolute():
-        return p if p.exists() else None
+        return p if os.path.exists(p) else None
     user = _user_data_root() / rel_path
-    if user.exists():
+    if os.path.exists(user):
         return user
     bundled = _bundled_root() / rel_path
-    if bundled.exists():
+    if os.path.exists(bundled):
         return bundled
     # Shipped presets live in default_presets/<tool>/ and are copied to the
     # user's presets/<tool>/ only when that tool is first opened. Until
@@ -4260,7 +4264,7 @@ def _resolve_app_relative(rel_path: str) -> Path | None:
     parts = Path(rel_path).parts
     if len(parts) == 3 and parts[0] == "presets":
         stock = _bundled_root() / "default_presets" / parts[1] / parts[2]
-        if stock.is_file():
+        if os.path.isfile(stock):
             return stock
     return None
 
@@ -10119,7 +10123,7 @@ class CascadeSidebar(QDockWidget):
         for saved in saved_slots if isinstance(saved_slots, list) else []:
             slot = _restored_slot(saved)
             for key in ("tool_path", "preset_path"):
-                if slot[key] and not Path(slot[key]).exists():
+                if slot[key] and not os.path.exists(slot[key]):
                     slot[key] = None
             new_slots.append(slot)
 
@@ -10537,14 +10541,14 @@ class CascadeSidebar(QDockWidget):
         tool_path = slot["tool_path"]
         preset_path = slot.get("preset_path")
 
-        if not Path(tool_path).exists():
+        if not os.path.exists(tool_path):
             self._main_window.statusBar().showMessage(f"Tool not found: {Path(tool_path).name}")
             return
 
         self._main_window._load_tool_path(tool_path)
         self._form_slot = None
 
-        if preset_path and Path(preset_path).exists():
+        if preset_path and os.path.exists(preset_path):
             try:
                 preset_data = _read_user_json(preset_path)
                 # Format-marker gate — surface malformed presets before
@@ -10775,7 +10779,7 @@ class CascadeSidebar(QDockWidget):
         self._chain_dry_run_requested = False
         queue = []
         for i, slot in enumerate(self._slots):
-            if slot.get("tool_path") and Path(slot["tool_path"]).exists():
+            if slot.get("tool_path") and os.path.exists(slot["tool_path"]):
                 queue.append(i)
 
         if not queue:
@@ -11379,7 +11383,7 @@ class CascadeSidebar(QDockWidget):
         self._main_window.act_reload.setEnabled(False)
 
         # Apply preset
-        if preset_path and Path(preset_path).exists():
+        if preset_path and os.path.exists(preset_path):
             try:
                 preset_data = _read_user_json(preset_path)
                 # Format-marker gate: cascades run unattended, so a preset
@@ -13020,7 +13024,7 @@ class MainWindow(QMainWindow):
             return
         # Only fire if at least one slot has a valid tool assigned
         has_slot = any(
-            s.get("tool_path") and Path(s["tool_path"]).exists()
+            s.get("tool_path") and os.path.exists(s["tool_path"])
             for s in self.cascade_dock._slots
         )
         if has_slot:
