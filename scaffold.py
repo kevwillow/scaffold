@@ -3145,6 +3145,13 @@ class ToolForm(QWidget):
                     target = max(target, int(schema_min))
                 if schema_max is not None:
                     target = min(target, int(schema_max))
+                # Past 32 bits setValue raises OverflowError instead of clamping.
+                # A null default's lowest value is the "unset" sentinel, so stop
+                # one above it or the flag would drop out of the command.
+                if not -2**31 <= target <= 2**31 - 1:
+                    lowest = w.minimum() + (1 if arg["default"] is None else 0)
+                    target = min(max(target, lowest), w.maximum())
+                    out_of_range = True
                 w.setValue(target)
                 if out_of_range:
                     clamped = w.value()
