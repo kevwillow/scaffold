@@ -40034,6 +40034,59 @@ finally:
     shutil.rmtree(_s295_dir, ignore_errors=True)
 
 # =====================================================================
+# Section 296 — headless cascade with more steps than Scaffold runs
+# =====================================================================
+# --run-cascade loaded the file through the GUI loader, which keeps only
+# the first CASCADE_MAX_SLOTS steps and says so in a status bar no one sees
+# headless. A 300-step cascade ran 20 steps, reported "completed" and
+# exited 0. Headless now refuses such a file before any step runs. Fix: f07b08b.
+print("\n=== SECTION 296: headless cascade with more steps than Scaffold runs ===")
+_s296_dir = Path(tempfile.mkdtemp(prefix="s296_"))
+_s296_marker = _s296_dir / "ran.txt"
+_s296_tool = _s296_dir / "s296_mark.json"
+_s296_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s296_mark", "binary": sys.executable, "description": "d",
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string", "required": False,
+                   "default": f"open({str(_s296_marker)!r}, 'a').write('x')"}]}), encoding="utf-8")
+
+
+def _s296_cascade(n):
+    p = _s296_dir / f"steps_{n}.json"
+    p.write_text(json.dumps({
+        "_format": "scaffold_cascade", "name": f"steps {n}", "description": "t", "loop_mode": False,
+        "stop_on_error": True, "steps": [{"tool": str(_s296_tool)} for _ in range(n)],
+        "variables": []}), encoding="utf-8")
+    return str(p)
+
+
+def _s296_run(path, **kw):
+    runner = scaffold.CascadeHeadlessRunner(path, {}, 1, None, **kw)
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+        rc = runner.run()
+    return rc, out_buf.getvalue(), err_buf.getvalue()
+
+
+try:
+    # 296a: one step over the limit is refused, and no step runs
+    _s296_n = scaffold.CASCADE_MAX_SLOTS + 1
+    _s296_rc, _s296_out, _s296_err = _s296_run(_s296_cascade(_s296_n))
+    check(_s296_rc == 1 and not _s296_marker.exists(),
+          f"296a: a {_s296_n}-step cascade exits 1 before running anything "
+          f"(rc={_s296_rc}, ran={_s296_marker.read_text() if _s296_marker.exists() else ''!r})")
+    check(f"{_s296_n} steps" in _s296_err and str(scaffold.CASCADE_MAX_SLOTS) in _s296_err,
+          f"296a: the error gives the step count and the limit ({_s296_err.strip()!r})")
+
+    # 296b: exactly the limit still loads (dry run, so nothing executes)
+    _s296_marker.unlink(missing_ok=True)
+    _s296_rc, _s296_out, _s296_err = _s296_run(_s296_cascade(scaffold.CASCADE_MAX_SLOTS), dry_run=True)
+    check(_s296_rc == 0 and not _s296_marker.exists(),
+          f"296b: a {scaffold.CASCADE_MAX_SLOTS}-step cascade still loads "
+          f"(rc={_s296_rc}, stderr={_s296_err.strip()[-200:]!r})")
+finally:
+    shutil.rmtree(_s296_dir, ignore_errors=True)
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
