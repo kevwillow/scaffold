@@ -40087,6 +40087,75 @@ finally:
     shutil.rmtree(_s296_dir, ignore_errors=True)
 
 # =====================================================================
+# Section 297 — cascade step path with an over-long name
+# =====================================================================
+# Cascade code asked Path.exists() and Path.is_file() about step tool and
+# preset paths. On Python 3.10-3.12, Linux and macOS raise ENAMETOOLONG for
+# a name over 255 bytes and those methods passed it on: Import crashed with
+# an uncaught OSError instead of reporting a missing tool, and so did Run on
+# a cascade holding such a path. Python 3.13+ and Windows return False, so
+# there these checks pass either way; the 3.10-3.12 Linux and macOS CI jobs
+# are the ones that fail without the fix. Fix: 17af99b.
+print("\n=== SECTION 297: cascade step path with an over-long name ===")
+_s297_dir = Path(tempfile.mkdtemp(prefix="s297_"))
+_s297_long = "tools/" + "a" * 300 + ".json"
+_s297_data = {"_format": "scaffold_cascade", "name": "s297 long", "description": "t",
+              "loop_mode": False, "stop_on_error": True, "variables": [],
+              "steps": [{"tool": _s297_long},
+                        {"tool": _s297_long, "preset": "presets/x/" + "p" * 300 + ".json"}]}
+_s297_file = _s297_dir / "s297_long.json"
+_s297_file.write_text(json.dumps(_s297_data), encoding="utf-8")
+
+# 297a: the dependency check calls the long paths missing instead of raising
+try:
+    _s297_tools, _s297_presets = scaffold._check_cascade_dependencies(_s297_data)
+    _s297_exc = None
+except Exception as e:  # noqa: BLE001 — any escape is the bug
+    _s297_tools, _s297_presets, _s297_exc = [], [], e
+check(_s297_exc is None and _s297_long in _s297_tools and len(_s297_presets) == 1,
+      f"297a: an over-long tool and preset are reported missing "
+      f"(exc={_s297_exc!r}, tools={len(_s297_tools)}, presets={len(_s297_presets)})")
+
+# 297b: Import reaches the missing-files prompt instead of crashing
+_s297_win = scaffold.MainWindow()
+_s297_dock = _s297_win.cascade_dock
+_s297_prompted = []
+_s297_orig_open = scaffold.QFileDialog.getOpenFileName
+_s297_orig_prompt = scaffold._prompt_cascade_missing_deps
+scaffold.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (str(_s297_file), ""))
+scaffold._prompt_cascade_missing_deps = (
+    lambda parent, tools, presets: _s297_prompted.append((tools, presets)) or False)
+try:
+    _s297_exc = None
+    try:
+        _s297_dock._on_import_cascade()
+    except Exception as e:  # noqa: BLE001 — any escape is the bug
+        _s297_exc = e
+    check(_s297_exc is None and len(_s297_prompted) == 1 and _s297_long in _s297_prompted[0][0],
+          f"297b: Import lists the over-long tool as missing (exc={_s297_exc!r}, "
+          f"prompts={len(_s297_prompted)})")
+
+    # 297c: Run on a loaded cascade with that tool path says there's nothing to run
+    _s297_dock._save_cascade = lambda: None
+    _s297_dock._import_cascade_data({**_s297_data, "steps": _s297_data["steps"][:1]})
+    _s297_exc = None
+    try:
+        _s297_dock._on_run_chain()
+    except Exception as e:  # noqa: BLE001 — any escape is the bug
+        _s297_exc = e
+    _s297_status = _s297_win.statusBar().currentMessage()
+    check(_s297_exc is None and _s297_dock._chain_state == scaffold.CHAIN_IDLE
+          and _s297_status == "No valid cascade steps to run",
+          f"297c: Run skips the over-long tool (exc={_s297_exc!r}, status={_s297_status!r})")
+finally:
+    scaffold.QFileDialog.getOpenFileName = _s297_orig_open
+    scaffold._prompt_cascade_missing_deps = _s297_orig_prompt
+    _s297_win.close()
+    _s297_win.deleteLater()
+    app.processEvents()
+    shutil.rmtree(_s297_dir, ignore_errors=True)
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
