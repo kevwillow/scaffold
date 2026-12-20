@@ -40458,6 +40458,58 @@ finally:
     shutil.rmtree(_s300_dir, ignore_errors=True)
 
 # =====================================================================
+# Section 301 — pkexec gets the tool as its program
+# =====================================================================
+# Regression test for 6c0569d.
+# Since v2.9.9 an elevated run on Linux started `pkexec -- <tool> ...`.
+# pkexec has no `--`: the first argument that isn't one of its own options
+# is the program, so it looked for a program named "--" and exited 127
+# ("Cannot run program --") before it asked for a password, and every
+# elevated run failed. The check applies pkexec's option loop (polkit's
+# src/programs/pkexec.c, the same in 124 and main) to the command Run starts.
+print("\n--- Section 301: pkexec gets the tool as its program ---")
+
+
+def _s301_pkexec_runs(argv):
+    """What pkexec runs for argv: the program and its arguments."""
+    n = 1
+    while n < len(argv):
+        if argv[n] in ("--help", "--version", "--disable-internal-agent", "--keep-cwd"):
+            n += 1
+        elif argv[n] in ("--user", "-u"):
+            n += 2
+        else:
+            break
+    return argv[n:]
+
+
+_s301_dir = Path(tempfile.mkdtemp(prefix="scaffold_s301_"))
+_s301_tool = _s301_dir / "elev301.json"
+_s301_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "elev301", "binary": "nmap",
+    "description": "t", "elevated": "always",
+    "arguments": [{"name": "Scan", "flag": "-sS", "type": "boolean", "default": True}],
+}), encoding="utf-8")
+_s301_saved = (scaffold.sys.platform, scaffold._elevation_tool, scaffold._already_elevated)
+scaffold._already_elevated = False  # CI's Windows runners are Administrator
+_s301_win = scaffold.MainWindow(tool_path=str(_s301_tool))
+app.processEvents()
+try:
+    scaffold.sys.platform = "linux"
+    scaffold._elevation_tool = "/usr/bin/pkexec"
+    _s301_cmd, _s301_refusal, _ = _s301_win._command_to_start()
+finally:
+    scaffold.sys.platform, scaffold._elevation_tool, scaffold._already_elevated = _s301_saved
+check(_s301_refusal == "" and _s301_cmd[:1] == ["/usr/bin/pkexec"],
+      f"301a: an elevated Linux run starts pkexec (refusal {_s301_refusal!r}, {_s301_cmd!r})")
+check(_s301_pkexec_runs(_s301_cmd) == ["nmap", "-sS"],
+      f"301b: pkexec runs the tool, not a program named '--' ({_s301_cmd!r})")
+_s301_win.close()
+_s301_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s301_dir, ignore_errors=True)
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
