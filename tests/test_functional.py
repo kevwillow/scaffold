@@ -40210,6 +40210,129 @@ finally:
     shutil.rmtree(_s298_dir, ignore_errors=True)
 
 # =====================================================================
+# Section 299 — Stop, timeout and teardown end what the tool started
+# =====================================================================
+# Stopping signalled only the tool's own process, so anything it started
+# kept running: after 40 start/stop cycles pioneer found 43 stray children,
+# and `rg --pre` scripts and an ssh ProxyCommand outlived Stop on real tools.
+# On Linux and macOS (Qt 6.7+) the tool now starts in its own session and
+# Stop signals the whole process group; on Windows the force kill takes the
+# process tree with taskkill /T. The tool here starts a grandchild that
+# appends to a heartbeat file every 0.1 s; once the run is stopped the
+# heartbeat must stop too. Fix: 8067e9e.
+print("\n=== SECTION 299: Stop, timeout and teardown end what the tool started ===")
+import signal
+_s299_dir = Path(tempfile.mkdtemp(prefix="s299_"))
+_s299_supported = sys.platform == "win32" or hasattr(
+    getattr(scaffold.QProcess, "UnixProcessFlag", None), "CreateNewSession")
+_s299_win = scaffold.MainWindow()
+_s299_pidfiles = []
+
+
+def _s299_tool(tag):
+    beat, pidf = _s299_dir / f"{tag}.beat", _s299_dir / f"{tag}.pid"
+    gc = _s299_dir / f"{tag}_gc.py"
+    gc.write_text(
+        "import os, time\n"
+        f"open({str(pidf)!r}, 'w').write(str(os.getpid()))\n"
+        "end = time.time() + 60\n"
+        "while time.time() < end:\n"
+        f"    open({str(beat)!r}, 'a').write('.')\n"
+        "    time.sleep(0.1)\n", encoding="utf-8")
+    schema = _s299_dir / f"{tag}.json"
+    schema.write_text(json.dumps({
+        "_format": "scaffold_schema", "tool": f"s299_{tag}", "binary": sys.executable, "description": "d",
+        "arguments": [{"name": "Code", "flag": "-c", "type": "string", "required": False,
+                       "default": f"import subprocess, sys, time; "
+                                  f"subprocess.Popen([sys.executable, {str(gc)!r}]); time.sleep(60)"}]}),
+        encoding="utf-8")
+    _s299_pidfiles.append(pidf)
+    return schema, beat, pidf
+
+
+def _s299_start(tag):
+    schema, beat, pidf = _s299_tool(tag)
+    _s299_win._load_tool_path(str(schema))
+    app.processEvents()
+    _s299_win._on_run_stop()
+    deadline = time.time() + 20
+    while not (pidf.exists() and beat.exists()) and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.05)
+    return beat
+
+
+def _s299_wait_ended(secs=15):
+    deadline = time.time() + secs
+    while (_s299_win.process is not None
+           and _s299_win.process.state() != scaffold.QProcess.ProcessState.NotRunning
+           and time.time() < deadline):
+        app.processEvents()
+        time.sleep(0.05)
+    for _ in range(10):
+        app.processEvents()
+
+
+def _s299_beating(beat):
+    if not beat.exists():
+        return None
+    time.sleep(0.5)
+    before = beat.stat().st_size
+    time.sleep(1.0)
+    return beat.stat().st_size > before
+
+
+try:
+    if not _s299_supported:
+        print("  SKIP: 299: needs Qt 6.7+ (QProcess.UnixProcessFlag.CreateNewSession) on Linux and macOS")
+    else:
+        # 299a: Stop
+        _s299_beat = _s299_start("stop")
+        _s299_alive = _s299_beating(_s299_beat)
+        if sys.platform != "win32" and _s299_win.process is not None:
+            _s299_pid = _s299_win.process.processId()
+            check(os.getsid(_s299_pid) == _s299_pid,
+                  f"299a: the tool leads its own session (pid {_s299_pid}, sid {os.getsid(_s299_pid)})")
+        _s299_win._on_run_stop()
+        _s299_wait_ended()
+        check(_s299_alive is True and _s299_beating(_s299_beat) is False,
+              f"299a: Stop ends the grandchild too (running before Stop: {_s299_alive})")
+
+        # 299b: the run's timeout
+        _s299_win._timeout_override = 3
+        try:
+            _s299_beat = _s299_start("timeout")
+            _s299_alive = _s299_beating(_s299_beat)
+            _s299_wait_ended(20)
+        finally:
+            _s299_win._timeout_override = None
+        check(_s299_alive is True and _s299_win._timed_out is True and _s299_beating(_s299_beat) is False,
+              f"299b: a timeout ends the grandchild too (running before: {_s299_alive}, "
+              f"timed out: {_s299_win._timed_out})")
+
+        # 299c: teardown (closing the window, loading another tool)
+        _s299_beat = _s299_start("teardown")
+        _s299_alive = _s299_beating(_s299_beat)
+        _s299_win._teardown_process()
+        check(_s299_alive is True and _s299_beating(_s299_beat) is False,
+              f"299c: teardown ends the grandchild too (running before: {_s299_alive})")
+finally:
+    try:
+        _s299_win._teardown_process()
+    except RuntimeError:
+        pass
+    for _s299_pf in _s299_pidfiles:  # a grandchild that survived must not outlive the suite
+        try:
+            os.kill(int(_s299_pf.read_text()), signal.SIGTERM if sys.platform == "win32" else signal.SIGKILL)
+        except (OSError, ValueError):
+            pass
+    _s299_win.close()
+    _s299_win.deleteLater()
+    app.processEvents()
+    time.sleep(0.3)
+    shutil.rmtree(_s299_dir, ignore_errors=True)
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
