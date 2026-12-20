@@ -6610,6 +6610,17 @@ class CascadeHeadlessRunner:
             )
             return 1
 
+        # The loader keeps only the first CASCADE_MAX_SLOTS steps and says so in
+        # the status bar, which no one sees here: a partial run would look complete.
+        steps = data.get("steps")
+        if isinstance(steps, list) and len(steps) > CASCADE_MAX_SLOTS:
+            print(
+                f"scaffold: cascade has {len(steps)} steps; "
+                f"Scaffold runs at most {CASCADE_MAX_SLOTS}",
+                file=sys.stderr,
+            )
+            return 1
+
         try:
             _, cascade_vars = dock._parse_cascade_data(data)
         except ValueError as exc:
