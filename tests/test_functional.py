@@ -39962,6 +39962,71 @@ finally:
     shutil.rmtree(_s294_dir, ignore_errors=True)
 
 # =====================================================================
+# Section 295 — integer presets past the 32-bit spinbox limit
+# =====================================================================
+# QSpinBox holds a 32-bit int. With no schema bound to clamp to first,
+# _set_field_value handed 2**31 straight to setValue, which raised an
+# OverflowError with an empty message: loading the preset crashed with no
+# dialog, and a cascade step said "failed to start:" with no reason. Below
+# the field's lowest value a null default must not land on the "unset"
+# sentinel, or the flag silently drops out of the command. Fix: 2bc458b.
+print("\n=== SECTION 295: integer presets past the 32-bit spinbox limit ===")
+_s295_dir = Path(tempfile.mkdtemp(prefix="s295_"))
+
+
+def _s295_int_arg(flag, default):
+    return {"name": flag, "flag": flag, "type": "integer", "description": "", "required": False,
+            "default": default, "choices": None, "group": None, "depends_on": None,
+            "repeatable": False, "separator": "space", "positional": False, "short_flag": None,
+            "validation": None, "examples": None, "display_group": None, "min": None,
+            "max": None, "deprecated": None, "dangerous": False}
+
+
+_s295_tool = _s295_dir / "s295.json"
+_s295_tool.write_text(json.dumps(scaffold.normalize_tool({
+    "_format": "scaffold_schema", "tool": "s295", "binary": sys.executable, "description": "d",
+    "elevated": None, "subcommands": None,
+    "arguments": [_s295_int_arg("--n", 0), _s295_int_arg("--u", None)]})), encoding="utf-8")
+_s295_preset = _s295_dir / "s295_preset.json"
+_s295_preset.write_text(json.dumps({"_format": "scaffold_preset", "_tool": "s295",
+                                    "_subcommand": None, "--n": 2**31}), encoding="utf-8")
+_s295_win = scaffold.MainWindow()
+try:
+    _s295_win._load_tool_path(str(_s295_tool))
+    app.processEvents()
+    _s295_n = _s295_win.form.fields[("__global__", "--n")]["widget"]
+    _s295_u = _s295_win.form.fields[("__global__", "--u")]["widget"]
+
+    # 295a: the preset loads and the value lands on the field's highest value, with a warning
+    _s295_exc = None
+    with _patch_stderr() as _s295_buf:
+        try:
+            _s295_win._apply_preset_from_path(str(_s295_preset))
+        except Exception as e:  # noqa: BLE001 — any escape is the bug
+            _s295_exc = e
+    app.processEvents()
+    _s295_err = _s295_buf.getvalue()
+    check(_s295_exc is None and _s295_n.value() == _s295_n.maximum(),
+          f"295a: a 2**31 preset loads and sets the highest value "
+          f"(exc={_s295_exc!r}, value={_s295_n.value()}, max={_s295_n.maximum()})")
+    check("[preset] value out of range for --n" in _s295_err and "preset=2147483648" in _s295_err
+          and f"clamped to {_s295_n.maximum()}" in _s295_err,
+          f"295a: the change is reported on stderr ({_s295_err!r})")
+
+    # 295b: far below the range a null default lands on its lowest real value, not "unset"
+    with _patch_stderr() as _s295_buf2:
+        _s295_win.form._set_field_value(("__global__", "--u"), -2**31 - 5)
+    _s295_cmd = _s295_win.form.build_command()[0]
+    check(_s295_u.value() == _s295_u.minimum() + 1 and "--u" in _s295_cmd,
+          f"295b: -2**31-5 sets the lowest real value and keeps --u "
+          f"(value={_s295_u.value()}, min={_s295_u.minimum()}, cmd={_s295_cmd})")
+finally:
+    _s295_win.close()
+    _s295_win.deleteLater()
+    app.processEvents()
+    shutil.rmtree(_s295_dir, ignore_errors=True)
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
