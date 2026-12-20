@@ -1322,12 +1322,11 @@ def get_elevation_command(cmd_list: list[str]) -> tuple[list[str], str | None]:
     """
     tool = _find_elevation_tool()
     if tool:
-        # pkexec(1) documents `--` as the options terminator between itself
-        # and the target command. validate_tool already rejects a binary
-        # starting with `-`; the `--` is defense in depth against one like
-        # "--user" being parsed as a pkexec option. gsudo (win32) is excluded —
-        # older gsudo versions reject `--` and the convention does not apply.
-        return ([tool] if sys.platform == "win32" else [tool, "--"]) + cmd_list, None
+        # No `--` after the tool: pkexec takes the first argument that isn't
+        # one of its options as the program, so `pkexec -- nmap` looks for a
+        # program named "--". validate_tool rejects a binary starting with
+        # `-`, so the tool's name can't be read as a pkexec or gsudo option.
+        return [tool] + cmd_list, None
 
     if sys.platform == "win32":
         return cmd_list, (
