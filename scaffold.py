@@ -12274,6 +12274,7 @@ class MainWindow(QMainWindow):
         self._run_line_count = 0
         self._reset_stream_decoders()
         self._elevated_run = False
+        self._own_session = False
         self._run_start_time: float | None = None
         self._force_kill_timer = QTimer(self)
         self._force_kill_timer.setSingleShot(True)
@@ -14623,14 +14624,40 @@ class MainWindow(QMainWindow):
             return
         self._killed = True
         self._timeout_timer.stop()
-        self.process.terminate()  # SIGTERM — pkexec can forward this
+        self._signal_tool(force=False)
         self._force_kill_timer.start()
 
     def _on_force_kill(self) -> None:
         """Escalate to SIGKILL if the process did not exit after SIGTERM."""
         if not self.process or self.process.state() == QProcess.ProcessState.NotRunning:
             return
-        self.process.kill()
+        self._signal_tool(force=True)
+
+    def _signal_tool(self, force: bool) -> None:
+        """Stop (or with force, kill) the running tool and what it started.
+
+        On Linux and macOS a tool started in its own session leads a process
+        group, and killpg reaches all of it. On Windows the force kill ends
+        the process tree with taskkill /T; the polite stop there is a
+        WM_CLOSE that console tools ignore, so the tree goes with the kill.
+        """
+        assert self.process is not None
+        pid = self.process.processId()
+        if sys.platform == "win32":
+            if force and pid:
+                taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                                        "System32", "taskkill.exe")
+                QProcess.execute(taskkill, ["/T", "/F", "/PID", str(pid)])
+        elif self._own_session and pid:
+            try:
+                os.killpg(pid, signal.SIGKILL if force else signal.SIGTERM)
+                return
+            except OSError:
+                pass  # no group left to signal; fall back to the tool alone
+        if force:
+            self.process.kill()
+        else:
+            self.process.terminate()  # SIGTERM — pkexec can forward this
 
     def _teardown_process(self) -> None:
         """Synchronous full teardown of the current QProcess.
@@ -14658,9 +14685,9 @@ class MainWindow(QMainWindow):
                 pass
         # Terminate → wait → kill → wait.
         if self.process.state() != QProcess.ProcessState.NotRunning:
-            self.process.terminate()
+            self._signal_tool(force=False)
             if not self.process.waitForFinished(2000):
-                self.process.kill()
+                self._signal_tool(force=True)
                 self.process.waitForFinished(1000)
         # Remove from Qt parent-child tree so it cannot linger as a child
         # of MainWindow, then schedule C++ destruction.
@@ -14803,6 +14830,19 @@ class MainWindow(QMainWindow):
         # that reads stdin when no input file is given (jq, mlr, openssl dgst)
         # waits until the timeout; the null device gives it end-of-input instead.
         self.process.setStandardInputFile(QProcess.nullDevice())
+        # What the tool starts (an rg --pre script, an ssh ProxyCommand) would
+        # outlive Stop if only the tool were signalled; in its own session it
+        # leads a process group that Stop signals whole (Qt 6.7+). Not for
+        # elevated runs: their children run as root, out of reach of the group
+        # signal, and pkexec may need the terminal to ask for a password.
+        # Looked up by name: both exist only on Unix, and the flag only in Qt 6.7+.
+        self._own_session = False
+        if sys.platform != "win32" and not self._elevated_run:
+            set_params = getattr(self.process, "setUnixProcessParameters", None)
+            new_session = getattr(getattr(QProcess, "UnixProcessFlag", None), "CreateNewSession", None)
+            if set_params is not None and new_session is not None:
+                set_params(new_session)
+                self._own_session = True
         self.process.readyReadStandardOutput.connect(self._on_stdout_ready)
         self.process.readyReadStandardError.connect(self._on_stderr_ready)
         self.process.finished.connect(self._on_finished)
