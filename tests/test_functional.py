@@ -24527,8 +24527,9 @@ print("\n=== SECTION 185: _set_field_value warns on integer/float range clamp (F
 # T3 — in-range integer → NO warning (regression guard for the 99% case).
 # T4 — below-range float → warning, widget clamped to 0.0.
 # T5 — above-range float → warning, widget clamped to 10.0.
-# T6 — NaN float → non-finite warning (distinct message, not range-warning).
-# T7 — inf float → non-finite warning.
+# T6 — NaN float → invalid-value warning, widget falls back to the default.
+# T7 — inf and -inf floats → invalid-value warning, default (-inf used to
+#      land on the unset sentinel and drop the flag).
 # T8 — integer with neither min nor max → NO warning at any magnitude
 #      (schema declined to declare bounds).
 # T9 — sentinel widget (min=1, default=None) with preset=0 → warning using
@@ -24669,36 +24670,42 @@ check(
 
 
 # ---------------------------------------------------------------
-# T6 — NaN float → non-finite warning (distinct from range warning)
+# T6 — NaN float → invalid-value warning, falls back to the default
 # ---------------------------------------------------------------
-print("\n--- T6: NaN float → non-finite warning ---")
+print("\n--- T6: NaN float → invalid value, default ---")
 with _patch_stderr() as _s185_t6_buf:
     _s185_form._set_field_value(_s185_float_key, float("nan"))
+_s185_t6_val = _s185_form.fields[_s185_float_key]["widget"].value()
 _s185_t6_err = _s185_t6_buf.getvalue()
 check(
-    "[preset] non-finite value for --rate" in _s185_t6_err
+    _s185_t6_val == 5.0
+    and "[preset] invalid value for --rate" in _s185_t6_err
     and "preset=nan" in _s185_t6_err
-    and "coerced to" in _s185_t6_err
+    and "using the default" in _s185_t6_err
     and "value out of range" not in _s185_t6_err,
-    f"T6: NaN emits non-finite warning, not range warning "
-    f"(stderr={_s185_t6_err!r})",
+    f"T6: NaN is an invalid value and the default 5.0 applies "
+    f"(widget={_s185_t6_val}, stderr={_s185_t6_err!r})",
 )
 
 
 # ---------------------------------------------------------------
-# T7 — inf float → non-finite warning
+# T7 — inf and -inf floats → invalid-value warning, default
 # ---------------------------------------------------------------
-print("\n--- T7: inf float → non-finite warning ---")
-with _patch_stderr() as _s185_t7_buf:
-    _s185_form._set_field_value(_s185_float_key, float("inf"))
-_s185_t7_err = _s185_t7_buf.getvalue()
-check(
-    "[preset] non-finite value for --rate" in _s185_t7_err
-    and "preset=inf" in _s185_t7_err
-    and "coerced to" in _s185_t7_err,
-    f"T7: inf emits non-finite warning "
-    f"(stderr={_s185_t7_err!r})",
-)
+print("\n--- T7: inf and -inf floats → invalid value, default ---")
+for _s185_t7_in, _s185_t7_txt in ((float("inf"), "preset=inf"), (float("-inf"), "preset=-inf")):
+    _s185_form._set_field_value(_s185_float_key, 3.0)
+    with _patch_stderr() as _s185_t7_buf:
+        _s185_form._set_field_value(_s185_float_key, _s185_t7_in)
+    _s185_t7_val = _s185_form.fields[_s185_float_key]["widget"].value()
+    _s185_t7_err = _s185_t7_buf.getvalue()
+    check(
+        _s185_t7_val == 5.0
+        and "[preset] invalid value for --rate" in _s185_t7_err
+        and _s185_t7_txt in _s185_t7_err
+        and "using the default" in _s185_t7_err,
+        f"T7: {_s185_t7_in} is an invalid value and the default 5.0 applies "
+        f"(widget={_s185_t7_val}, stderr={_s185_t7_err!r})",
+    )
 
 _s185_win.close()
 _s185_win.deleteLater()
