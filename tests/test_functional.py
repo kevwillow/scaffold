@@ -40333,6 +40333,131 @@ finally:
     shutil.rmtree(_s299_dir, ignore_errors=True)
 
 # =====================================================================
+# Section 300 — a hang-up, Ctrl+C or SIGTERM stops the tool before Scaffold exits
+# =====================================================================
+# Since the tool runs in its own session (section 299), closing the terminal
+# Scaffold was started from, Ctrl+C there or a kill no longer reached the
+# tool: Scaffold died and the tool kept running. Scaffold now catches SIGHUP,
+# SIGINT and SIGTERM, stops the tool, then quits; --run-cascade treats
+# SIGHUP and SIGTERM like Ctrl+C and exits 128 + the signal number. Each case
+# starts a real Scaffold in a child process (the GUI through main(), or
+# --run-cascade), waits for the tool's grandchild heartbeat, signals
+# Scaffold alone, and checks the exit code and that the heartbeat stopped.
+# Fix: 5516426.
+import signal
+import subprocess
+print("\n=== SECTION 300: a hang-up, Ctrl+C or SIGTERM stops the tool before Scaffold exits ===")
+_s300_dir = Path(tempfile.mkdtemp(prefix="s300_"))
+_s300_pidfiles = []
+_s300_procs = []
+_s300_env = dict(os.environ, QT_QPA_PLATFORM="offscreen",
+                 SCAFFOLD_SETTINGS_FILE=str(_s300_dir / "child.ini"))
+
+
+def _s300_tool(tag):
+    beat, pidf = _s300_dir / f"{tag}.beat", _s300_dir / f"{tag}.pid"
+    gc = _s300_dir / f"{tag}_gc.py"
+    gc.write_text(
+        "import os, time\n"
+        f"open({str(pidf)!r}, 'w').write(str(os.getpid()))\n"
+        "end = time.time() + 60\n"
+        "while time.time() < end:\n"
+        f"    open({str(beat)!r}, 'a').write('.')\n"
+        "    time.sleep(0.1)\n", encoding="utf-8")
+    schema = _s300_dir / f"{tag}.json"
+    schema.write_text(json.dumps({
+        "_format": "scaffold_schema", "tool": f"s300_{tag}", "binary": sys.executable, "description": "d",
+        "arguments": [{"name": "Code", "flag": "-c", "type": "string", "required": False,
+                       "default": f"import subprocess, sys, time; "
+                                  f"subprocess.Popen([sys.executable, {str(gc)!r}]); time.sleep(60)"}]}),
+        encoding="utf-8")
+    _s300_pidfiles.append(pidf)
+    return schema, beat
+
+
+def _s300_gui_argv(tag, schema):
+    script = _s300_dir / f"{tag}_gui.py"
+    script.write_text(
+        "import sys\n"
+        f"sys.path.insert(0, {str(_ROOT)!r})\n"
+        "import scaffold\n"
+        "from PySide6.QtCore import QTimer\n"
+        "scaffold.MainWindow._suppress_welcome_dialog = True\n"
+        "_show = scaffold.MainWindow.show\n"
+        "def _show_and_run(self):\n"
+        "    _show(self)\n"
+        "    QTimer.singleShot(0, self._on_run_stop)\n"
+        "scaffold.MainWindow.show = _show_and_run\n"
+        f"sys.argv = ['scaffold', {str(schema)!r}]\n"
+        "scaffold.main()\n", encoding="utf-8")
+    return [sys.executable, str(script)]
+
+
+def _s300_cascade_argv(tag, schema):
+    cascade = _s300_dir / f"{tag}_cascade.json"
+    cascade.write_text(json.dumps({
+        "_format": "scaffold_cascade", "name": tag, "description": "t", "loop_mode": False,
+        "stop_on_error": True, "steps": [{"tool": str(schema)}], "variables": []}), encoding="utf-8")
+    return [sys.executable, str(_ROOT / "scaffold.py"), "--run-cascade", str(cascade)]
+
+
+def _s300_beating(beat):
+    if not beat.exists():
+        return None
+    time.sleep(0.5)
+    before = beat.stat().st_size
+    time.sleep(1.0)
+    return beat.stat().st_size > before
+
+
+def _s300_case(label, tag, make_argv, signame, want_rc):
+    schema, beat = _s300_tool(tag)
+    err_path = _s300_dir / f"{tag}.err"
+    with open(err_path, "w", encoding="utf-8") as err:
+        proc = subprocess.Popen(make_argv(tag, schema), env=_s300_env,
+                                stdout=subprocess.DEVNULL, stderr=err)
+    _s300_procs.append(proc)
+    deadline = time.time() + 60
+    while not beat.exists() and proc.poll() is None and time.time() < deadline:
+        time.sleep(0.1)
+    alive = _s300_beating(beat)
+    if proc.poll() is None:
+        proc.send_signal(getattr(signal, signame))
+    try:
+        rc = proc.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        rc = "still running 20 s after the signal"
+    tail = err_path.read_text(encoding="utf-8", errors="replace").strip()[-300:]
+    check(rc == want_rc, f"{label}: {signame} ends Scaffold with exit code {want_rc} (got {rc}; stderr {tail!r})")
+    check(alive is True and _s300_beating(beat) is False,
+          f"{label}: {signame} stops the tool's grandchild too (running before the signal: {alive})")
+
+
+try:
+    if sys.platform == "win32" or not hasattr(
+            getattr(scaffold.QProcess, "UnixProcessFlag", None), "CreateNewSession"):
+        print("  SKIP: 300: Linux and macOS with Qt 6.7+ only (the tool's own session)")
+    else:
+        _s300_case("300a", "gui_hup", _s300_gui_argv, "SIGHUP", 0)
+        _s300_case("300b", "gui_int", _s300_gui_argv, "SIGINT", 0)
+        _s300_case("300c", "gui_term", _s300_gui_argv, "SIGTERM", 0)
+        _s300_case("300d", "run_hup", _s300_cascade_argv, "SIGHUP", 129)
+        _s300_case("300e", "run_term", _s300_cascade_argv, "SIGTERM", 143)
+finally:
+    for _s300_p in _s300_procs:
+        if _s300_p.poll() is None:
+            _s300_p.kill()
+            _s300_p.wait()
+    for _s300_pf in _s300_pidfiles:  # a grandchild that survived must not outlive the suite
+        try:
+            os.kill(int(_s300_pf.read_text()), signal.SIGKILL)
+        except (OSError, ValueError):
+            pass
+    shutil.rmtree(_s300_dir, ignore_errors=True)
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
