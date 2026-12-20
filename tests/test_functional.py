@@ -29057,7 +29057,7 @@ def _s209_make_tool(name, default_code):
     data = {
         "_format": "scaffold_schema",
         "tool": name,
-        "binary": "python",
+        "binary": sys.executable,
         "description": f"Test tool {name}",
         "arguments": [
             {"name": "Code", "flag": "-c", "type": "string",
@@ -29622,7 +29622,7 @@ def _s210_make_tool(name, default_code):
     data = {
         "_format": "scaffold_schema",
         "tool": name,
-        "binary": "python",
+        "binary": sys.executable,
         "description": f"Test tool {name}",
         "arguments": [
             {"name": "Code", "flag": "-c", "type": "string",
@@ -30455,7 +30455,7 @@ scaffold.MainWindow._suppress_welcome_dialog = True
 def _s213_make_tool(name, code):
     p = _s213_tmp / f"{name}.json"
     p.write_text(json.dumps({
-        "_format": "scaffold_schema", "tool": name, "binary": "python",
+        "_format": "scaffold_schema", "tool": name, "binary": sys.executable,
         "description": "s213 tool",
         "arguments": [
             {"name": "Code", "flag": "-c", "type": "string", "required": False, "default": code},
@@ -30615,9 +30615,9 @@ def _s214_force_idle(dock):
 
 
 _s214_bad = _s214_make_tool("tool_s214_bad", "___nonexistent_binary_214___")
-_s214_ok_a = _s214_make_tool("tool_s214_ok_a", "python", "pass")
-_s214_ok_b = _s214_make_tool("tool_s214_ok_b", "python", "pass")
-_s214_ok_c = _s214_make_tool("tool_s214_ok_c", "python", "pass")
+_s214_ok_a = _s214_make_tool("tool_s214_ok_a", sys.executable, "pass")
+_s214_ok_b = _s214_make_tool("tool_s214_ok_b", sys.executable, "pass")
+_s214_ok_c = _s214_make_tool("tool_s214_ok_c", sys.executable, "pass")
 
 scaffold._create_settings().remove("cascade")
 _s214_win = scaffold.MainWindow()
@@ -32655,7 +32655,7 @@ print("\n--- Section 234: Headless --run-cascade leaves per-tool history alone -
 _s234_dir = Path(tempfile.mkdtemp(prefix="s234_"))
 _s234_tool = _s234_dir / "hist234.json"
 _s234_tool.write_text(json.dumps({
-    "_format": "scaffold_schema", "tool": "hist234", "binary": "python",
+    "_format": "scaffold_schema", "tool": "hist234", "binary": sys.executable,
     "description": "t",
     "arguments": [{"name": "Code", "flag": "-c", "type": "string",
                    "required": False, "default": "print('ok')"}],
