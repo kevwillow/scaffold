@@ -104,6 +104,7 @@ def _capture_tail(kept: str, text: str) -> str:
 
 
 MAX_REGEX_SECONDS = 2.0  # per-regex wall-clock budget
+REGEX_WORKER_START_SECONDS = 15.0  # how long a new regex worker may take to start
 # A group that ends in a quantifier (+ * ? or {..}), also through one inner
 # group, and is itself repeated open-endedly (+ * or {n,}), e.g. (a+)+,
 # (\w+\s?)*, ((a+))+, (a+){2,}, ((a)+)+. A group ending in a literal, like
@@ -8736,6 +8737,11 @@ def _regex_worker_entry(pattern: str, stream: str, group: int) -> tuple[bool, st
     return (True, value, "")
 
 
+def _regex_worker_ready() -> bool:
+    """A no-op task: it returns once the regex worker has started."""
+    return True
+
+
 _regex_pool = None
 _regex_pool_lock = threading.Lock()
 
@@ -8791,6 +8797,22 @@ def _get_regex_pool():
                         main_mod.__file__ = saved_file
                     except (AttributeError, RuntimeError):
                         pass
+            if _regex_pool is not None:
+                # The worker imports scaffold and PySide6 before it takes a
+                # task (~0.7s, seconds on a busy machine). Wait for that here,
+                # or it counts against the first regex's MAX_REGEX_SECONDS.
+                try:
+                    _regex_pool.apply_async(_regex_worker_ready).get(
+                        timeout=REGEX_WORKER_START_SECONDS)
+                # broadly defensive — a worker that fails to import is respawned, so this times out; any other error means the same: no usable worker.
+                except Exception as _start_exc:
+                    try:
+                        _regex_pool.terminate()
+                    except (OSError, RuntimeError):
+                        pass
+                    _regex_pool = None
+                    print(f"[scaffold] regex pool unavailable: the worker didn't start "
+                          f"({_start_exc!r})", file=sys.stderr)
         return _regex_pool
 
 
