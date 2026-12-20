@@ -3173,42 +3173,37 @@ class ToolForm(QWidget):
                 try:
                     fnumeric = float(value)
                 except (ValueError, TypeError):
+                    fnumeric = math.nan
+                # NaN and inf have no place in the range: Qt put NaN on the
+                # maximum and -inf on the "unset" sentinel, dropping the flag.
+                if not math.isfinite(fnumeric):
                     print(f"[preset] invalid value for {arg['flag']}: "
                           f"preset={value!r}, using the default", file=sys.stderr)
                     value = None
             if value is not None:
                 numeric = fnumeric
-                if math.isnan(numeric) or math.isinf(numeric):
-                    w.setValue(numeric)
+                schema_min = arg.get("min")
+                schema_max = arg.get("max")
+                out_of_range = (
+                    (schema_min is not None and numeric < schema_min)
+                    or (schema_max is not None and numeric > schema_max)
+                )
+                ftarget = float(numeric)
+                if schema_min is not None:
+                    ftarget = max(ftarget, float(schema_min))
+                if schema_max is not None:
+                    ftarget = min(ftarget, float(schema_max))
+                w.setValue(ftarget)
+                if out_of_range:
                     clamped = w.value()
+                    lo = schema_min if schema_min is not None else "*"
+                    hi = schema_max if schema_max is not None else "*"
                     print(
-                        f"[preset] non-finite value for {arg['flag']}: "
-                        f"preset={numeric} coerced to {clamped}",
+                        f"[preset] value out of range for {arg['flag']}: "
+                        f"preset={numeric} clamped to {clamped} "
+                        f"(schema range: {lo}..{hi})",
                         file=sys.stderr,
                     )
-                else:
-                    schema_min = arg.get("min")
-                    schema_max = arg.get("max")
-                    out_of_range = (
-                        (schema_min is not None and numeric < schema_min)
-                        or (schema_max is not None and numeric > schema_max)
-                    )
-                    ftarget = float(numeric)
-                    if schema_min is not None:
-                        ftarget = max(ftarget, float(schema_min))
-                    if schema_max is not None:
-                        ftarget = min(ftarget, float(schema_max))
-                    w.setValue(ftarget)
-                    if out_of_range:
-                        clamped = w.value()
-                        lo = schema_min if schema_min is not None else "*"
-                        hi = schema_max if schema_max is not None else "*"
-                        print(
-                            f"[preset] value out of range for {arg['flag']}: "
-                            f"preset={numeric} clamped to {clamped} "
-                            f"(schema range: {lo}..{hi})",
-                            file=sys.stderr,
-                        )
             elif arg["default"] is not None:
                 w.setValue(float(arg["default"]))
             else:
