@@ -37,3 +37,9 @@ os.makedirs(_tmp)
 for _var in ("TMPDIR", "TEMP", "TMP"):
     os.environ[_var] = _tmp
 tempfile.tempdir = _tmp
+
+# Scaffold refuses a recovery file that others can write (it writes its own
+# 0600). Tests plant recovery files with plain writes, which a 002 umask
+# (Ubuntu's default) makes group-writable, so pin 022.
+if os.name == "posix":
+    os.umask(0o022)
