@@ -40510,6 +40510,34 @@ app.processEvents()
 shutil.rmtree(_s301_dir, ignore_errors=True)
 
 # =====================================================================
+# Section 302 — a new regex worker's start-up isn't charged to the first regex
+# =====================================================================
+# Regression test for ea94f5c.
+# The regex worker is a spawned process that imports scaffold and PySide6
+# before it takes a task: 0.72-0.78 s measured on Windows, seconds on a
+# loaded machine. That start-up counted against the first regex's
+# MAX_REGEX_SECONDS, so on a busy machine the first validation pattern was
+# dropped (invalid input accepted) and the first capture failed with
+# "timeout", and again after every timeout, which replaces the worker.
+# Each check gives a new worker's first regex 0.3 s: far above a regex's
+# own few milliseconds, below the worker's start-up.
+print("\n--- Section 302: a new regex worker's start-up isn't charged to the first regex ---")
+
+scaffold._reset_regex_pool()
+try:
+    _s302_res = scaffold._bounded_regex_search(r"(\d+)", "abc 123", 1, timeout=0.3)
+    check(_s302_res == (True, "123", ""),
+          f"302a: a new worker's first regex gets its whole budget (got {_s302_res!r})")
+    _s302_slow = scaffold._bounded_regex_search(r"(a+)+$", "a" * 32 + "b", 0, timeout=0.3)
+    check(_s302_slow[2] == "timeout",
+          f"302b: a catastrophic regex still times out (got {_s302_slow!r})")
+    _s302_res = scaffold._bounded_regex_search(r"(\d+)", "abc 456", 1, timeout=0.3)
+    check(_s302_res == (True, "456", ""),
+          f"302c: the worker that replaces a timed-out one gets its whole budget too (got {_s302_res!r})")
+finally:
+    scaffold._reset_regex_pool()
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
