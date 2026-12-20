@@ -242,6 +242,7 @@ MIN_WINDOW_HEIGHT = 400
 
 # Output panel limits
 OUTPUT_MAX_BLOCKS = 10000       # Max lines kept in the output panel
+OUTPUT_MAX_LINE_CHARS = 10000   # Longer lines are broken up in the output panel
 OUTPUT_FLUSH_MS = 100           # Milliseconds between output buffer flushes
 OUTPUT_BUFFER_MAX_BYTES = 50 * 1024 * 1024  # 50 MB soft cap on _output_buffer
 OUTPUT_MIN_HEIGHT = 80          # Minimum output panel height (pixels)
@@ -14877,7 +14878,7 @@ class MainWindow(QMainWindow):
         first = self._output_end_mark()
         for entry in self._output_buffer:
             text, color = entry
-            text = _ANSI_RE.sub('', text)
+            text = self._break_long_lines(_ANSI_RE.sub('', text))
             fmt = QTextCharFormat()
             fmt.setForeground(QColor(color))
             start = self._output_end_mark()
@@ -14890,6 +14891,26 @@ class MainWindow(QMainWindow):
             self._filter_output_lines(self.output.document().findBlock(first.position()))
         self.output.ensureCursorVisible()
         self._update_output_search_visibility()
+
+    def _break_long_lines(self, text: str) -> str:
+        """Break lines longer than OUTPUT_MAX_LINE_CHARS for the output panel.
+
+        Qt lays a line out again whenever text is added to it, so one endless
+        line (minified JSON, a progress bar redrawn with \\r) made each flush
+        slower than the last until the window froze. Captures and headless
+        runs read the raw stream, not the panel.
+        """
+        limit = OUTPUT_MAX_LINE_CHARS
+        col = self.output.document().lastBlock().length() - 1
+        if col + len(text) <= limit:
+            return text
+        lines = text.split("\n")
+        for i, line in enumerate(lines):
+            room = max(0, limit - col) if i == 0 else limit
+            if len(line) > room:
+                lines[i] = "\n".join(
+                    [line[:room]] + [line[j:j + limit] for j in range(room, len(line), limit)])
+        return "\n".join(lines)
 
     def _output_end_mark(self) -> QTextCursor:
         """A cursor at the end of the output that marks where text added next starts.
