@@ -40156,6 +40156,60 @@ finally:
     shutil.rmtree(_s297_dir, ignore_errors=True)
 
 # =====================================================================
+# Section 298 — one very long line in the output panel
+# =====================================================================
+# QPlainTextEdit capped how many lines the panel keeps but not how long one
+# can get, and Qt lays a line out again every time text is added to it. One
+# endless line (jq --compact-output, a progress bar redrawn with \r) made
+# each 100 ms flush slower than the last: 600 KB froze the window for
+# minutes. The panel now breaks lines at OUTPUT_MAX_LINE_CHARS. Fix: d054a78.
+print("\n=== SECTION 298: one very long line in the output panel ===")
+_s298_limit = getattr(scaffold, "OUTPUT_MAX_LINE_CHARS", 10_000)
+_s298_dir = Path(tempfile.mkdtemp(prefix="s298_"))
+_s298_tool = _s298_dir / "s298.json"
+_s298_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s298", "binary": sys.executable, "description": "d",
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string"}]}), encoding="utf-8")
+_s298_win = scaffold.MainWindow()
+
+
+def _s298_feed(*chunks):
+    _s298_win._clear_output()
+    for chunk in chunks:
+        _s298_win._append_to_buffer(chunk, scaffold.OUTPUT_FG)
+        _s298_win._flush_output()
+    doc = _s298_win.output.document()
+    return [doc.findBlockByNumber(n).length() - 1 for n in range(doc.blockCount())]
+
+
+try:
+    _s298_win._load_tool_path(str(_s298_tool))
+    app.processEvents()
+
+    # 298a: a line three times the limit, in four flushes, becomes three panel lines
+    _s298_text = ("0123456789" * (3 * _s298_limit // 10 + 1))[:3 * _s298_limit]
+    _s298_lens = _s298_feed(*(_s298_text[i:i + 7_500] for i in range(0, len(_s298_text), 7_500)))
+    check(_s298_lens == [_s298_limit] * 3
+          and _s298_win.output.toPlainText().replace("\n", "") == _s298_text,
+          f"298a: a {len(_s298_text)}-character line shows as lines of {_s298_limit} with nothing lost "
+          f"(line lengths {_s298_lens[:5]}{'...' if len(_s298_lens) > 5 else ''})")
+
+    # 298b: the break counts what earlier flushes left on the line
+    _s298_lens = _s298_feed("a" * 6_000, "b" * 6_000)
+    check(_s298_lens == [_s298_limit, 12_000 - _s298_limit],
+          f"298b: 6000 + 6000 characters break at {_s298_limit} across flushes ({_s298_lens})")
+
+    # 298c: a line exactly at the limit, and ordinary lines, are left alone
+    _s298_lens = _s298_feed("x" * _s298_limit + "\nshort\n")
+    check(_s298_lens == [_s298_limit, 5, 0],
+          f"298c: a line of exactly {_s298_limit} and a short line stay as they are ({_s298_lens})")
+finally:
+    _s298_win.close()
+    _s298_win.deleteLater()
+    app.processEvents()
+    shutil.rmtree(_s298_dir, ignore_errors=True)
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
