@@ -1358,7 +1358,7 @@ def _elevation_label():
 # GUI renderer
 # ---------------------------------------------------------------------------
 
-from PySide6.QtCore import QEvent, QEventLoop, QPoint, QProcess, QRect, QProcessEnvironment, QSettings, QStandardPaths, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QEventLoop, QPoint, QProcess, QRect, QProcessEnvironment, QSettings, QSocketNotifier, QStandardPaths, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import QAction, QActionGroup, QColor, QCursor, QDragEnterEvent, QDropEvent, QFont, QFontMetrics, QImage, QKeySequence, QPainter, QPalette, QPen, QPolygon, QShortcut, QTextCharFormat, QTextCursor  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget, QDoubleSpinBox, QFileDialog,
@@ -6521,6 +6521,7 @@ class CascadeHeadlessRunner:
         self._aborted = False
         self._abort_reason: str | None = None
         self._sigint = False
+        self._stop_signum = int(signal.SIGINT)
         self._has_nonzero_exit = False
         self._cascade_name = ""
         self._cascade_stop_on_error = False
@@ -6672,12 +6673,19 @@ class CascadeHeadlessRunner:
         dock.run_folder_edit.setText(self.run_folder or "")
         dock.run_folder_numbered_cb.setChecked(self.number_runs)
 
-        old_sigint = None
-        try:
-            old_sigint = signal.signal(signal.SIGINT, self._on_sigint)
-        # signal.signal raises ValueError if not in main thread; OSError on some platforms.
-        except (ValueError, OSError):
-            pass
+        # A hang-up (the terminal or SSH session closing) and SIGTERM stop the
+        # run like Ctrl+C: the step's tool runs in its own session on Linux
+        # and macOS, so it no longer gets these signals itself.
+        old_handlers = {}
+        for name in ("SIGINT", "SIGHUP", "SIGTERM"):
+            signum = getattr(signal, name, None)
+            if signum is None:
+                continue
+            try:
+                old_handlers[signum] = signal.signal(signum, self._on_sigint)
+            # signal.signal raises ValueError if not in main thread; OSError on some platforms.
+            except (ValueError, OSError):
+                pass
 
         self._started_at = time.time()
 
@@ -6702,16 +6710,16 @@ class CascadeHeadlessRunner:
                 if self._sigint or self._aborted:
                     break
         finally:
-            if old_sigint is not None:
+            for signum, old in old_handlers.items():
                 try:
-                    signal.signal(signal.SIGINT, old_sigint)
-                except (ValueError, OSError):
+                    signal.signal(signum, old)
+                except (ValueError, OSError, TypeError):
                     pass
             self._finished_at = time.time()
 
         if self._sigint:
             final_status = "interrupted"
-            exit_code = 130
+            exit_code = 128 + self._stop_signum  # 130 for Ctrl+C, 129 hang-up, 143 SIGTERM
         elif self._aborted:
             final_status = "failed"
             exit_code = 1
@@ -6788,6 +6796,7 @@ class CascadeHeadlessRunner:
         # of whatever Qt callback is executing, so stopping the chain here
         # would re-enter it. _run_one_iteration stops it from the event loop.
         self._sigint = True
+        self._stop_signum = signum
 
     # -- patches -----------------------------------------------------------
 
@@ -15557,6 +15566,36 @@ def _import_schema(path: str) -> int:
     return 1
 
 
+def _stop_tool_on_quit_signals(window: "MainWindow") -> None:
+    """On a hang-up, Ctrl+C or SIGTERM, stop the running tool, then quit.
+
+    Linux and macOS start the tool in its own session (see _signal_tool),
+    so closing the terminal Scaffold was started from, Ctrl+C there or a
+    kill no longer reaches the tool. Python runs a signal handler only when
+    Qt calls back into Python: the wakeup fd's notifier wakes the event
+    loop, and the stop runs from the loop, not inside whatever code the
+    signal interrupted.
+    """
+    read_fd, write_fd = os.pipe()
+    os.set_blocking(read_fd, False)
+    os.set_blocking(write_fd, False)
+    signal.set_wakeup_fd(write_fd, warn_on_full_buffer=False)
+    for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, lambda *_: None)
+
+    def on_signal() -> None:
+        try:
+            os.read(read_fd, 64)
+        except BlockingIOError:
+            return
+        window._stop_process()
+        window.close()  # _stop_process marked the run stopped, so no prompt
+        QApplication.quit()
+
+    notifier = QSocketNotifier(read_fd, QSocketNotifier.Type.Read, window)
+    notifier.activated.connect(on_signal)
+
+
 def main() -> None:
     """Entry point: handle --help / --prompt / --validate CLI flags, then launch the GUI."""
     multiprocessing.freeze_support()
@@ -15747,6 +15786,8 @@ def main() -> None:
         # No args — show tool picker
         window = MainWindow()
 
+    if sys.platform != "win32":
+        _stop_tool_on_quit_signals(window)
     window.show()
     sys.exit(app.exec())
 
