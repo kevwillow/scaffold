@@ -3,6 +3,36 @@
 All notable changes to Scaffold are documented here.
 
 
+## [v2.17.1] — 2026-12-21
+
+A bug-fix release from a stress test of 2.17.0 on Linux. Elevated runs on Linux work again: since v2.9.9 every one failed before it asked for a password. Stop now ends the processes a tool started as well as the tool, and one very long line no longer freezes the window. Regression checks are in `test_functional.py` §185 and §295–§303.
+
+### Fixed
+
+- **Every elevated run on Linux failed, since v2.9.9.** Scaffold started `pkexec -- <tool>`, and pkexec has no `--`: it looked for a program named `--`, printed "Cannot run program --" and exited 127 before it asked for a password. Scaffold reported that as "Elevation cancelled or unavailable", so it looked like a cancelled password dialog. Section 301.
+- **The two elevation-failure messages were swapped.** pkexec exits 126 when its password dialog is dismissed and 127 when you aren't authorized or it can't run the tool. Scaffold said "helper could not execute" for the first and "cancelled or unavailable" for the second. Each now says what happened, and that the tool's own exit code can be the same. gsudo reports a cancelled UAC prompt as 999, so on Windows a 126 or 127 is now shown as the tool's own exit code. Section 303.
+- **Stop left the tool's child processes running.** Stop, a step timeout, loading another tool and closing the window signalled only the tool itself, so the processes it started, such as an `rg --pre` script or an ssh ProxyCommand, kept running. On Linux and macOS with Qt 6.7 or later, the tool now runs in its own session and Stop signals all of it; an elevated run there, or Qt 6.5 or 6.6, keeps the old behavior. On Windows, the force kill two seconds after Stop now ends the whole process tree. Section 299.
+- **Closing the terminal Scaffold was started from, Ctrl+C there or a kill left the tool running**, once the tool had its own session. Scaffold now stops the tool on SIGHUP, SIGINT and SIGTERM before it exits, and `--run-cascade` exits 129 after a hang-up and 143 after SIGTERM (130 after Ctrl+C, as before). Windows is unchanged. Section 300.
+- **One very long line froze the window.** The output panel capped how many lines it keeps but not how long one line gets: a 600 KB line took 117 s, and `jq --compact-output` on a large file froze the window for 6.5 minutes. The panel now breaks lines at 10,000 characters. Captures, the stdout tail and headless runs still read the raw output; Save Output saves what the panel shows. Section 298.
+- **A headless cascade with more than 20 steps ran only the first 20**, then said "completed" and exited 0. It now exits 1 before any step runs. The GUI still loads the first 20 and says so in the status bar. Section 296.
+- **The first regex of a session could time out on a busy machine.** The regex worker is a new process that loads Scaffold before it takes a task, and that start-up counted against the first regex's 2-second budget: a validation pattern was dropped for the session (invalid input accepted), a capture failed with "timeout", or the output filter gave up. Scaffold now waits for the worker to start, up to 15 s, before it times a regex. Section 302.
+- **An integer preset of 2³¹ or more crashed the load** with an empty message, so no dialog appeared, and a cascade step said "failed to start:" with no reason. The value now clamps to the field's limit with the usual out-of-range warning. Section 295.
+- **NaN and inf in float presets** landed on the field's maximum, or for -inf on the "unset" value, which dropped the flag. They're now invalid values and the field uses its default. Section 185 T6 and T7.
+- **A cascade with a path name over 255 bytes crashed Import and Run** on Python 3.10–3.12 on Linux and macOS. Section 297.
+
+### Changed
+
+- Started from a terminal on Linux or macOS, a tool that asks for a password on the terminal (an ssh password login, `age -p`) now fails instead of prompting there, as it already did when Scaffold was started from the desktop. The tool's own session, which lets Stop end everything it started, has no terminal.
+
+### Known limitations
+
+- Stop probably can't end an elevated run on Linux. pkexec runs the tool as root, and Scaffold, running as you, isn't allowed to signal a root process. This hasn't been tested with a real password prompt, and it isn't new in this release.
+
+### Tests
+
+- New functional sections 295–303. Section 185 T6 and T7 now expect NaN and inf to use the default, 102f1, 102f3 and 102f4 expect no `--` in a pkexec command, and 198C.4b and 199A.1–199A.4 expect the corrected elevation messages. The suites now run with a 022 umask on Linux and macOS, so the recovery tests pass under Ubuntu's default 002, and every test tool runs with `sys.executable`, so the suites pass where only `python3` exists.
+
+
 ## [v2.17.0] — 2026-12-19
 
 A release for security teams: 38 new tool schemas, the curl, nmap, hashcat, gobuster and nikto schemas brought up to date, 138 new presets and eleven security cascades. Every new tool has an official build for Windows, Linux and macOS under the same command name, so its schema, presets and cascades work the same on all three. The release also carries the v2.16.1 bug pass, which was never released on its own: a malformed schema can no longer stop Scaffold from starting, a dangerous flag typed in Additional Flags is caught, and a cascade step that can't start is refused before you're asked to confirm it. Regression checks are in `test_functional.py` §273–§283 and `test_security.py` §21–§22.
