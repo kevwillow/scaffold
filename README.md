@@ -6,7 +6,7 @@ Scaffold: Your CLI Tools, but with Buttons
 ![PySide6](https://img.shields.io/badge/GUI-PySide6-41CD52?logo=qt&logoColor=white)
 ![Single File](https://img.shields.io/badge/architecture-single%20file-blue)
 ![Lines of Code](https://img.shields.io/badge/lines-15%2C000%2B-informational)
-![Tests](https://img.shields.io/badge/tests-4%2C991%20assertions-brightgreen)
+![Tests](https://img.shields.io/badge/tests-5%2C016%20assertions-brightgreen)
 ![Test Suites](https://img.shields.io/badge/test%20suites-6-brightgreen)
 ![Bundled Tools](https://img.shields.io/badge/bundled%20tools-66%20schemas-orange)
 ![No Shell](https://img.shields.io/badge/shell%3DTrue-never-critical)
@@ -74,7 +74,7 @@ To upgrade later, run `pipx upgrade scaffold-gui` or `pip install --upgrade scaf
 To install a tagged release straight from GitHub instead:
 
 ```bash
-pipx install git+https://github.com/kevwillow/scaffold.git@v2.17.0
+pipx install git+https://github.com/kevwillow/scaffold.git@v2.17.1
 ```
 
 ### From source (for development)
@@ -378,7 +378,7 @@ The preview shows the exact command as you change fields, with the binary, flags
 
 ### Process execution
 
-Run commands right from the GUI. Output is colored, with stdout and stderr in different colors, and you get exit codes and timestamps. The output panel is searchable (Ctrl+Shift+F), and you can copy it or save it to a file. ANSI escape codes are stripped out. The filter row above the output shows only stdout or stderr, or only the lines that contain some text (case-insensitive) or match a regex. Filtered lines are hidden, not removed: clearing the filter brings them back, Save Output still writes every line, and the output search skips hidden lines. Stopping a process sends SIGTERM first and falls back to SIGKILL if it doesn't exit. Scaffold never writes to a tool's standard input: the tool gets end of input at once, as with `</dev/null`, so one that reads stdin when you give it no input file finishes instead of waiting. You can also set an auto-kill timeout per tool. When a run ends, the Output header shows how it went: the exit code (or stopped, timed out or crashed), how long it ran and how many lines it printed.
+Run commands right from the GUI. Output is colored, with stdout and stderr in different colors, and you get exit codes and timestamps. The output panel is searchable (Ctrl+Shift+F), and you can copy it or save it to a file. ANSI escape codes are stripped out. The filter row above the output shows only stdout or stderr, or only the lines that contain some text (case-insensitive) or match a regex. Filtered lines are hidden, not removed: clearing the filter brings them back, Save Output still writes every line, and the output search skips hidden lines. A line longer than 10,000 characters is shown in pieces of that size, so one huge line can't freeze the window; Save Output saves the pieces too. Stop sends SIGTERM first and falls back to SIGKILL if the tool doesn't exit, and it also stops the processes the tool started. On Linux and macOS (Qt 6.7 or later) the tool runs in its own session, which Stop signals as a whole; closing the terminal Scaffold was started from, Ctrl+C there or a kill stops it too, before Scaffold exits; and the tool can't ask for a password on that terminal (an ssh password login, `age -p`), so it fails instead of prompting. On Windows the fallback ends the whole process tree. Stop probably can't end an elevated run on Linux, since the tool then runs as root and Scaffold, running as you, isn't allowed to signal it. Scaffold never writes to a tool's standard input: the tool gets end of input at once, as with `</dev/null`, so one that reads stdin when you give it no input file finishes instead of waiting. You can also set an auto-kill timeout per tool. When a run ends, the Output header shows how it went: the exit code (or stopped, timed out or crashed), how long it ran and how many lines it printed.
 
 ### 10 widget types
 
@@ -542,10 +542,12 @@ The options can go in any order.
 | Exit code | Meaning |
 |-----------|---------|
 | 0 | Every step finished with exit code 0 |
-| 1 | The run couldn't start or was aborted (bad arguments, an unreadable cascade file, missing variables, a step's tool or preset file that doesn't exist, a run folder that can't be created) |
+| 1 | The run couldn't start or was aborted (bad arguments, an unreadable cascade file, a cascade with more than 20 steps, missing variables, a step's tool or preset file that doesn't exist, a run folder that can't be created) |
 | 2 | The cascade stopped early: stop-on-error or a step's own error setting halted it at a failing step, or a step couldn't run (an invalid preset, a required field left empty, a variable value a number field can't take, a dangerous argument without `--allow-dangerous`) |
 | 3 | The cascade finished, but at least one step exited non-zero |
+| 129 | The terminal it was started from closed (SIGHUP), on Linux and macOS |
 | 130 | Interrupted with Ctrl+C |
+| 143 | Stopped with SIGTERM (for example `kill`), on Linux and macOS |
 
 A headless run doesn't disturb your GUI setup. It works on a private copy of your settings, so recent tools, cascade slots and history stay as they were, even if the GUI is open and changes them during the run, and your crash-recovery files are left alone. On a machine with no display, like a server you reach over SSH, set `QT_QPA_PLATFORM=offscreen` first. Qt needs a display platform even for a hidden window.
 
@@ -577,7 +579,7 @@ I built Scaffold the way a real team would build software, just with an AI writi
 
 1. **Architecture first.** It started with a design document for the widget type system, the schema format and the command assembly pipeline, before any code was written.
 2. **Staged deliverables.** It was built in phases: core engine, widget rendering, command execution, presets, subcommands, dark mode, elevated execution, UI polish, and the schema generation prompt.
-3. **Tests alongside features.** Tests were planned with each stage instead of added at the end. The suites (4,991 assertions across 6 suites) were written to check each feature as it was delivered.
+3. **Tests alongside features.** Tests were planned with each stage instead of added at the end. The suites (5,016 assertions across 6 suites) were written to check each feature as it was delivered.
 4. **Code review cycles.** Once the core was stable, the code went through several review passes: cleanup, an error-handling audit, performance profiling and linting.
 5. **A lot of iteration.** Most features took several rounds of build, test and fix. The dark mode scrollbar alone went through QSS, then QProxyStyle, and finally native `setColorScheme` before it worked right.
 6. **Manual QA on every release.** I tested every version by hand on real tools before tagging it.

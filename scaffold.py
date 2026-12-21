@@ -42,7 +42,7 @@ Requires: PySide6 (pip install PySide6) — no other dependencies.
 Minimum Python version: 3.10
 """
 
-__version__ = "2.17.0"
+__version__ = "2.17.1"
 
 import atexit
 import codecs
@@ -104,6 +104,7 @@ def _capture_tail(kept: str, text: str) -> str:
 
 
 MAX_REGEX_SECONDS = 2.0  # per-regex wall-clock budget
+REGEX_WORKER_START_SECONDS = 15.0  # how long a new regex worker may take to start
 # A group that ends in a quantifier (+ * ? or {..}), also through one inner
 # group, and is itself repeated open-endedly (+ * or {n,}), e.g. (a+)+,
 # (\w+\s?)*, ((a+))+, (a+){2,}, ((a)+)+. A group ending in a literal, like
@@ -242,6 +243,7 @@ MIN_WINDOW_HEIGHT = 400
 
 # Output panel limits
 OUTPUT_MAX_BLOCKS = 10000       # Max lines kept in the output panel
+OUTPUT_MAX_LINE_CHARS = 10000   # Longer lines are broken up in the output panel
 OUTPUT_FLUSH_MS = 100           # Milliseconds between output buffer flushes
 OUTPUT_BUFFER_MAX_BYTES = 50 * 1024 * 1024  # 50 MB soft cap on _output_buffer
 OUTPUT_MIN_HEIGHT = 80          # Minimum output panel height (pixels)
@@ -1321,12 +1323,11 @@ def get_elevation_command(cmd_list: list[str]) -> tuple[list[str], str | None]:
     """
     tool = _find_elevation_tool()
     if tool:
-        # pkexec(1) documents `--` as the options terminator between itself
-        # and the target command. validate_tool already rejects a binary
-        # starting with `-`; the `--` is defense in depth against one like
-        # "--user" being parsed as a pkexec option. gsudo (win32) is excluded —
-        # older gsudo versions reject `--` and the convention does not apply.
-        return ([tool] if sys.platform == "win32" else [tool, "--"]) + cmd_list, None
+        # No `--` after the tool: pkexec takes the first argument that isn't
+        # one of its options as the program, so `pkexec -- nmap` looks for a
+        # program named "--". validate_tool rejects a binary starting with
+        # `-`, so the tool's name can't be read as a pkexec or gsudo option.
+        return [tool] + cmd_list, None
 
     if sys.platform == "win32":
         return cmd_list, (
@@ -1357,7 +1358,7 @@ def _elevation_label():
 # GUI renderer
 # ---------------------------------------------------------------------------
 
-from PySide6.QtCore import QEvent, QEventLoop, QPoint, QProcess, QRect, QProcessEnvironment, QSettings, QStandardPaths, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QEventLoop, QPoint, QProcess, QRect, QProcessEnvironment, QSettings, QSocketNotifier, QStandardPaths, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import QAction, QActionGroup, QColor, QCursor, QDragEnterEvent, QDropEvent, QFont, QFontMetrics, QImage, QKeySequence, QPainter, QPalette, QPen, QPolygon, QShortcut, QTextCharFormat, QTextCursor  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget, QDoubleSpinBox, QFileDialog,
@@ -3145,6 +3146,13 @@ class ToolForm(QWidget):
                     target = max(target, int(schema_min))
                 if schema_max is not None:
                     target = min(target, int(schema_max))
+                # Past 32 bits setValue raises OverflowError instead of clamping.
+                # A null default's lowest value is the "unset" sentinel, so stop
+                # one above it or the flag would drop out of the command.
+                if not -2**31 <= target <= 2**31 - 1:
+                    lowest = w.minimum() + (1 if arg["default"] is None else 0)
+                    target = min(max(target, lowest), w.maximum())
+                    out_of_range = True
                 w.setValue(target)
                 if out_of_range:
                     clamped = w.value()
@@ -3166,42 +3174,37 @@ class ToolForm(QWidget):
                 try:
                     fnumeric = float(value)
                 except (ValueError, TypeError):
+                    fnumeric = math.nan
+                # NaN and inf have no place in the range: Qt put NaN on the
+                # maximum and -inf on the "unset" sentinel, dropping the flag.
+                if not math.isfinite(fnumeric):
                     print(f"[preset] invalid value for {arg['flag']}: "
                           f"preset={value!r}, using the default", file=sys.stderr)
                     value = None
             if value is not None:
                 numeric = fnumeric
-                if math.isnan(numeric) or math.isinf(numeric):
-                    w.setValue(numeric)
+                schema_min = arg.get("min")
+                schema_max = arg.get("max")
+                out_of_range = (
+                    (schema_min is not None and numeric < schema_min)
+                    or (schema_max is not None and numeric > schema_max)
+                )
+                ftarget = float(numeric)
+                if schema_min is not None:
+                    ftarget = max(ftarget, float(schema_min))
+                if schema_max is not None:
+                    ftarget = min(ftarget, float(schema_max))
+                w.setValue(ftarget)
+                if out_of_range:
                     clamped = w.value()
+                    lo = schema_min if schema_min is not None else "*"
+                    hi = schema_max if schema_max is not None else "*"
                     print(
-                        f"[preset] non-finite value for {arg['flag']}: "
-                        f"preset={numeric} coerced to {clamped}",
+                        f"[preset] value out of range for {arg['flag']}: "
+                        f"preset={numeric} clamped to {clamped} "
+                        f"(schema range: {lo}..{hi})",
                         file=sys.stderr,
                     )
-                else:
-                    schema_min = arg.get("min")
-                    schema_max = arg.get("max")
-                    out_of_range = (
-                        (schema_min is not None and numeric < schema_min)
-                        or (schema_max is not None and numeric > schema_max)
-                    )
-                    ftarget = float(numeric)
-                    if schema_min is not None:
-                        ftarget = max(ftarget, float(schema_min))
-                    if schema_max is not None:
-                        ftarget = min(ftarget, float(schema_max))
-                    w.setValue(ftarget)
-                    if out_of_range:
-                        clamped = w.value()
-                        lo = schema_min if schema_min is not None else "*"
-                        hi = schema_max if schema_max is not None else "*"
-                        print(
-                            f"[preset] value out of range for {arg['flag']}: "
-                            f"preset={numeric} clamped to {clamped} "
-                            f"(schema range: {lo}..{hi})",
-                            file=sys.stderr,
-                        )
             elif arg["default"] is not None:
                 w.setValue(float(arg["default"]))
             else:
@@ -4242,15 +4245,19 @@ def _resolve_app_relative(rel_path: str) -> Path | None:
 
     Returns the first existing absolute Path, or None if neither exists.
     Absolute paths are returned as-is without lookup.
+
+    The checks use os.path, not Path methods: on Python 3.10-3.12, Linux and
+    macOS raise ENAMETOOLONG for a name over 255 bytes and Path.exists()
+    passes it on, which crashed cascade import.
     """
     p = Path(rel_path)
     if p.is_absolute():
-        return p if p.exists() else None
+        return p if os.path.exists(p) else None
     user = _user_data_root() / rel_path
-    if user.exists():
+    if os.path.exists(user):
         return user
     bundled = _bundled_root() / rel_path
-    if bundled.exists():
+    if os.path.exists(bundled):
         return bundled
     # Shipped presets live in default_presets/<tool>/ and are copied to the
     # user's presets/<tool>/ only when that tool is first opened. Until
@@ -4258,7 +4265,7 @@ def _resolve_app_relative(rel_path: str) -> Path | None:
     parts = Path(rel_path).parts
     if len(parts) == 3 and parts[0] == "presets":
         stock = _bundled_root() / "default_presets" / parts[1] / parts[2]
-        if stock.is_file():
+        if os.path.isfile(stock):
             return stock
     return None
 
@@ -6514,6 +6521,7 @@ class CascadeHeadlessRunner:
         self._aborted = False
         self._abort_reason: str | None = None
         self._sigint = False
+        self._stop_signum = int(signal.SIGINT)
         self._has_nonzero_exit = False
         self._cascade_name = ""
         self._cascade_stop_on_error = False
@@ -6608,6 +6616,17 @@ class CascadeHeadlessRunner:
             )
             return 1
 
+        # The loader keeps only the first CASCADE_MAX_SLOTS steps and says so in
+        # the status bar, which no one sees here: a partial run would look complete.
+        steps = data.get("steps")
+        if isinstance(steps, list) and len(steps) > CASCADE_MAX_SLOTS:
+            print(
+                f"scaffold: cascade has {len(steps)} steps; "
+                f"Scaffold runs at most {CASCADE_MAX_SLOTS}",
+                file=sys.stderr,
+            )
+            return 1
+
         try:
             _, cascade_vars = dock._parse_cascade_data(data)
         except ValueError as exc:
@@ -6654,12 +6673,19 @@ class CascadeHeadlessRunner:
         dock.run_folder_edit.setText(self.run_folder or "")
         dock.run_folder_numbered_cb.setChecked(self.number_runs)
 
-        old_sigint = None
-        try:
-            old_sigint = signal.signal(signal.SIGINT, self._on_sigint)
-        # signal.signal raises ValueError if not in main thread; OSError on some platforms.
-        except (ValueError, OSError):
-            pass
+        # A hang-up (the terminal or SSH session closing) and SIGTERM stop the
+        # run like Ctrl+C: the step's tool runs in its own session on Linux
+        # and macOS, so it no longer gets these signals itself.
+        old_handlers = {}
+        for name in ("SIGINT", "SIGHUP", "SIGTERM"):
+            signum = getattr(signal, name, None)
+            if signum is None:
+                continue
+            try:
+                old_handlers[signum] = signal.signal(signum, self._on_sigint)
+            # signal.signal raises ValueError if not in main thread; OSError on some platforms.
+            except (ValueError, OSError):
+                pass
 
         self._started_at = time.time()
 
@@ -6684,16 +6710,16 @@ class CascadeHeadlessRunner:
                 if self._sigint or self._aborted:
                     break
         finally:
-            if old_sigint is not None:
+            for signum, old in old_handlers.items():
                 try:
-                    signal.signal(signal.SIGINT, old_sigint)
-                except (ValueError, OSError):
+                    signal.signal(signum, old)
+                except (ValueError, OSError, TypeError):
                     pass
             self._finished_at = time.time()
 
         if self._sigint:
             final_status = "interrupted"
-            exit_code = 130
+            exit_code = 128 + self._stop_signum  # 130 for Ctrl+C, 129 hang-up, 143 SIGTERM
         elif self._aborted:
             final_status = "failed"
             exit_code = 1
@@ -6770,6 +6796,7 @@ class CascadeHeadlessRunner:
         # of whatever Qt callback is executing, so stopping the chain here
         # would re-enter it. _run_one_iteration stops it from the event loop.
         self._sigint = True
+        self._stop_signum = signum
 
     # -- patches -----------------------------------------------------------
 
@@ -8710,6 +8737,11 @@ def _regex_worker_entry(pattern: str, stream: str, group: int) -> tuple[bool, st
     return (True, value, "")
 
 
+def _regex_worker_ready() -> bool:
+    """A no-op task: it returns once the regex worker has started."""
+    return True
+
+
 _regex_pool = None
 _regex_pool_lock = threading.Lock()
 
@@ -8765,6 +8797,22 @@ def _get_regex_pool():
                         main_mod.__file__ = saved_file
                     except (AttributeError, RuntimeError):
                         pass
+            if _regex_pool is not None:
+                # The worker imports scaffold and PySide6 before it takes a
+                # task (~0.7s, seconds on a busy machine). Wait for that here,
+                # or it counts against the first regex's MAX_REGEX_SECONDS.
+                try:
+                    _regex_pool.apply_async(_regex_worker_ready).get(
+                        timeout=REGEX_WORKER_START_SECONDS)
+                # broadly defensive — a worker that fails to import is respawned, so this times out; any other error means the same: no usable worker.
+                except Exception as _start_exc:
+                    try:
+                        _regex_pool.terminate()
+                    except (OSError, RuntimeError):
+                        pass
+                    _regex_pool = None
+                    print(f"[scaffold] regex pool unavailable: the worker didn't start "
+                          f"({_start_exc!r})", file=sys.stderr)
         return _regex_pool
 
 
@@ -10106,7 +10154,7 @@ class CascadeSidebar(QDockWidget):
         for saved in saved_slots if isinstance(saved_slots, list) else []:
             slot = _restored_slot(saved)
             for key in ("tool_path", "preset_path"):
-                if slot[key] and not Path(slot[key]).exists():
+                if slot[key] and not os.path.exists(slot[key]):
                     slot[key] = None
             new_slots.append(slot)
 
@@ -10524,14 +10572,14 @@ class CascadeSidebar(QDockWidget):
         tool_path = slot["tool_path"]
         preset_path = slot.get("preset_path")
 
-        if not Path(tool_path).exists():
+        if not os.path.exists(tool_path):
             self._main_window.statusBar().showMessage(f"Tool not found: {Path(tool_path).name}")
             return
 
         self._main_window._load_tool_path(tool_path)
         self._form_slot = None
 
-        if preset_path and Path(preset_path).exists():
+        if preset_path and os.path.exists(preset_path):
             try:
                 preset_data = _read_user_json(preset_path)
                 # Format-marker gate — surface malformed presets before
@@ -10762,7 +10810,7 @@ class CascadeSidebar(QDockWidget):
         self._chain_dry_run_requested = False
         queue = []
         for i, slot in enumerate(self._slots):
-            if slot.get("tool_path") and Path(slot["tool_path"]).exists():
+            if slot.get("tool_path") and os.path.exists(slot["tool_path"]):
                 queue.append(i)
 
         if not queue:
@@ -11366,7 +11414,7 @@ class CascadeSidebar(QDockWidget):
         self._main_window.act_reload.setEnabled(False)
 
         # Apply preset
-        if preset_path and Path(preset_path).exists():
+        if preset_path and os.path.exists(preset_path):
             try:
                 preset_data = _read_user_json(preset_path)
                 # Format-marker gate: cascades run unattended, so a preset
@@ -12256,6 +12304,7 @@ class MainWindow(QMainWindow):
         self._run_line_count = 0
         self._reset_stream_decoders()
         self._elevated_run = False
+        self._own_session = False
         self._run_start_time: float | None = None
         self._force_kill_timer = QTimer(self)
         self._force_kill_timer.setSingleShot(True)
@@ -13007,7 +13056,7 @@ class MainWindow(QMainWindow):
             return
         # Only fire if at least one slot has a valid tool assigned
         has_slot = any(
-            s.get("tool_path") and Path(s["tool_path"]).exists()
+            s.get("tool_path") and os.path.exists(s["tool_path"])
             for s in self.cascade_dock._slots
         )
         if has_slot:
@@ -14605,14 +14654,40 @@ class MainWindow(QMainWindow):
             return
         self._killed = True
         self._timeout_timer.stop()
-        self.process.terminate()  # SIGTERM — pkexec can forward this
+        self._signal_tool(force=False)
         self._force_kill_timer.start()
 
     def _on_force_kill(self) -> None:
         """Escalate to SIGKILL if the process did not exit after SIGTERM."""
         if not self.process or self.process.state() == QProcess.ProcessState.NotRunning:
             return
-        self.process.kill()
+        self._signal_tool(force=True)
+
+    def _signal_tool(self, force: bool) -> None:
+        """Stop (or with force, kill) the running tool and what it started.
+
+        On Linux and macOS a tool started in its own session leads a process
+        group, and killpg reaches all of it. On Windows the force kill ends
+        the process tree with taskkill /T; the polite stop there is a
+        WM_CLOSE that console tools ignore, so the tree goes with the kill.
+        """
+        assert self.process is not None
+        pid = self.process.processId()
+        if sys.platform == "win32":
+            if force and pid:
+                taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                                        "System32", "taskkill.exe")
+                QProcess.execute(taskkill, ["/T", "/F", "/PID", str(pid)])
+        elif self._own_session and pid:
+            try:
+                os.killpg(pid, signal.SIGKILL if force else signal.SIGTERM)
+                return
+            except OSError:
+                pass  # no group left to signal; fall back to the tool alone
+        if force:
+            self.process.kill()
+        else:
+            self.process.terminate()  # SIGTERM — pkexec can forward this
 
     def _teardown_process(self) -> None:
         """Synchronous full teardown of the current QProcess.
@@ -14640,9 +14715,9 @@ class MainWindow(QMainWindow):
                 pass
         # Terminate → wait → kill → wait.
         if self.process.state() != QProcess.ProcessState.NotRunning:
-            self.process.terminate()
+            self._signal_tool(force=False)
             if not self.process.waitForFinished(2000):
-                self.process.kill()
+                self._signal_tool(force=True)
                 self.process.waitForFinished(1000)
         # Remove from Qt parent-child tree so it cannot linger as a child
         # of MainWindow, then schedule C++ destruction.
@@ -14785,6 +14860,19 @@ class MainWindow(QMainWindow):
         # that reads stdin when no input file is given (jq, mlr, openssl dgst)
         # waits until the timeout; the null device gives it end-of-input instead.
         self.process.setStandardInputFile(QProcess.nullDevice())
+        # What the tool starts (an rg --pre script, an ssh ProxyCommand) would
+        # outlive Stop if only the tool were signalled; in its own session it
+        # leads a process group that Stop signals whole (Qt 6.7+). Not for
+        # elevated runs: their children run as root, out of reach of the group
+        # signal, and pkexec may need the terminal to ask for a password.
+        # Looked up by name: both exist only on Unix, and the flag only in Qt 6.7+.
+        self._own_session = False
+        if sys.platform != "win32" and not self._elevated_run:
+            set_params = getattr(self.process, "setUnixProcessParameters", None)
+            new_session = getattr(getattr(QProcess, "UnixProcessFlag", None), "CreateNewSession", None)
+            if set_params is not None and new_session is not None:
+                set_params(new_session)
+                self._own_session = True
         self.process.readyReadStandardOutput.connect(self._on_stdout_ready)
         self.process.readyReadStandardError.connect(self._on_stderr_ready)
         self.process.finished.connect(self._on_finished)
@@ -14860,7 +14948,7 @@ class MainWindow(QMainWindow):
         first = self._output_end_mark()
         for entry in self._output_buffer:
             text, color = entry
-            text = _ANSI_RE.sub('', text)
+            text = self._break_long_lines(_ANSI_RE.sub('', text))
             fmt = QTextCharFormat()
             fmt.setForeground(QColor(color))
             start = self._output_end_mark()
@@ -14873,6 +14961,26 @@ class MainWindow(QMainWindow):
             self._filter_output_lines(self.output.document().findBlock(first.position()))
         self.output.ensureCursorVisible()
         self._update_output_search_visibility()
+
+    def _break_long_lines(self, text: str) -> str:
+        """Break lines longer than OUTPUT_MAX_LINE_CHARS for the output panel.
+
+        Qt lays a line out again whenever text is added to it, so one endless
+        line (minified JSON, a progress bar redrawn with \\r) made each flush
+        slower than the last until the window froze. Captures and headless
+        runs read the raw stream, not the panel.
+        """
+        limit = OUTPUT_MAX_LINE_CHARS
+        col = self.output.document().lastBlock().length() - 1
+        if col + len(text) <= limit:
+            return text
+        lines = text.split("\n")
+        for i, line in enumerate(lines):
+            room = max(0, limit - col) if i == 0 else limit
+            if len(line) > room:
+                lines[i] = "\n".join(
+                    [line[:room]] + [line[j:j + limit] for j in range(room, len(line), limit)])
+        return "\n".join(lines)
 
     def _output_end_mark(self) -> QTextCursor:
         """A cursor at the end of the output that marks where text added next starts.
@@ -15000,18 +15108,25 @@ class MainWindow(QMainWindow):
             self._append_output("\n--- Process crashed ---\n", COLOR_ERR)
             self.statusBar().showMessage(f"Crashed{elapsed_str}")
             summary = ("crashed", "error")
-        elif self._elevated_run and exit_code == 126:
+        # pkexec exits 126 when its password dialog is dismissed and 127 when
+        # it isn't authorized or can't run the program; any other code is the
+        # tool's, and a tool can exit 126 or 127 too. gsudo reports its own
+        # failures, a cancelled UAC prompt included, as 999, so on Windows a
+        # 126 or 127 is always the tool's.
+        elif self._elevated_run and sys.platform != "win32" and exit_code == 126:
             self._append_output(
-                "\n--- Elevation failed: helper could not execute. ---\n", COLOR_ERR
+                "\n--- Elevation cancelled: the password dialog was dismissed "
+                "(exit 126, which can also be the tool's own exit code) ---\n", COLOR_WARN
+            )
+            self.statusBar().showMessage("Elevation cancelled")
+            summary = ("elevation cancelled", "warning")
+        elif self._elevated_run and sys.platform != "win32" and exit_code == 127:
+            self._append_output(
+                "\n--- Elevation failed: not authorized, or pkexec couldn't run the tool "
+                "(exit 127, which can also be the tool's own exit code) ---\n", COLOR_ERR
             )
             self.statusBar().showMessage("Elevation failed")
             summary = ("elevation failed", "error")
-        elif self._elevated_run and exit_code == 127:
-            self._append_output(
-                "\n--- Elevation cancelled or unavailable ---\n", COLOR_WARN
-            )
-            self.statusBar().showMessage("Elevation cancelled or unavailable")
-            summary = ("elevation cancelled", "warning")
         elif exit_code == 0:
             self._append_output(f"\n--- Process exited with code {exit_code} ---\n", COLOR_OK)
             self.statusBar().showMessage(f"Exit 0{elapsed_str}")
@@ -15479,6 +15594,36 @@ def _import_schema(path: str) -> int:
     return 1
 
 
+def _stop_tool_on_quit_signals(window: "MainWindow") -> None:
+    """On a hang-up, Ctrl+C or SIGTERM, stop the running tool, then quit.
+
+    Linux and macOS start the tool in its own session (see _signal_tool),
+    so closing the terminal Scaffold was started from, Ctrl+C there or a
+    kill no longer reaches the tool. Python runs a signal handler only when
+    Qt calls back into Python: the wakeup fd's notifier wakes the event
+    loop, and the stop runs from the loop, not inside whatever code the
+    signal interrupted.
+    """
+    read_fd, write_fd = os.pipe()
+    os.set_blocking(read_fd, False)
+    os.set_blocking(write_fd, False)
+    signal.set_wakeup_fd(write_fd, warn_on_full_buffer=False)
+    for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, lambda *_: None)
+
+    def on_signal() -> None:
+        try:
+            os.read(read_fd, 64)
+        except BlockingIOError:
+            return
+        window._stop_process()
+        window.close()  # _stop_process marked the run stopped, so no prompt
+        QApplication.quit()
+
+    notifier = QSocketNotifier(read_fd, QSocketNotifier.Type.Read, window)
+    notifier.activated.connect(on_signal)
+
+
 def main() -> None:
     """Entry point: handle --help / --prompt / --validate CLI flags, then launch the GUI."""
     multiprocessing.freeze_support()
@@ -15669,6 +15814,8 @@ def main() -> None:
         # No args — show tool picker
         window = MainWindow()
 
+    if sys.platform != "win32":
+        _stop_tool_on_quit_signals(window)
     window.show()
     sys.exit(app.exec())
 

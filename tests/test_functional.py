@@ -195,7 +195,7 @@ def check(condition, name):
 # now is updating EXPECTED_VERSION here. Section-level tests should
 # verify section-level behavior, not the version constant.
 # =====================================================================
-EXPECTED_VERSION = "2.17.0"
+EXPECTED_VERSION = "2.17.1"
 check(scaffold.__version__ == EXPECTED_VERSION,
       f"version: scaffold.__version__ == {EXPECTED_VERSION!r} "
       f"(got {scaffold.__version__!r})")
@@ -12353,18 +12353,18 @@ scaffold.shutil.which = _s102_orig_which
 scaffold._elevation_tool = None
 
 # --- 102f: With tool available, returns [tool_path] + cmd and None error ---
-# Platform-patched because pkexec (non-win32) inserts a `--` options terminator
-# between the tool and the target command; gsudo (win32) does not.
+# Both platforms: pkexec has no `--` options terminator (it would run a
+# program named "--"; section 301), and older gsudo versions reject one.
 scaffold.shutil.which = lambda name: "/usr/bin/fake_tool"
 _s102_cmd_f = ["nmap", "-sS", "target"]
 
-# 102f1: non-win32 (pkexec) returns [tool, '--'] + cmd, error None
+# 102f1: non-win32 (pkexec) returns [tool] + cmd, error None
 scaffold.sys.platform = "linux"
 scaffold._elevation_tool = None
 _s102_result_f1, _s102_error_f1 = scaffold.get_elevation_command(_s102_cmd_f)
-check(_s102_result_f1 == ["/usr/bin/fake_tool", "--", "nmap", "-sS", "target"]
+check(_s102_result_f1 == ["/usr/bin/fake_tool", "nmap", "-sS", "target"]
       and _s102_error_f1 is None,
-      "102f1: returns [tool, '--'] + cmd on non-win32 (pkexec)")
+      "102f1: returns [tool] + cmd on non-win32 (pkexec)")
 
 # 102f2: win32 (gsudo) returns [tool] + cmd with no separator, error None
 scaffold.sys.platform = "win32"
@@ -12374,19 +12374,19 @@ check(_s102_result_f2 == ["/usr/bin/fake_tool", "nmap", "-sS", "target"]
       and _s102_error_f2 is None,
       "102f2: returns [tool] + cmd on win32 (gsudo, no separator)")
 
-# 102f3: non-win32 argv contains exactly one '--' (no double separator)
+# 102f3: non-win32 argv has no '--' separator
 scaffold.sys.platform = "linux"
 scaffold._elevation_tool = None
 _s102_result_f3, _ = scaffold.get_elevation_command(_s102_cmd_f)
-check(_s102_result_f3.count("--") == 1,
-      "102f3: argv contains exactly one '--' separator on non-win32")
+check("--" not in _s102_result_f3,
+      "102f3: argv has no '--' separator on non-win32")
 
-# 102f4: non-win32 '--' is at index 1, immediately after tool
+# 102f4: non-win32 the binary is at index 1, immediately after tool
 scaffold.sys.platform = "linux"
 scaffold._elevation_tool = None
 _s102_result_f4, _ = scaffold.get_elevation_command(_s102_cmd_f)
-check(_s102_result_f4.index("--") == 1,
-      "102f4: '--' separator is immediately after tool on non-win32")
+check(_s102_result_f4.index("nmap") == 1,
+      "102f4: the binary is immediately after tool on non-win32")
 
 scaffold.sys.platform = _s102_orig_platform
 scaffold.shutil.which = _s102_orig_which
@@ -24527,8 +24527,9 @@ print("\n=== SECTION 185: _set_field_value warns on integer/float range clamp (F
 # T3 — in-range integer → NO warning (regression guard for the 99% case).
 # T4 — below-range float → warning, widget clamped to 0.0.
 # T5 — above-range float → warning, widget clamped to 10.0.
-# T6 — NaN float → non-finite warning (distinct message, not range-warning).
-# T7 — inf float → non-finite warning.
+# T6 — NaN float → invalid-value warning, widget falls back to the default.
+# T7 — inf and -inf floats → invalid-value warning, default (-inf used to
+#      land on the unset sentinel and drop the flag).
 # T8 — integer with neither min nor max → NO warning at any magnitude
 #      (schema declined to declare bounds).
 # T9 — sentinel widget (min=1, default=None) with preset=0 → warning using
@@ -24669,36 +24670,42 @@ check(
 
 
 # ---------------------------------------------------------------
-# T6 — NaN float → non-finite warning (distinct from range warning)
+# T6 — NaN float → invalid-value warning, falls back to the default
 # ---------------------------------------------------------------
-print("\n--- T6: NaN float → non-finite warning ---")
+print("\n--- T6: NaN float → invalid value, default ---")
 with _patch_stderr() as _s185_t6_buf:
     _s185_form._set_field_value(_s185_float_key, float("nan"))
+_s185_t6_val = _s185_form.fields[_s185_float_key]["widget"].value()
 _s185_t6_err = _s185_t6_buf.getvalue()
 check(
-    "[preset] non-finite value for --rate" in _s185_t6_err
+    _s185_t6_val == 5.0
+    and "[preset] invalid value for --rate" in _s185_t6_err
     and "preset=nan" in _s185_t6_err
-    and "coerced to" in _s185_t6_err
+    and "using the default" in _s185_t6_err
     and "value out of range" not in _s185_t6_err,
-    f"T6: NaN emits non-finite warning, not range warning "
-    f"(stderr={_s185_t6_err!r})",
+    f"T6: NaN is an invalid value and the default 5.0 applies "
+    f"(widget={_s185_t6_val}, stderr={_s185_t6_err!r})",
 )
 
 
 # ---------------------------------------------------------------
-# T7 — inf float → non-finite warning
+# T7 — inf and -inf floats → invalid-value warning, default
 # ---------------------------------------------------------------
-print("\n--- T7: inf float → non-finite warning ---")
-with _patch_stderr() as _s185_t7_buf:
-    _s185_form._set_field_value(_s185_float_key, float("inf"))
-_s185_t7_err = _s185_t7_buf.getvalue()
-check(
-    "[preset] non-finite value for --rate" in _s185_t7_err
-    and "preset=inf" in _s185_t7_err
-    and "coerced to" in _s185_t7_err,
-    f"T7: inf emits non-finite warning "
-    f"(stderr={_s185_t7_err!r})",
-)
+print("\n--- T7: inf and -inf floats → invalid value, default ---")
+for _s185_t7_in, _s185_t7_txt in ((float("inf"), "preset=inf"), (float("-inf"), "preset=-inf")):
+    _s185_form._set_field_value(_s185_float_key, 3.0)
+    with _patch_stderr() as _s185_t7_buf:
+        _s185_form._set_field_value(_s185_float_key, _s185_t7_in)
+    _s185_t7_val = _s185_form.fields[_s185_float_key]["widget"].value()
+    _s185_t7_err = _s185_t7_buf.getvalue()
+    check(
+        _s185_t7_val == 5.0
+        and "[preset] invalid value for --rate" in _s185_t7_err
+        and _s185_t7_txt in _s185_t7_err
+        and "using the default" in _s185_t7_err,
+        f"T7: {_s185_t7_in} is an invalid value and the default 5.0 applies "
+        f"(widget={_s185_t7_val}, stderr={_s185_t7_err!r})",
+    )
 
 _s185_win.close()
 _s185_win.deleteLater()
@@ -26162,16 +26169,21 @@ check("Crashed" in _s198_win.statusBar().currentMessage(),
       f"198C.3b: 'Crashed' still lands in main region "
       f"(got {_s198_win.statusBar().currentMessage()!r})")
 
-# C.4 — elevation failed path (elevated_run + exit 126)
+# C.4 — elevation path (a pkexec run, so not Windows, + exit 126)
 _s198_reset_run_state(_s198_win)
 _s198_win._elevated_run = True
-_s198_win._on_finished(126, QProcess.ExitStatus.NormalExit)
+_s198_platform = scaffold.sys.platform
+scaffold.sys.platform = "linux"
+try:
+    _s198_win._on_finished(126, QProcess.ExitStatus.NormalExit)
+finally:
+    scaffold.sys.platform = _s198_platform
 app.processEvents()
 check(_s198_win._progress_label.text() == "",
-      f"198C.4: progress label cleared on elevation-failed path "
+      f"198C.4: progress label cleared on elevation-cancelled path "
       f"(got {_s198_win._progress_label.text()!r})")
-check("Elevation failed" in _s198_win.statusBar().currentMessage(),
-      f"198C.4b: 'Elevation failed' still lands in main region "
+check("Elevation cancelled" in _s198_win.statusBar().currentMessage(),
+      f"198C.4b: 'Elevation cancelled' still lands in main region "
       f"(got {_s198_win.statusBar().currentMessage()!r})")
 
 # C.5 — clean exit 0 path
@@ -26331,34 +26343,40 @@ def _s199_reset_run_state(win):
 
 
 # ---------------------------------------------------------------------
-# A. Elevation accuracy — 126 (helper failed) vs 127 (cancelled/unavailable)
+# A. Elevation accuracy — pkexec's 126 (password dialog dismissed) vs 127
+#    (not authorized, or it couldn't run the tool); pkexec runs off Windows
 # ---------------------------------------------------------------------
-_s199_reset_run_state(_s199_win)
-_s199_win._elevated_run = True
-_s199_win.output.clear()
-_s199_win._on_finished(126, QProcess.ExitStatus.NormalExit)
-app.processEvents()
-_s199_out_126 = _s199_win.output.toPlainText()
-_s199_status_126 = _s199_win.statusBar().currentMessage()
-check("helper could not execute" in _s199_out_126,
-      f"199A.1: exit 126 output contains 'helper could not execute' "
-      f"(got {_s199_out_126!r})")
-check("Elevation failed" in _s199_status_126,
-      f"199A.2: exit 126 status bar contains 'Elevation failed' "
-      f"(got {_s199_status_126!r})")
+_s199_platform = scaffold.sys.platform
+scaffold.sys.platform = "linux"
+try:
+    _s199_reset_run_state(_s199_win)
+    _s199_win._elevated_run = True
+    _s199_win.output.clear()
+    _s199_win._on_finished(126, QProcess.ExitStatus.NormalExit)
+    app.processEvents()
+    _s199_out_126 = _s199_win.output.toPlainText()
+    _s199_status_126 = _s199_win.statusBar().currentMessage()
 
-_s199_reset_run_state(_s199_win)
-_s199_win._elevated_run = True
-_s199_win.output.clear()
-_s199_win._on_finished(127, QProcess.ExitStatus.NormalExit)
-app.processEvents()
-_s199_out_127 = _s199_win.output.toPlainText()
-_s199_status_127 = _s199_win.statusBar().currentMessage()
-check("cancelled or unavailable" in _s199_out_127,
-      f"199A.3: exit 127 output contains 'cancelled or unavailable' "
+    _s199_reset_run_state(_s199_win)
+    _s199_win._elevated_run = True
+    _s199_win.output.clear()
+    _s199_win._on_finished(127, QProcess.ExitStatus.NormalExit)
+    app.processEvents()
+    _s199_out_127 = _s199_win.output.toPlainText()
+    _s199_status_127 = _s199_win.statusBar().currentMessage()
+finally:
+    scaffold.sys.platform = _s199_platform
+check("password dialog was dismissed" in _s199_out_126,
+      f"199A.1: exit 126 output contains 'password dialog was dismissed' "
+      f"(got {_s199_out_126!r})")
+check("Elevation cancelled" in _s199_status_126,
+      f"199A.2: exit 126 status bar contains 'Elevation cancelled' "
+      f"(got {_s199_status_126!r})")
+check("not authorized" in _s199_out_127,
+      f"199A.3: exit 127 output contains 'not authorized' "
       f"(got {_s199_out_127!r})")
-check("Elevation cancelled or unavailable" in _s199_status_127,
-      f"199A.4: exit 127 status bar contains 'Elevation cancelled or unavailable' "
+check("Elevation failed" in _s199_status_127,
+      f"199A.4: exit 127 status bar contains 'Elevation failed' "
       f"(got {_s199_status_127!r})")
 
 # Regression: non-elevated 126/127 falls through to generic non-zero branch
@@ -29050,7 +29068,7 @@ def _s209_make_tool(name, default_code):
     data = {
         "_format": "scaffold_schema",
         "tool": name,
-        "binary": "python",
+        "binary": sys.executable,
         "description": f"Test tool {name}",
         "arguments": [
             {"name": "Code", "flag": "-c", "type": "string",
@@ -29615,7 +29633,7 @@ def _s210_make_tool(name, default_code):
     data = {
         "_format": "scaffold_schema",
         "tool": name,
-        "binary": "python",
+        "binary": sys.executable,
         "description": f"Test tool {name}",
         "arguments": [
             {"name": "Code", "flag": "-c", "type": "string",
@@ -30448,7 +30466,7 @@ scaffold.MainWindow._suppress_welcome_dialog = True
 def _s213_make_tool(name, code):
     p = _s213_tmp / f"{name}.json"
     p.write_text(json.dumps({
-        "_format": "scaffold_schema", "tool": name, "binary": "python",
+        "_format": "scaffold_schema", "tool": name, "binary": sys.executable,
         "description": "s213 tool",
         "arguments": [
             {"name": "Code", "flag": "-c", "type": "string", "required": False, "default": code},
@@ -30608,9 +30626,9 @@ def _s214_force_idle(dock):
 
 
 _s214_bad = _s214_make_tool("tool_s214_bad", "___nonexistent_binary_214___")
-_s214_ok_a = _s214_make_tool("tool_s214_ok_a", "python", "pass")
-_s214_ok_b = _s214_make_tool("tool_s214_ok_b", "python", "pass")
-_s214_ok_c = _s214_make_tool("tool_s214_ok_c", "python", "pass")
+_s214_ok_a = _s214_make_tool("tool_s214_ok_a", sys.executable, "pass")
+_s214_ok_b = _s214_make_tool("tool_s214_ok_b", sys.executable, "pass")
+_s214_ok_c = _s214_make_tool("tool_s214_ok_c", sys.executable, "pass")
 
 scaffold._create_settings().remove("cascade")
 _s214_win = scaffold.MainWindow()
@@ -32648,7 +32666,7 @@ print("\n--- Section 234: Headless --run-cascade leaves per-tool history alone -
 _s234_dir = Path(tempfile.mkdtemp(prefix="s234_"))
 _s234_tool = _s234_dir / "hist234.json"
 _s234_tool.write_text(json.dumps({
-    "_format": "scaffold_schema", "tool": "hist234", "binary": "python",
+    "_format": "scaffold_schema", "tool": "hist234", "binary": sys.executable,
     "description": "t",
     "arguments": [{"name": "Code", "flag": "-c", "type": "string",
                    "required": False, "default": "print('ok')"}],
@@ -39960,6 +39978,640 @@ finally:
     _s294_win.deleteLater()
     app.processEvents()
     shutil.rmtree(_s294_dir, ignore_errors=True)
+
+# =====================================================================
+# Section 295 — integer presets past the 32-bit spinbox limit
+# =====================================================================
+# QSpinBox holds a 32-bit int. With no schema bound to clamp to first,
+# _set_field_value handed 2**31 straight to setValue, which raised an
+# OverflowError with an empty message: loading the preset crashed with no
+# dialog, and a cascade step said "failed to start:" with no reason. Below
+# the field's lowest value a null default must not land on the "unset"
+# sentinel, or the flag silently drops out of the command. Fix: 2bc458b.
+print("\n=== SECTION 295: integer presets past the 32-bit spinbox limit ===")
+_s295_dir = Path(tempfile.mkdtemp(prefix="s295_"))
+
+
+def _s295_int_arg(flag, default):
+    return {"name": flag, "flag": flag, "type": "integer", "description": "", "required": False,
+            "default": default, "choices": None, "group": None, "depends_on": None,
+            "repeatable": False, "separator": "space", "positional": False, "short_flag": None,
+            "validation": None, "examples": None, "display_group": None, "min": None,
+            "max": None, "deprecated": None, "dangerous": False}
+
+
+_s295_tool = _s295_dir / "s295.json"
+_s295_tool.write_text(json.dumps(scaffold.normalize_tool({
+    "_format": "scaffold_schema", "tool": "s295", "binary": sys.executable, "description": "d",
+    "elevated": None, "subcommands": None,
+    "arguments": [_s295_int_arg("--n", 0), _s295_int_arg("--u", None)]})), encoding="utf-8")
+_s295_preset = _s295_dir / "s295_preset.json"
+_s295_preset.write_text(json.dumps({"_format": "scaffold_preset", "_tool": "s295",
+                                    "_subcommand": None, "--n": 2**31}), encoding="utf-8")
+_s295_win = scaffold.MainWindow()
+try:
+    _s295_win._load_tool_path(str(_s295_tool))
+    app.processEvents()
+    _s295_n = _s295_win.form.fields[("__global__", "--n")]["widget"]
+    _s295_u = _s295_win.form.fields[("__global__", "--u")]["widget"]
+
+    # 295a: the preset loads and the value lands on the field's highest value, with a warning
+    _s295_exc = None
+    with _patch_stderr() as _s295_buf:
+        try:
+            _s295_win._apply_preset_from_path(str(_s295_preset))
+        except Exception as e:  # noqa: BLE001 — any escape is the bug
+            _s295_exc = e
+    app.processEvents()
+    _s295_err = _s295_buf.getvalue()
+    check(_s295_exc is None and _s295_n.value() == _s295_n.maximum(),
+          f"295a: a 2**31 preset loads and sets the highest value "
+          f"(exc={_s295_exc!r}, value={_s295_n.value()}, max={_s295_n.maximum()})")
+    check("[preset] value out of range for --n" in _s295_err and "preset=2147483648" in _s295_err
+          and f"clamped to {_s295_n.maximum()}" in _s295_err,
+          f"295a: the change is reported on stderr ({_s295_err!r})")
+
+    # 295b: far below the range a null default lands on its lowest real value, not "unset"
+    with _patch_stderr() as _s295_buf2:
+        _s295_win.form._set_field_value(("__global__", "--u"), -2**31 - 5)
+    _s295_cmd = _s295_win.form.build_command()[0]
+    check(_s295_u.value() == _s295_u.minimum() + 1 and "--u" in _s295_cmd,
+          f"295b: -2**31-5 sets the lowest real value and keeps --u "
+          f"(value={_s295_u.value()}, min={_s295_u.minimum()}, cmd={_s295_cmd})")
+finally:
+    _s295_win.close()
+    _s295_win.deleteLater()
+    app.processEvents()
+    shutil.rmtree(_s295_dir, ignore_errors=True)
+
+# =====================================================================
+# Section 296 — headless cascade with more steps than Scaffold runs
+# =====================================================================
+# --run-cascade loaded the file through the GUI loader, which keeps only
+# the first CASCADE_MAX_SLOTS steps and says so in a status bar no one sees
+# headless. A 300-step cascade ran 20 steps, reported "completed" and
+# exited 0. Headless now refuses such a file before any step runs. Fix: f07b08b.
+print("\n=== SECTION 296: headless cascade with more steps than Scaffold runs ===")
+_s296_dir = Path(tempfile.mkdtemp(prefix="s296_"))
+_s296_marker = _s296_dir / "ran.txt"
+_s296_tool = _s296_dir / "s296_mark.json"
+_s296_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s296_mark", "binary": sys.executable, "description": "d",
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string", "required": False,
+                   "default": f"open({str(_s296_marker)!r}, 'a').write('x')"}]}), encoding="utf-8")
+
+
+def _s296_cascade(n):
+    p = _s296_dir / f"steps_{n}.json"
+    p.write_text(json.dumps({
+        "_format": "scaffold_cascade", "name": f"steps {n}", "description": "t", "loop_mode": False,
+        "stop_on_error": True, "steps": [{"tool": str(_s296_tool)} for _ in range(n)],
+        "variables": []}), encoding="utf-8")
+    return str(p)
+
+
+def _s296_run(path, **kw):
+    runner = scaffold.CascadeHeadlessRunner(path, {}, 1, None, **kw)
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+        rc = runner.run()
+    return rc, out_buf.getvalue(), err_buf.getvalue()
+
+
+try:
+    # 296a: one step over the limit is refused, and no step runs
+    _s296_n = scaffold.CASCADE_MAX_SLOTS + 1
+    _s296_rc, _s296_out, _s296_err = _s296_run(_s296_cascade(_s296_n))
+    check(_s296_rc == 1 and not _s296_marker.exists(),
+          f"296a: a {_s296_n}-step cascade exits 1 before running anything "
+          f"(rc={_s296_rc}, ran={_s296_marker.read_text() if _s296_marker.exists() else ''!r})")
+    check(f"{_s296_n} steps" in _s296_err and str(scaffold.CASCADE_MAX_SLOTS) in _s296_err,
+          f"296a: the error gives the step count and the limit ({_s296_err.strip()!r})")
+
+    # 296b: exactly the limit still loads (dry run, so nothing executes)
+    _s296_marker.unlink(missing_ok=True)
+    _s296_rc, _s296_out, _s296_err = _s296_run(_s296_cascade(scaffold.CASCADE_MAX_SLOTS), dry_run=True)
+    check(_s296_rc == 0 and not _s296_marker.exists(),
+          f"296b: a {scaffold.CASCADE_MAX_SLOTS}-step cascade still loads "
+          f"(rc={_s296_rc}, stderr={_s296_err.strip()[-200:]!r})")
+finally:
+    shutil.rmtree(_s296_dir, ignore_errors=True)
+
+# =====================================================================
+# Section 297 — cascade step path with an over-long name
+# =====================================================================
+# Cascade code asked Path.exists() and Path.is_file() about step tool and
+# preset paths. On Python 3.10-3.12, Linux and macOS raise ENAMETOOLONG for
+# a name over 255 bytes and those methods passed it on: Import crashed with
+# an uncaught OSError instead of reporting a missing tool, and so did Run on
+# a cascade holding such a path. Python 3.13+ and Windows return False, so
+# there these checks pass either way; the 3.10-3.12 Linux and macOS CI jobs
+# are the ones that fail without the fix. Fix: 17af99b.
+print("\n=== SECTION 297: cascade step path with an over-long name ===")
+_s297_dir = Path(tempfile.mkdtemp(prefix="s297_"))
+_s297_long = "tools/" + "a" * 300 + ".json"
+_s297_data = {"_format": "scaffold_cascade", "name": "s297 long", "description": "t",
+              "loop_mode": False, "stop_on_error": True, "variables": [],
+              "steps": [{"tool": _s297_long},
+                        {"tool": _s297_long, "preset": "presets/x/" + "p" * 300 + ".json"}]}
+_s297_file = _s297_dir / "s297_long.json"
+_s297_file.write_text(json.dumps(_s297_data), encoding="utf-8")
+
+# 297a: the dependency check calls the long paths missing instead of raising
+try:
+    _s297_tools, _s297_presets = scaffold._check_cascade_dependencies(_s297_data)
+    _s297_exc = None
+except Exception as e:  # noqa: BLE001 — any escape is the bug
+    _s297_tools, _s297_presets, _s297_exc = [], [], e
+check(_s297_exc is None and _s297_long in _s297_tools and len(_s297_presets) == 1,
+      f"297a: an over-long tool and preset are reported missing "
+      f"(exc={_s297_exc!r}, tools={len(_s297_tools)}, presets={len(_s297_presets)})")
+
+# 297b: Import reaches the missing-files prompt instead of crashing
+_s297_win = scaffold.MainWindow()
+_s297_dock = _s297_win.cascade_dock
+_s297_prompted = []
+_s297_orig_open = scaffold.QFileDialog.getOpenFileName
+_s297_orig_prompt = scaffold._prompt_cascade_missing_deps
+scaffold.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (str(_s297_file), ""))
+scaffold._prompt_cascade_missing_deps = (
+    lambda parent, tools, presets: _s297_prompted.append((tools, presets)) or False)
+try:
+    _s297_exc = None
+    try:
+        _s297_dock._on_import_cascade()
+    except Exception as e:  # noqa: BLE001 — any escape is the bug
+        _s297_exc = e
+    check(_s297_exc is None and len(_s297_prompted) == 1 and _s297_long in _s297_prompted[0][0],
+          f"297b: Import lists the over-long tool as missing (exc={_s297_exc!r}, "
+          f"prompts={len(_s297_prompted)})")
+
+    # 297c: Run on a loaded cascade with that tool path says there's nothing to run
+    _s297_dock._save_cascade = lambda: None
+    _s297_dock._import_cascade_data({**_s297_data, "steps": _s297_data["steps"][:1]})
+    _s297_exc = None
+    try:
+        _s297_dock._on_run_chain()
+    except Exception as e:  # noqa: BLE001 — any escape is the bug
+        _s297_exc = e
+    _s297_status = _s297_win.statusBar().currentMessage()
+    check(_s297_exc is None and _s297_dock._chain_state == scaffold.CHAIN_IDLE
+          and _s297_status == "No valid cascade steps to run",
+          f"297c: Run skips the over-long tool (exc={_s297_exc!r}, status={_s297_status!r})")
+finally:
+    scaffold.QFileDialog.getOpenFileName = _s297_orig_open
+    scaffold._prompt_cascade_missing_deps = _s297_orig_prompt
+    _s297_win.close()
+    _s297_win.deleteLater()
+    app.processEvents()
+    shutil.rmtree(_s297_dir, ignore_errors=True)
+
+# =====================================================================
+# Section 298 — one very long line in the output panel
+# =====================================================================
+# QPlainTextEdit capped how many lines the panel keeps but not how long one
+# can get, and Qt lays a line out again every time text is added to it. One
+# endless line (jq --compact-output, a progress bar redrawn with \r) made
+# each 100 ms flush slower than the last: 600 KB froze the window for
+# minutes. The panel now breaks lines at OUTPUT_MAX_LINE_CHARS. Fix: d054a78.
+print("\n=== SECTION 298: one very long line in the output panel ===")
+_s298_limit = getattr(scaffold, "OUTPUT_MAX_LINE_CHARS", 10_000)
+_s298_dir = Path(tempfile.mkdtemp(prefix="s298_"))
+_s298_tool = _s298_dir / "s298.json"
+_s298_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s298", "binary": sys.executable, "description": "d",
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string"}]}), encoding="utf-8")
+_s298_win = scaffold.MainWindow()
+
+
+def _s298_feed(*chunks):
+    _s298_win._clear_output()
+    for chunk in chunks:
+        _s298_win._append_to_buffer(chunk, scaffold.OUTPUT_FG)
+        _s298_win._flush_output()
+    doc = _s298_win.output.document()
+    return [doc.findBlockByNumber(n).length() - 1 for n in range(doc.blockCount())]
+
+
+try:
+    _s298_win._load_tool_path(str(_s298_tool))
+    app.processEvents()
+
+    # 298a: a line three times the limit, in four flushes, becomes three panel lines
+    _s298_text = ("0123456789" * (3 * _s298_limit // 10 + 1))[:3 * _s298_limit]
+    _s298_lens = _s298_feed(*(_s298_text[i:i + 7_500] for i in range(0, len(_s298_text), 7_500)))
+    check(_s298_lens == [_s298_limit] * 3
+          and _s298_win.output.toPlainText().replace("\n", "") == _s298_text,
+          f"298a: a {len(_s298_text)}-character line shows as lines of {_s298_limit} with nothing lost "
+          f"(line lengths {_s298_lens[:5]}{'...' if len(_s298_lens) > 5 else ''})")
+
+    # 298b: the break counts what earlier flushes left on the line
+    _s298_lens = _s298_feed("a" * 6_000, "b" * 6_000)
+    check(_s298_lens == [_s298_limit, 12_000 - _s298_limit],
+          f"298b: 6000 + 6000 characters break at {_s298_limit} across flushes ({_s298_lens})")
+
+    # 298c: a line exactly at the limit, and ordinary lines, are left alone
+    _s298_lens = _s298_feed("x" * _s298_limit + "\nshort\n")
+    check(_s298_lens == [_s298_limit, 5, 0],
+          f"298c: a line of exactly {_s298_limit} and a short line stay as they are ({_s298_lens})")
+finally:
+    _s298_win.close()
+    _s298_win.deleteLater()
+    app.processEvents()
+    shutil.rmtree(_s298_dir, ignore_errors=True)
+
+# =====================================================================
+# Section 299 — Stop, timeout and teardown end what the tool started
+# =====================================================================
+# Stopping signalled only the tool's own process, so anything it started
+# kept running: after 40 start/stop cycles pioneer found 43 stray children,
+# and `rg --pre` scripts and an ssh ProxyCommand outlived Stop on real tools.
+# On Linux and macOS (Qt 6.7+) the tool now starts in its own session and
+# Stop signals the whole process group; on Windows the force kill takes the
+# process tree with taskkill /T. The tool here starts a grandchild that
+# appends to a heartbeat file every 0.1 s; once the run is stopped the
+# heartbeat must stop too. Fix: 8067e9e.
+print("\n=== SECTION 299: Stop, timeout and teardown end what the tool started ===")
+import signal
+_s299_dir = Path(tempfile.mkdtemp(prefix="s299_"))
+_s299_supported = sys.platform == "win32" or hasattr(
+    getattr(scaffold.QProcess, "UnixProcessFlag", None), "CreateNewSession")
+_s299_win = scaffold.MainWindow()
+_s299_pidfiles = []
+
+
+def _s299_tool(tag):
+    beat, pidf = _s299_dir / f"{tag}.beat", _s299_dir / f"{tag}.pid"
+    gc = _s299_dir / f"{tag}_gc.py"
+    gc.write_text(
+        "import os, time\n"
+        f"open({str(pidf)!r}, 'w').write(str(os.getpid()))\n"
+        "end = time.time() + 60\n"
+        "while time.time() < end:\n"
+        f"    open({str(beat)!r}, 'a').write('.')\n"
+        "    time.sleep(0.1)\n", encoding="utf-8")
+    schema = _s299_dir / f"{tag}.json"
+    schema.write_text(json.dumps({
+        "_format": "scaffold_schema", "tool": f"s299_{tag}", "binary": sys.executable, "description": "d",
+        "arguments": [{"name": "Code", "flag": "-c", "type": "string", "required": False,
+                       "default": f"import subprocess, sys, time; "
+                                  f"subprocess.Popen([sys.executable, {str(gc)!r}]); time.sleep(60)"}]}),
+        encoding="utf-8")
+    _s299_pidfiles.append(pidf)
+    return schema, beat, pidf
+
+
+def _s299_start(tag):
+    schema, beat, pidf = _s299_tool(tag)
+    _s299_win._load_tool_path(str(schema))
+    app.processEvents()
+    _s299_win._on_run_stop()
+    deadline = time.time() + 20
+    while not (pidf.exists() and beat.exists()) and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.05)
+    return beat
+
+
+def _s299_wait_ended(secs=15):
+    deadline = time.time() + secs
+    while (_s299_win.process is not None
+           and _s299_win.process.state() != scaffold.QProcess.ProcessState.NotRunning
+           and time.time() < deadline):
+        app.processEvents()
+        time.sleep(0.05)
+    for _ in range(10):
+        app.processEvents()
+
+
+def _s299_beating(beat):
+    if not beat.exists():
+        return None
+    time.sleep(0.5)
+    before = beat.stat().st_size
+    time.sleep(1.0)
+    return beat.stat().st_size > before
+
+
+try:
+    if not _s299_supported:
+        print("  SKIP: 299: needs Qt 6.7+ (QProcess.UnixProcessFlag.CreateNewSession) on Linux and macOS")
+    else:
+        # 299a: Stop
+        _s299_beat = _s299_start("stop")
+        _s299_alive = _s299_beating(_s299_beat)
+        if sys.platform != "win32" and _s299_win.process is not None:
+            _s299_pid = _s299_win.process.processId()
+            check(os.getsid(_s299_pid) == _s299_pid,
+                  f"299a: the tool leads its own session (pid {_s299_pid}, sid {os.getsid(_s299_pid)})")
+        _s299_win._on_run_stop()
+        _s299_wait_ended()
+        check(_s299_alive is True and _s299_beating(_s299_beat) is False,
+              f"299a: Stop ends the grandchild too (running before Stop: {_s299_alive})")
+
+        # 299b: the run's timeout
+        _s299_win._timeout_override = 3
+        try:
+            _s299_beat = _s299_start("timeout")
+            _s299_alive = _s299_beating(_s299_beat)
+            _s299_wait_ended(20)
+        finally:
+            _s299_win._timeout_override = None
+        check(_s299_alive is True and _s299_win._timed_out is True and _s299_beating(_s299_beat) is False,
+              f"299b: a timeout ends the grandchild too (running before: {_s299_alive}, "
+              f"timed out: {_s299_win._timed_out})")
+
+        # 299c: teardown (closing the window, loading another tool)
+        _s299_beat = _s299_start("teardown")
+        _s299_alive = _s299_beating(_s299_beat)
+        _s299_win._teardown_process()
+        check(_s299_alive is True and _s299_beating(_s299_beat) is False,
+              f"299c: teardown ends the grandchild too (running before: {_s299_alive})")
+finally:
+    try:
+        _s299_win._teardown_process()
+    except RuntimeError:
+        pass
+    for _s299_pf in _s299_pidfiles:  # a grandchild that survived must not outlive the suite
+        try:
+            os.kill(int(_s299_pf.read_text()), signal.SIGTERM if sys.platform == "win32" else signal.SIGKILL)
+        except (OSError, ValueError):
+            pass
+    _s299_win.close()
+    _s299_win.deleteLater()
+    app.processEvents()
+    time.sleep(0.3)
+    shutil.rmtree(_s299_dir, ignore_errors=True)
+
+# =====================================================================
+# Section 300 — a hang-up, Ctrl+C or SIGTERM stops the tool before Scaffold exits
+# =====================================================================
+# Since the tool runs in its own session (section 299), closing the terminal
+# Scaffold was started from, Ctrl+C there or a kill no longer reached the
+# tool: Scaffold died and the tool kept running. Scaffold now catches SIGHUP,
+# SIGINT and SIGTERM, stops the tool, then quits; --run-cascade treats
+# SIGHUP and SIGTERM like Ctrl+C and exits 128 + the signal number. Each case
+# starts a real Scaffold in a child process (the GUI through main(), or
+# --run-cascade), waits for the tool's grandchild heartbeat, signals
+# Scaffold alone, and checks the exit code and that the heartbeat stopped.
+# Fix: 5516426.
+import signal
+import subprocess
+print("\n=== SECTION 300: a hang-up, Ctrl+C or SIGTERM stops the tool before Scaffold exits ===")
+_s300_dir = Path(tempfile.mkdtemp(prefix="s300_"))
+_s300_pidfiles = []
+_s300_procs = []
+_s300_env = dict(os.environ, QT_QPA_PLATFORM="offscreen",
+                 SCAFFOLD_SETTINGS_FILE=str(_s300_dir / "child.ini"))
+
+
+def _s300_tool(tag):
+    beat, pidf = _s300_dir / f"{tag}.beat", _s300_dir / f"{tag}.pid"
+    gc = _s300_dir / f"{tag}_gc.py"
+    gc.write_text(
+        "import os, time\n"
+        f"open({str(pidf)!r}, 'w').write(str(os.getpid()))\n"
+        "end = time.time() + 60\n"
+        "while time.time() < end:\n"
+        f"    open({str(beat)!r}, 'a').write('.')\n"
+        "    time.sleep(0.1)\n", encoding="utf-8")
+    schema = _s300_dir / f"{tag}.json"
+    schema.write_text(json.dumps({
+        "_format": "scaffold_schema", "tool": f"s300_{tag}", "binary": sys.executable, "description": "d",
+        "arguments": [{"name": "Code", "flag": "-c", "type": "string", "required": False,
+                       "default": f"import subprocess, sys, time; "
+                                  f"subprocess.Popen([sys.executable, {str(gc)!r}]); time.sleep(60)"}]}),
+        encoding="utf-8")
+    _s300_pidfiles.append(pidf)
+    return schema, beat
+
+
+def _s300_gui_argv(tag, schema):
+    script = _s300_dir / f"{tag}_gui.py"
+    script.write_text(
+        "import sys\n"
+        f"sys.path.insert(0, {str(_ROOT)!r})\n"
+        "import scaffold\n"
+        "from PySide6.QtCore import QTimer\n"
+        "scaffold.MainWindow._suppress_welcome_dialog = True\n"
+        "_show = scaffold.MainWindow.show\n"
+        "def _show_and_run(self):\n"
+        "    _show(self)\n"
+        "    QTimer.singleShot(0, self._on_run_stop)\n"
+        "scaffold.MainWindow.show = _show_and_run\n"
+        f"sys.argv = ['scaffold', {str(schema)!r}]\n"
+        "scaffold.main()\n", encoding="utf-8")
+    return [sys.executable, str(script)]
+
+
+def _s300_cascade_argv(tag, schema):
+    cascade = _s300_dir / f"{tag}_cascade.json"
+    cascade.write_text(json.dumps({
+        "_format": "scaffold_cascade", "name": tag, "description": "t", "loop_mode": False,
+        "stop_on_error": True, "steps": [{"tool": str(schema)}], "variables": []}), encoding="utf-8")
+    return [sys.executable, str(_ROOT / "scaffold.py"), "--run-cascade", str(cascade)]
+
+
+def _s300_beating(beat):
+    if not beat.exists():
+        return None
+    time.sleep(0.5)
+    before = beat.stat().st_size
+    time.sleep(1.0)
+    return beat.stat().st_size > before
+
+
+def _s300_case(label, tag, make_argv, signame, want_rc):
+    schema, beat = _s300_tool(tag)
+    err_path = _s300_dir / f"{tag}.err"
+    with open(err_path, "w", encoding="utf-8") as err:
+        proc = subprocess.Popen(make_argv(tag, schema), env=_s300_env,
+                                stdout=subprocess.DEVNULL, stderr=err)
+    _s300_procs.append(proc)
+    deadline = time.time() + 60
+    while not beat.exists() and proc.poll() is None and time.time() < deadline:
+        time.sleep(0.1)
+    alive = _s300_beating(beat)
+    if proc.poll() is None:
+        proc.send_signal(getattr(signal, signame))
+    try:
+        rc = proc.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        rc = "still running 20 s after the signal"
+    tail = err_path.read_text(encoding="utf-8", errors="replace").strip()[-300:]
+    check(rc == want_rc, f"{label}: {signame} ends Scaffold with exit code {want_rc} (got {rc}; stderr {tail!r})")
+    check(alive is True and _s300_beating(beat) is False,
+          f"{label}: {signame} stops the tool's grandchild too (running before the signal: {alive})")
+
+
+try:
+    if sys.platform == "win32" or not hasattr(
+            getattr(scaffold.QProcess, "UnixProcessFlag", None), "CreateNewSession"):
+        print("  SKIP: 300: Linux and macOS with Qt 6.7+ only (the tool's own session)")
+    else:
+        _s300_case("300a", "gui_hup", _s300_gui_argv, "SIGHUP", 0)
+        _s300_case("300b", "gui_int", _s300_gui_argv, "SIGINT", 0)
+        _s300_case("300c", "gui_term", _s300_gui_argv, "SIGTERM", 0)
+        _s300_case("300d", "run_hup", _s300_cascade_argv, "SIGHUP", 129)
+        _s300_case("300e", "run_term", _s300_cascade_argv, "SIGTERM", 143)
+finally:
+    for _s300_p in _s300_procs:
+        if _s300_p.poll() is None:
+            _s300_p.kill()
+            _s300_p.wait()
+    for _s300_pf in _s300_pidfiles:  # a grandchild that survived must not outlive the suite
+        try:
+            os.kill(int(_s300_pf.read_text()), signal.SIGKILL)
+        except (OSError, ValueError):
+            pass
+    shutil.rmtree(_s300_dir, ignore_errors=True)
+
+# =====================================================================
+# Section 301 — pkexec gets the tool as its program
+# =====================================================================
+# Regression test for 6c0569d.
+# Since v2.9.9 an elevated run on Linux started `pkexec -- <tool> ...`.
+# pkexec has no `--`: the first argument that isn't one of its own options
+# is the program, so it looked for a program named "--" and exited 127
+# ("Cannot run program --") before it asked for a password, and every
+# elevated run failed. The check applies pkexec's option loop (polkit's
+# src/programs/pkexec.c, the same in 124 and main) to the command Run starts.
+print("\n--- Section 301: pkexec gets the tool as its program ---")
+
+
+def _s301_pkexec_runs(argv):
+    """What pkexec runs for argv: the program and its arguments."""
+    n = 1
+    while n < len(argv):
+        if argv[n] in ("--help", "--version", "--disable-internal-agent", "--keep-cwd"):
+            n += 1
+        elif argv[n] in ("--user", "-u"):
+            n += 2
+        else:
+            break
+    return argv[n:]
+
+
+_s301_dir = Path(tempfile.mkdtemp(prefix="scaffold_s301_"))
+_s301_tool = _s301_dir / "elev301.json"
+_s301_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "elev301", "binary": "nmap",
+    "description": "t", "elevated": "always",
+    "arguments": [{"name": "Scan", "flag": "-sS", "type": "boolean", "default": True}],
+}), encoding="utf-8")
+_s301_saved = (scaffold.sys.platform, scaffold._elevation_tool, scaffold._already_elevated)
+scaffold._already_elevated = False  # CI's Windows runners are Administrator
+_s301_win = scaffold.MainWindow(tool_path=str(_s301_tool))
+app.processEvents()
+try:
+    scaffold.sys.platform = "linux"
+    scaffold._elevation_tool = "/usr/bin/pkexec"
+    _s301_cmd, _s301_refusal, _ = _s301_win._command_to_start()
+finally:
+    scaffold.sys.platform, scaffold._elevation_tool, scaffold._already_elevated = _s301_saved
+check(_s301_refusal == "" and _s301_cmd[:1] == ["/usr/bin/pkexec"],
+      f"301a: an elevated Linux run starts pkexec (refusal {_s301_refusal!r}, {_s301_cmd!r})")
+check(_s301_pkexec_runs(_s301_cmd) == ["nmap", "-sS"],
+      f"301b: pkexec runs the tool, not a program named '--' ({_s301_cmd!r})")
+_s301_win.close()
+_s301_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s301_dir, ignore_errors=True)
+
+# =====================================================================
+# Section 302 — a new regex worker's start-up isn't charged to the first regex
+# =====================================================================
+# Regression test for ea94f5c.
+# The regex worker is a spawned process that imports scaffold and PySide6
+# before it takes a task: 0.72-0.78 s measured on Windows, seconds on a
+# loaded machine. That start-up counted against the first regex's
+# MAX_REGEX_SECONDS, so on a busy machine the first validation pattern was
+# dropped (invalid input accepted) and the first capture failed with
+# "timeout", and again after every timeout, which replaces the worker.
+# Each check gives a new worker's first regex 0.3 s: far above a regex's
+# own few milliseconds, below the worker's start-up.
+print("\n--- Section 302: a new regex worker's start-up isn't charged to the first regex ---")
+
+scaffold._reset_regex_pool()
+try:
+    _s302_res = scaffold._bounded_regex_search(r"(\d+)", "abc 123", 1, timeout=0.3)
+    check(_s302_res == (True, "123", ""),
+          f"302a: a new worker's first regex gets its whole budget (got {_s302_res!r})")
+    _s302_slow = scaffold._bounded_regex_search(r"(a+)+$", "a" * 32 + "b", 0, timeout=0.3)
+    check(_s302_slow[2] == "timeout",
+          f"302b: a catastrophic regex still times out (got {_s302_slow!r})")
+    _s302_res = scaffold._bounded_regex_search(r"(\d+)", "abc 456", 1, timeout=0.3)
+    check(_s302_res == (True, "456", ""),
+          f"302c: the worker that replaces a timed-out one gets its whole budget too (got {_s302_res!r})")
+finally:
+    scaffold._reset_regex_pool()
+
+# =====================================================================
+# Section 303 — pkexec's exit codes 126 and 127 get pkexec's meaning
+# =====================================================================
+# Regression test for b017c80.
+# pkexec exits 126 when its password dialog is dismissed and 127 when it
+# isn't authorized or can't run the program (pioneer, pkexec 124: "Request
+# dismissed" exits 126, "Cannot run program --" exits 127). Scaffold read
+# them the other way round: a cancelled dialog said "helper could not
+# execute", and the `--` bug of section 301 looked like a cancel. gsudo
+# reports a cancelled UAC prompt as 999, so on Windows a 126 or 127 is the
+# tool's own exit code.
+print("\n--- Section 303: pkexec's exit codes 126 and 127 get pkexec's meaning ---")
+
+_s303_dir = Path(tempfile.mkdtemp(prefix="scaffold_s303_"))
+_s303_tool = _s303_dir / "elev303.json"
+_s303_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "elev303", "binary": "nmap",
+    "description": "t", "elevated": "always",
+    "arguments": [{"name": "Scan", "flag": "-sS", "type": "boolean", "default": True}],
+}), encoding="utf-8")
+_s303_win = scaffold.MainWindow(tool_path=str(_s303_tool))
+app.processEvents()
+
+
+def _s303_finish(platform, code):
+    """What an elevated run that exits with code shows on platform: (output, status)."""
+    win = _s303_win
+    win._killed = win._error_reported = win._timed_out = False
+    win._elevated_run = True
+    win._run_start_time = time.monotonic()
+    win._history_display = "nmap -sS"
+    win._history_preset = {}
+    win._history_timestamp = time.time()
+    win.output.clear()
+    saved = scaffold.sys.platform
+    scaffold.sys.platform = platform
+    try:
+        win._on_finished(code, QProcess.ExitStatus.NormalExit)
+    finally:
+        scaffold.sys.platform = saved
+    app.processEvents()
+    return win.output.toPlainText(), win.statusBar().currentMessage()
+
+
+try:
+    _s303_out, _s303_status = _s303_finish("linux", 126)
+    check("password dialog was dismissed" in _s303_out and _s303_status == "Elevation cancelled",
+          f"303a: pkexec's 126 says the password dialog was dismissed "
+          f"(output {_s303_out!r}, status {_s303_status!r})")
+    _s303_out, _s303_status = _s303_finish("linux", 127)
+    check("not authorized" in _s303_out and _s303_status == "Elevation failed",
+          f"303b: pkexec's 127 says it wasn't authorized or couldn't run the tool "
+          f"(output {_s303_out!r}, status {_s303_status!r})")
+    for _s303_code, _s303_label in ((126, "303c"), (127, "303d")):
+        _s303_out, _s303_status = _s303_finish("win32", _s303_code)
+        check(f"Process exited with code {_s303_code}" in _s303_out
+              and "Elevation" not in _s303_out and _s303_status.startswith(f"Exit {_s303_code}"),
+              f"{_s303_label}: on Windows (gsudo) {_s303_code} is the tool's own exit code "
+              f"(output {_s303_out!r}, status {_s303_status!r})")
+finally:
+    _s303_win.close()
+    _s303_win.deleteLater()
+    app.processEvents()
+    shutil.rmtree(_s303_dir, ignore_errors=True)
 
 # =====================================================================
 # Final cleanup
