@@ -40549,6 +40549,71 @@ finally:
     scaffold._reset_regex_pool()
 
 # =====================================================================
+# Section 303 — pkexec's exit codes 126 and 127 get pkexec's meaning
+# =====================================================================
+# Regression test for b017c80.
+# pkexec exits 126 when its password dialog is dismissed and 127 when it
+# isn't authorized or can't run the program (pioneer, pkexec 124: "Request
+# dismissed" exits 126, "Cannot run program --" exits 127). Scaffold read
+# them the other way round: a cancelled dialog said "helper could not
+# execute", and the `--` bug of section 301 looked like a cancel. gsudo
+# reports a cancelled UAC prompt as 999, so on Windows a 126 or 127 is the
+# tool's own exit code.
+print("\n--- Section 303: pkexec's exit codes 126 and 127 get pkexec's meaning ---")
+
+_s303_dir = Path(tempfile.mkdtemp(prefix="scaffold_s303_"))
+_s303_tool = _s303_dir / "elev303.json"
+_s303_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "elev303", "binary": "nmap",
+    "description": "t", "elevated": "always",
+    "arguments": [{"name": "Scan", "flag": "-sS", "type": "boolean", "default": True}],
+}), encoding="utf-8")
+_s303_win = scaffold.MainWindow(tool_path=str(_s303_tool))
+app.processEvents()
+
+
+def _s303_finish(platform, code):
+    """What an elevated run that exits with code shows on platform: (output, status)."""
+    win = _s303_win
+    win._killed = win._error_reported = win._timed_out = False
+    win._elevated_run = True
+    win._run_start_time = time.monotonic()
+    win._history_display = "nmap -sS"
+    win._history_preset = {}
+    win._history_timestamp = time.time()
+    win.output.clear()
+    saved = scaffold.sys.platform
+    scaffold.sys.platform = platform
+    try:
+        win._on_finished(code, QProcess.ExitStatus.NormalExit)
+    finally:
+        scaffold.sys.platform = saved
+    app.processEvents()
+    return win.output.toPlainText(), win.statusBar().currentMessage()
+
+
+try:
+    _s303_out, _s303_status = _s303_finish("linux", 126)
+    check("password dialog was dismissed" in _s303_out and _s303_status == "Elevation cancelled",
+          f"303a: pkexec's 126 says the password dialog was dismissed "
+          f"(output {_s303_out!r}, status {_s303_status!r})")
+    _s303_out, _s303_status = _s303_finish("linux", 127)
+    check("not authorized" in _s303_out and _s303_status == "Elevation failed",
+          f"303b: pkexec's 127 says it wasn't authorized or couldn't run the tool "
+          f"(output {_s303_out!r}, status {_s303_status!r})")
+    for _s303_code, _s303_label in ((126, "303c"), (127, "303d")):
+        _s303_out, _s303_status = _s303_finish("win32", _s303_code)
+        check(f"Process exited with code {_s303_code}" in _s303_out
+              and "Elevation" not in _s303_out and _s303_status.startswith(f"Exit {_s303_code}"),
+              f"{_s303_label}: on Windows (gsudo) {_s303_code} is the tool's own exit code "
+              f"(output {_s303_out!r}, status {_s303_status!r})")
+finally:
+    _s303_win.close()
+    _s303_win.deleteLater()
+    app.processEvents()
+    shutil.rmtree(_s303_dir, ignore_errors=True)
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
