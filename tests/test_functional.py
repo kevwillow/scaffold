@@ -26169,16 +26169,21 @@ check("Crashed" in _s198_win.statusBar().currentMessage(),
       f"198C.3b: 'Crashed' still lands in main region "
       f"(got {_s198_win.statusBar().currentMessage()!r})")
 
-# C.4 — elevation failed path (elevated_run + exit 126)
+# C.4 — elevation path (a pkexec run, so not Windows, + exit 126)
 _s198_reset_run_state(_s198_win)
 _s198_win._elevated_run = True
-_s198_win._on_finished(126, QProcess.ExitStatus.NormalExit)
+_s198_platform = scaffold.sys.platform
+scaffold.sys.platform = "linux"
+try:
+    _s198_win._on_finished(126, QProcess.ExitStatus.NormalExit)
+finally:
+    scaffold.sys.platform = _s198_platform
 app.processEvents()
 check(_s198_win._progress_label.text() == "",
-      f"198C.4: progress label cleared on elevation-failed path "
+      f"198C.4: progress label cleared on elevation-cancelled path "
       f"(got {_s198_win._progress_label.text()!r})")
-check("Elevation failed" in _s198_win.statusBar().currentMessage(),
-      f"198C.4b: 'Elevation failed' still lands in main region "
+check("Elevation cancelled" in _s198_win.statusBar().currentMessage(),
+      f"198C.4b: 'Elevation cancelled' still lands in main region "
       f"(got {_s198_win.statusBar().currentMessage()!r})")
 
 # C.5 — clean exit 0 path
@@ -26338,34 +26343,40 @@ def _s199_reset_run_state(win):
 
 
 # ---------------------------------------------------------------------
-# A. Elevation accuracy — 126 (helper failed) vs 127 (cancelled/unavailable)
+# A. Elevation accuracy — pkexec's 126 (password dialog dismissed) vs 127
+#    (not authorized, or it couldn't run the tool); pkexec runs off Windows
 # ---------------------------------------------------------------------
-_s199_reset_run_state(_s199_win)
-_s199_win._elevated_run = True
-_s199_win.output.clear()
-_s199_win._on_finished(126, QProcess.ExitStatus.NormalExit)
-app.processEvents()
-_s199_out_126 = _s199_win.output.toPlainText()
-_s199_status_126 = _s199_win.statusBar().currentMessage()
-check("helper could not execute" in _s199_out_126,
-      f"199A.1: exit 126 output contains 'helper could not execute' "
-      f"(got {_s199_out_126!r})")
-check("Elevation failed" in _s199_status_126,
-      f"199A.2: exit 126 status bar contains 'Elevation failed' "
-      f"(got {_s199_status_126!r})")
+_s199_platform = scaffold.sys.platform
+scaffold.sys.platform = "linux"
+try:
+    _s199_reset_run_state(_s199_win)
+    _s199_win._elevated_run = True
+    _s199_win.output.clear()
+    _s199_win._on_finished(126, QProcess.ExitStatus.NormalExit)
+    app.processEvents()
+    _s199_out_126 = _s199_win.output.toPlainText()
+    _s199_status_126 = _s199_win.statusBar().currentMessage()
 
-_s199_reset_run_state(_s199_win)
-_s199_win._elevated_run = True
-_s199_win.output.clear()
-_s199_win._on_finished(127, QProcess.ExitStatus.NormalExit)
-app.processEvents()
-_s199_out_127 = _s199_win.output.toPlainText()
-_s199_status_127 = _s199_win.statusBar().currentMessage()
-check("cancelled or unavailable" in _s199_out_127,
-      f"199A.3: exit 127 output contains 'cancelled or unavailable' "
+    _s199_reset_run_state(_s199_win)
+    _s199_win._elevated_run = True
+    _s199_win.output.clear()
+    _s199_win._on_finished(127, QProcess.ExitStatus.NormalExit)
+    app.processEvents()
+    _s199_out_127 = _s199_win.output.toPlainText()
+    _s199_status_127 = _s199_win.statusBar().currentMessage()
+finally:
+    scaffold.sys.platform = _s199_platform
+check("password dialog was dismissed" in _s199_out_126,
+      f"199A.1: exit 126 output contains 'password dialog was dismissed' "
+      f"(got {_s199_out_126!r})")
+check("Elevation cancelled" in _s199_status_126,
+      f"199A.2: exit 126 status bar contains 'Elevation cancelled' "
+      f"(got {_s199_status_126!r})")
+check("not authorized" in _s199_out_127,
+      f"199A.3: exit 127 output contains 'not authorized' "
       f"(got {_s199_out_127!r})")
-check("Elevation cancelled or unavailable" in _s199_status_127,
-      f"199A.4: exit 127 status bar contains 'Elevation cancelled or unavailable' "
+check("Elevation failed" in _s199_status_127,
+      f"199A.4: exit 127 status bar contains 'Elevation failed' "
       f"(got {_s199_status_127!r})")
 
 # Regression: non-elevated 126/127 falls through to generic non-zero branch

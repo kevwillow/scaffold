@@ -15108,18 +15108,25 @@ class MainWindow(QMainWindow):
             self._append_output("\n--- Process crashed ---\n", COLOR_ERR)
             self.statusBar().showMessage(f"Crashed{elapsed_str}")
             summary = ("crashed", "error")
-        elif self._elevated_run and exit_code == 126:
+        # pkexec exits 126 when its password dialog is dismissed and 127 when
+        # it isn't authorized or can't run the program; any other code is the
+        # tool's, and a tool can exit 126 or 127 too. gsudo reports its own
+        # failures, a cancelled UAC prompt included, as 999, so on Windows a
+        # 126 or 127 is always the tool's.
+        elif self._elevated_run and sys.platform != "win32" and exit_code == 126:
             self._append_output(
-                "\n--- Elevation failed: helper could not execute. ---\n", COLOR_ERR
+                "\n--- Elevation cancelled: the password dialog was dismissed "
+                "(exit 126, which can also be the tool's own exit code) ---\n", COLOR_WARN
+            )
+            self.statusBar().showMessage("Elevation cancelled")
+            summary = ("elevation cancelled", "warning")
+        elif self._elevated_run and sys.platform != "win32" and exit_code == 127:
+            self._append_output(
+                "\n--- Elevation failed: not authorized, or pkexec couldn't run the tool "
+                "(exit 127, which can also be the tool's own exit code) ---\n", COLOR_ERR
             )
             self.statusBar().showMessage("Elevation failed")
             summary = ("elevation failed", "error")
-        elif self._elevated_run and exit_code == 127:
-            self._append_output(
-                "\n--- Elevation cancelled or unavailable ---\n", COLOR_WARN
-            )
-            self.statusBar().showMessage("Elevation cancelled or unavailable")
-            summary = ("elevation cancelled", "warning")
         elif exit_code == 0:
             self._append_output(f"\n--- Process exited with code {exit_code} ---\n", COLOR_OK)
             self.statusBar().showMessage(f"Exit 0{elapsed_str}")
