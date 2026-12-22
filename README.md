@@ -13,6 +13,10 @@ Scaffold: Your CLI Tools, but with Buttons
 ![Fully Offline](https://img.shields.io/badge/network-fully%20offline-success)
 ![License](https://img.shields.io/badge/license-AGPL%20v3-blue)
 
+**Scaffold is a transparent, local-first graphical workbench for command-line tools and repeatable security workflows.**
+
+You see the exact command before it runs, so you can check what you're about to execute and learn an unfamiliar tool as you go.
+
 Scaffold turns command-line tools into desktop GUIs. You describe a tool's flags and arguments in a JSON schema, and Scaffold builds a form from it: checkboxes for switches, dropdowns for choices, file pickers for paths, and a live preview of the exact command it's about to run. Adding a new tool usually takes two steps. Paste the included schema prompt and the tool's docs into an LLM, then drop the JSON it gives back into your `tools/` folder. It works with regular binaries, shell scripts, `.cmd` files and Python scripts.
 
 When a tool fits the flag/positional/subcommand model and the schema describes it accurately, the form ends up nicer to use than the CLI itself. Every flag is on screen, every value has the right type, and bad input gets caught before anything runs. The schema is what makes or breaks that, so the more precise it is, the better the form. Tools that depend on interactive prompts, terminal detection or piped stdin don't fit as well. See [Limitations](#limitations).
@@ -21,7 +25,7 @@ Nothing runs through a shell. Every command goes through PySide6's QProcess with
 
 You don't need a famous tool for this to be useful. If your team has a deploy script, a migration tool or a build script with 30 flags nobody remembers, write a schema for it and everyone gets a GUI. Big tools work too. The bundled curl schema has 276 arguments.
 
-It's also ready for security work. The bundled schemas cover recon and web scanning (subfinder, httpx, nuclei, nmap), TLS checks (sslyze, testssl.sh), code and supply-chain scanning (gitleaks, semgrep, syft, grype, trivy), packet captures (tshark, suricata) and forensics (volatility3, hayabusa, chainsaw, yara-x), with presets for common jobs and eleven ready-made cascades, such as subdomains → live web hosts → vulnerability scan. Options that turn off verification, load outside code, upload data or delete files are marked dangerous, and Scaffold asks before running them.
+It's also ready for security work. Scaffold bundles the schemas, not the tools themselves, so you install the tools you want to use. The schemas cover recon and web scanning (subfinder, httpx, nuclei, nmap), TLS checks (sslyze, testssl.sh), code and supply-chain scanning (gitleaks, semgrep, syft, grype, trivy), packet captures (tshark, suricata) and forensics (volatility3, hayabusa, chainsaw, yara-x), with presets for common jobs and eleven ready-made cascades, such as subdomains → live web hosts → vulnerability scan. Options that turn off verification, load outside code, upload data or delete files are marked dangerous, and Scaffold asks before running them.
 
 Tools don't have to be on your system PATH either. Add folders under File > Custom PATH Directories and Scaffold searches them both when it checks whether a tool is installed and when it launches it. That's handy for unzipped release archives, script collections or per-project tool folders. Settings persist between sessions, and in portable mode they're stored in `scaffold.ini` next to the app.
 
@@ -31,7 +35,7 @@ For multi-step jobs there are cascades. A cascade runs tools one after another w
 
 Big forms stay manageable with collapsible sections, field search and display groups.
 
-It's a single Python file with one dependency (PySide6). There's no telemetry and it makes no network calls, so it runs fully offline.
+It's a single Python file with one dependency (PySide6). There's no telemetry and it makes no network calls, so it runs fully offline. The only network traffic comes from the tools you choose to run.
 
 <p>
   <img src="https://raw.githubusercontent.com/kevwillow/scaffold/main/docs/assets/nmap-example.png" alt="Scaffold running an nmap schema" width="48%">
