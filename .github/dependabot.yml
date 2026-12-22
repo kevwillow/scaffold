@@ -12,10 +12,27 @@ updates:
       actions:
         patterns: ["*"]
 
-  # Hash-pinned CI requirements (test deps and tools). The min/ folder is
-  # deliberately not listed: it pins the oldest PySide6 pyproject allows.
+  # Hash-pinned CI requirements (test deps and tools). Dependabot also scans
+  # subfolders, so min/ is excluded: it pins the oldest PySide6 pyproject allows.
+  # PySide6 and shiboken6 are bumped by hand, with the commands in test.in:
+  # Python 3.10/3.11 have to stay below 6.12, and test.in has to match
+  # pyproject.toml. Listing update-types limits the ignore to version updates,
+  # so security updates for them still arrive.
   - package-ecosystem: pip
     directory: /.github/requirements
+    exclude-paths:
+      - "min/**"
+    ignore:
+      - dependency-name: "pyside6*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      - dependency-name: "shiboken6"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
     schedule:
       interval: weekly
     cooldown:
