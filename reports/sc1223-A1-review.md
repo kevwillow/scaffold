@@ -1,7 +1,7 @@
 # Review A1: `--summary` values and the dry run's run folder
 
-Status: WORKING
-Verdict so far: PASS, functional suite still running
+Status: DONE
+Verdict: PASS
 
 Model: claude-opus-5-6
 Commit reviewed: e736f30d459042ec734b32b71fd4d66274468476 (base fd2c97e)
@@ -134,7 +134,7 @@ As `nobody`, each suite in its own copy.
 | presets | 65 | 65 |
 | examples | 52 | 52 |
 | manual | 62 | 62 |
-| functional | still running | 4335 |
+| functional | 4378 (43 new, all section 304) | 4335 |
 | fuzz | 19 of 19 properties | |
 
 `check_repo.py`: 0 problems. `check_data.py`: 573 files, 0 problems. `check_types.py`: 190 errors, all in the baseline. Both ruff commands: all checks passed.
