@@ -46,13 +46,12 @@ Every pull request and push to `main` runs these checks, and the CI and CodeQL w
 - a property fuzzer (Hypothesis) that throws malformed and hostile input at the validators, loaders and the "Copy as" quoting, and checks the quoting round-trips through a real shell back to the exact argument list
 - Atheris fuzzing on ClusterFuzzLite (`tests/fuzz/atheris_*.py`) of the schema, preset and cascade loaders, the command line and the Additional Flags box: a short run on each pull request that touches them, and a longer one weekly
 - mypy type checking against a baseline that can only shrink, and an informational coverage report on `scaffold.py`
-- on a release tag, the published wheel and sdist carry signed SLSA build provenance (Sigstore), verifiable with `gh attestation verify`
+- on a release tag, the published wheel and sdist carry signed SLSA build provenance (Sigstore), verifiable with `gh attestation verify`. Since v2.15.1 the Sigstore bundle is attached to the GitHub release, `SHA256SUMS` is signed (`SHA256SUMS.sig`), and releases are immutable, so their files can't be changed after publishing
 
 ## Not covered yet
 
 Gaps the OpenSSF Scorecard still reports, and where each one stands:
 
 - **Branch protection and code review**: repository settings the maintainer turns on; as a one-person project, PRs have no second approver.
-- **Signed releases**: release builds carry SLSA provenance via `gh attestation verify`, but Scorecard only counts a signature or provenance file attached to the release. Planned: attach the Sigstore bundle to the next release and turn on immutable releases.
 - **Pinned dependencies**: one CI job installs the newest PySide6 unpinned on purpose, to catch upstream breakage early. Everything else is pinned by hash.
 - **OpenSSF Best Practices badge**: not applied for yet.

@@ -562,7 +562,7 @@ A headless run doesn't disturb your GUI setup. It works on a private copy of you
 - **Scaffold doesn't generate schemas on its own.** You write the JSON, or have an LLM write it from the docs. It can't detect flags by inspecting a binary.
 - **Scaffold doesn't sandbox the program it runs.** The design prevents shell injection and constrains input, but once a command starts, that program has every permission your user account has.
 - **Schema quality depends on the LLM and the docs you give it.** `--help` output usually isn't detailed enough, and man pages or official docs do much better. Very large tools can overflow an LLM's context window.
-- **Mostly tested on Windows.** The automated suites also run on Linux, but macOS has had the least real-world use. If you hit a platform-specific problem, please open an issue.
+- **Mostly tested on Windows.** The automated suites also run on Linux and macOS, and 2.17.0 was stress-tested on Linux, but macOS has had the least real-world use. If you hit a platform-specific problem, please open an issue.
 - **Requires PySide6.** There are no plans to support other GUI frameworks.
 - **Huge subcommand trees get crowded.** Tools with 70+ subcommands and 200+ arguments produce forms that work but are dense. Scaffold still helps you find flags and avoid syntax errors, but for tools that size it's more of a reference than a fast workflow.
 - **Schema, preset and cascade files need to be UTF-8.** A UTF-8 byte order mark is fine. UTF-16 files, which Windows PowerShell 5.1's `>` writes by default, are rejected with an error that tells you why. Re-save them as UTF-8, for example with `Set-Content -Encoding utf8`.
