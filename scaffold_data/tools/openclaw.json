@@ -2,7 +2,7 @@
   "_format": "scaffold_schema",
   "tool": "OpenClaw",
   "binary": "openclaw",
-  "description": "AI agent platform with gateway, channels, models, browser automation, and node management.",
+  "description": "AI agent platform with gateway, channels, models, browser automation, and node management. Checked against openclaw 2026.12.18.",
   "elevated": null,
   "subcommands": [
     {
@@ -22,6 +22,23 @@
           "depends_on": null,
           "repeatable": false,
           "separator": "space",
+          "positional": false,
+          "validation": null,
+          "examples": null
+        },
+        {
+          "name": "Baseline only",
+          "flag": "--baseline",
+          "short_flag": null,
+          "type": "boolean",
+          "description": "Create the baseline config, workspace and session folders without onboarding. Without it, setup chats or onboards and needs a terminal.",
+          "required": false,
+          "default": null,
+          "choices": null,
+          "group": null,
+          "depends_on": null,
+          "repeatable": false,
+          "separator": "none",
           "positional": false,
           "validation": null,
           "examples": null
@@ -101,7 +118,7 @@
           "name": "Remote Token",
           "flag": "--remote-token",
           "short_flag": null,
-          "type": "string",
+          "type": "password",
           "description": "Remote Gateway token.",
           "required": false,
           "default": null,
@@ -152,7 +169,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "Reset Scope",
@@ -161,7 +179,7 @@
           "type": "enum",
           "description": "Scope of reset (default config+creds+sessions).",
           "required": false,
-          "default": "config+creds+sessions",
+          "default": null,
           "choices": [
             "config",
             "config+creds+sessions",
@@ -223,7 +241,8 @@
           "choices": [
             "quickstart",
             "advanced",
-            "manual"
+            "manual",
+            "import"
           ],
           "group": null,
           "depends_on": null,
@@ -237,42 +256,35 @@
           "name": "Auth Choice",
           "flag": "--auth-choice",
           "short_flag": null,
-          "type": "enum",
-          "description": "Authentication provider choice.",
+          "type": "string",
+          "description": "Authentication provider choice. openclaw onboard --help lists them all. openai-codex is gone (use openai); minimax-api and minimax-api-lightning are now minimax-global-api.",
           "required": false,
           "default": null,
-          "choices": [
-            "setup-token",
-            "token",
-            "chutes",
-            "openai-codex",
-            "openai-api-key",
-            "openrouter-api-key",
-            "ollama",
-            "ai-gateway-api-key",
-            "moonshot-api-key",
-            "moonshot-api-key-cn",
-            "kimi-code-api-key",
-            "synthetic-api-key",
-            "venice-api-key",
-            "gemini-api-key",
-            "zai-api-key",
-            "mistral-api-key",
-            "apiKey",
-            "minimax-api",
-            "minimax-api-lightning",
-            "opencode-zen",
-            "opencode-go",
-            "custom-api-key",
-            "skip"
-          ],
+          "choices": null,
           "group": null,
           "depends_on": null,
           "repeatable": false,
           "separator": "space",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": [
+            "openai",
+            "openai-api-key",
+            "anthropic-cli",
+            "setup-token",
+            "token",
+            "apiKey",
+            "openrouter-api-key",
+            "gemini-api-key",
+            "mistral-api-key",
+            "moonshot-api-key",
+            "minimax-global-api",
+            "minimax-cn-api",
+            "ollama",
+            "lmstudio",
+            "custom-api-key",
+            "skip"
+          ]
         },
         {
           "name": "Token Provider",
@@ -295,7 +307,7 @@
           "name": "Token",
           "flag": "--token",
           "short_flag": null,
-          "type": "string",
+          "type": "password",
           "description": "Token value (non-interactive; used with --auth-choice token).",
           "required": false,
           "default": null,
@@ -336,7 +348,7 @@
           "type": "enum",
           "description": "How secrets are stored (default plaintext).",
           "required": false,
-          "default": "plaintext",
+          "default": null,
           "choices": [
             "plaintext",
             "ref"
@@ -413,7 +425,7 @@
           "name": "Gateway Token",
           "flag": "--gateway-token",
           "short_flag": null,
-          "type": "string",
+          "type": "password",
           "description": "Gateway auth token.",
           "required": false,
           "default": null,
@@ -430,7 +442,7 @@
           "name": "Gateway Password",
           "flag": "--gateway-password",
           "short_flag": null,
-          "type": "string",
+          "type": "password",
           "description": "Gateway auth password.",
           "required": false,
           "default": null,
@@ -464,7 +476,7 @@
           "name": "Remote Token",
           "flag": "--remote-token",
           "short_flag": null,
-          "type": "string",
+          "type": "password",
           "description": "Remote Gateway token.",
           "required": false,
           "default": null,
@@ -559,7 +571,8 @@
           "default": null,
           "choices": [
             "node",
-            "bun"
+            "bun",
+            "standalone"
           ],
           "group": null,
           "depends_on": null,
@@ -1048,7 +1061,7 @@
           "name": "Token",
           "flag": "--token",
           "short_flag": null,
-          "type": "string",
+          "type": "password",
           "description": "Gateway auth token.",
           "required": false,
           "default": null,
@@ -1071,7 +1084,9 @@
           "default": null,
           "choices": [
             "token",
-            "password"
+            "password",
+            "none",
+            "trusted-proxy"
           ],
           "group": null,
           "depends_on": null,
@@ -1085,7 +1100,7 @@
           "name": "Password",
           "flag": "--password",
           "short_flag": null,
-          "type": "string",
+          "type": "password",
           "description": "Gateway auth password.",
           "required": false,
           "default": null,
@@ -1171,23 +1186,6 @@
           "examples": null
         },
         {
-          "name": "Restart",
-          "flag": "--restart",
-          "short_flag": null,
-          "type": "boolean",
-          "description": "Restart the gateway process.",
-          "required": false,
-          "default": null,
-          "choices": null,
-          "group": null,
-          "depends_on": null,
-          "repeatable": false,
-          "separator": "none",
-          "positional": false,
-          "validation": null,
-          "examples": null
-        },
-        {
           "name": "Reset",
           "flag": "--reset",
           "short_flag": null,
@@ -1202,7 +1200,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "Force",
@@ -1219,7 +1218,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "Verbose",
@@ -1455,7 +1455,11 @@
             "low",
             "medium",
             "high",
-            "xhigh"
+            "xhigh",
+            "adaptive",
+            "max",
+            "ultra",
+            "persistent"
           ],
           "group": null,
           "depends_on": null,
@@ -1490,27 +1494,37 @@
           "name": "Channel",
           "flag": "--channel",
           "short_flag": null,
-          "type": "enum",
-          "description": "Target channel.",
+          "type": "string",
+          "description": "Target channel. openclaw agent --help lists them all.",
           "required": false,
           "default": null,
-          "choices": [
-            "whatsapp",
-            "telegram",
-            "discord",
-            "slack",
-            "mattermost",
-            "signal",
-            "imessage",
-            "msteams"
-          ],
+          "choices": null,
           "group": null,
           "depends_on": null,
           "repeatable": false,
           "separator": "space",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": [
+            "last",
+            "telegram",
+            "whatsapp",
+            "discord",
+            "irc",
+            "googlechat",
+            "slack",
+            "signal",
+            "imessage",
+            "feishu",
+            "msteams",
+            "mattermost",
+            "nextcloud-talk",
+            "matrix",
+            "line",
+            "zalo",
+            "twitch",
+            "sms"
+          ]
         },
         {
           "name": "Local",
@@ -1630,23 +1644,6 @@
       "description": "Show configured channels and auth profiles.",
       "arguments": [
         {
-          "name": "No Usage",
-          "flag": "--no-usage",
-          "short_flag": null,
-          "type": "boolean",
-          "description": "Skip model provider usage/quota snapshots.",
-          "required": false,
-          "default": null,
-          "choices": null,
-          "group": null,
-          "depends_on": null,
-          "repeatable": false,
-          "separator": "none",
-          "positional": false,
-          "validation": null,
-          "examples": null
-        },
-        {
           "name": "JSON Output",
           "flag": "--json",
           "short_flag": null,
@@ -1696,37 +1693,45 @@
           "name": "Channel",
           "flag": "--channel",
           "short_flag": null,
-          "type": "enum",
-          "description": "Channel type.",
+          "type": "string",
+          "description": "Channel type. openclaw channels add --help lists them all.",
           "required": false,
           "default": null,
-          "choices": [
-            "whatsapp",
-            "telegram",
-            "discord",
-            "googlechat",
-            "slack",
-            "mattermost",
-            "signal",
-            "imessage",
-            "msteams"
-          ],
+          "choices": null,
           "group": null,
           "depends_on": null,
           "repeatable": false,
           "separator": "space",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": [
+            "telegram",
+            "whatsapp",
+            "discord",
+            "irc",
+            "googlechat",
+            "slack",
+            "signal",
+            "imessage",
+            "feishu",
+            "msteams",
+            "mattermost",
+            "nextcloud-talk",
+            "matrix",
+            "line",
+            "zalo",
+            "twitch",
+            "sms"
+          ]
         },
         {
           "name": "Account",
           "flag": "--account",
           "short_flag": null,
           "type": "string",
-          "description": "Channel account ID.",
+          "description": "Channel account ID. Default: default.",
           "required": false,
-          "default": "default",
+          "default": null,
           "choices": null,
           "group": null,
           "depends_on": null,
@@ -1764,13 +1769,13 @@
           "name": "Token",
           "flag": "--token",
           "short_flag": null,
-          "type": "string",
+          "type": "password",
           "description": "Bot token for the channel.",
           "required": false,
           "default": null,
           "choices": null,
           "group": null,
-          "depends_on": null,
+          "depends_on": "--channel",
           "repeatable": false,
           "separator": "space",
           "positional": false,
@@ -1787,37 +1792,45 @@
           "name": "Channel",
           "flag": "--channel",
           "short_flag": null,
-          "type": "enum",
-          "description": "Channel type.",
+          "type": "string",
+          "description": "Channel type. openclaw channels remove --help lists them all.",
           "required": false,
           "default": null,
-          "choices": [
-            "whatsapp",
-            "telegram",
-            "discord",
-            "googlechat",
-            "slack",
-            "mattermost",
-            "signal",
-            "imessage",
-            "msteams"
-          ],
+          "choices": null,
           "group": null,
           "depends_on": null,
           "repeatable": false,
           "separator": "space",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": [
+            "telegram",
+            "whatsapp",
+            "discord",
+            "irc",
+            "googlechat",
+            "slack",
+            "signal",
+            "imessage",
+            "feishu",
+            "msteams",
+            "mattermost",
+            "nextcloud-talk",
+            "matrix",
+            "line",
+            "zalo",
+            "twitch",
+            "sms"
+          ]
         },
         {
           "name": "Account",
           "flag": "--account",
           "short_flag": null,
           "type": "string",
-          "description": "Channel account ID.",
+          "description": "Channel account ID. Default: default.",
           "required": false,
-          "default": "default",
+          "default": null,
           "choices": null,
           "group": null,
           "depends_on": null,
@@ -1842,7 +1855,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         }
       ]
     },
@@ -1855,9 +1869,9 @@
           "flag": "--channel",
           "short_flag": null,
           "type": "string",
-          "description": "Channel to log in to (default whatsapp).",
+          "description": "Channel to log in to (default whatsapp). Default: the configured channel.",
           "required": false,
-          "default": "whatsapp",
+          "default": null,
           "choices": null,
           "group": null,
           "depends_on": null,
@@ -1917,7 +1931,7 @@
           "type": "string",
           "description": "Channel name or 'all' (default all).",
           "required": false,
-          "default": "all",
+          "default": null,
           "choices": null,
           "group": null,
           "depends_on": null,
@@ -1939,7 +1953,7 @@
           "type": "integer",
           "description": "Number of lines to show (default 200).",
           "required": false,
-          "default": 200,
+          "default": null,
           "choices": null,
           "group": null,
           "depends_on": null,
@@ -2444,7 +2458,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         }
       ]
     },
@@ -2501,7 +2516,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         }
       ]
     },
@@ -2528,7 +2544,8 @@
           "separator": "space",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "Yes",
@@ -2545,7 +2562,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "Non-Interactive",
@@ -2602,7 +2620,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "State",
@@ -2619,7 +2638,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "Workspace",
@@ -2636,7 +2656,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "App",
@@ -2653,7 +2674,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "All",
@@ -2670,7 +2692,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "Yes",
@@ -2687,7 +2710,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "Non-Interactive",
@@ -2852,7 +2876,8 @@
           "separator": "space",
           "positional": true,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         }
       ]
     },
@@ -3188,7 +3213,8 @@
           "separator": "space",
           "positional": true,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         }
       ]
     },
@@ -3197,11 +3223,11 @@
       "description": "Manually trigger a cron job.",
       "arguments": [
         {
-          "name": "Force",
-          "flag": "--force",
+          "name": "Only when due",
+          "flag": "--due",
           "short_flag": null,
           "type": "boolean",
-          "description": "Force run even if disabled.",
+          "description": "Run the job only if it is due. Without this it runs now.",
           "required": false,
           "default": null,
           "choices": null,
@@ -3388,7 +3414,8 @@
           "default": null,
           "choices": [
             "node",
-            "bun"
+            "bun",
+            "standalone"
           ],
           "group": null,
           "depends_on": null,
@@ -3652,7 +3679,7 @@
           "name": "Token",
           "flag": "--token",
           "short_flag": null,
-          "type": "string",
+          "type": "password",
           "description": "Gateway auth token.",
           "required": false,
           "default": null,
@@ -3669,7 +3696,7 @@
           "name": "Password",
           "flag": "--password",
           "short_flag": null,
-          "type": "string",
+          "type": "password",
           "description": "Gateway auth password.",
           "required": false,
           "default": null,
@@ -3964,7 +3991,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "JSON Output",
@@ -3998,7 +4026,8 @@
           "separator": "space",
           "positional": true,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         }
       ]
     },
@@ -4038,7 +4067,25 @@
     {
       "name": "backup verify",
       "description": "Verify a backup.",
-      "arguments": []
+      "arguments": [
+        {
+          "name": "Backup archive",
+          "flag": "ARCHIVE",
+          "short_flag": null,
+          "type": "file",
+          "description": "Backup archive to check.",
+          "required": true,
+          "default": null,
+          "choices": null,
+          "group": null,
+          "depends_on": null,
+          "repeatable": false,
+          "separator": "space",
+          "positional": true,
+          "validation": null,
+          "examples": null
+        }
+      ]
     },
     {
       "name": "completion",
@@ -4069,7 +4116,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         }
       ]
     },
@@ -4175,23 +4223,6 @@
       "short_flag": null,
       "type": "boolean",
       "description": "Disable ANSI colors.",
-      "required": false,
-      "default": null,
-      "choices": null,
-      "group": null,
-      "depends_on": null,
-      "repeatable": false,
-      "separator": "none",
-      "positional": false,
-      "validation": null,
-      "examples": null
-    },
-    {
-      "name": "Update",
-      "flag": "--update",
-      "short_flag": null,
-      "type": "boolean",
-      "description": "Shorthand for openclaw update (source installs only).",
       "required": false,
       "default": null,
       "choices": null,
