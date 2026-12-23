@@ -1,15 +1,95 @@
 # sc1223 review of B1 and D1
 
-Status: WORKING
-Verdict: B1 FAIL
+Status: DONE
+Verdict: B1 PASS
 Verdict: D1 PASS
 
 Model: the one the brief asks for. The exact id is in the final message, because this session may not push it.
 Commits under review: B1 `5bbca980f527c329be4efea12e6ce9709241ee98`, D1 `2a95939b6d6bff7f5a08bbe83acd74c91710e25b`, both against `fd2c97e`.
 
-**Must be fixed before merging B1:** finding 1. Presets saved for Docker and Docker Compose before this change can no longer be loaded. Everything else in B1 does what the spec asks. D1 can merge as it is.
+## Second look at B1 (fix round 1)
+
+Reviewed: `ba2d9a346460cd5cb9211c5378326050d8d022bc`, code `a86015e`. The rest of this file, from "B1 findings" down, is the first look at `5bbca98` and is kept as it was, except for one correction in finding 3.
+
+**Findings 1 and 2 are fixed for every flag that still works, bar one harmless one (A). Nothing here blocks merging.** Two low findings are left.
+
+### 1. Old presets load
+
+Own script: presets saved by the `fd2c97e` forms for all 119 subcommands of the seven tools, plus openclaw's 70, in three states: defaults on, all booleans flipped, and every field filled. Each went through `MainWindow` as a preset and as a history entry.
+
+```
+now:              567 presets; 0 refused; history differs from preset load: 0
+control, 5bbca98: 567 presets; 168 refused
+```
+
+The control's 168 are the 84 docker and compose subcommands with defaults on and with every field filled. Flipped, those three boxes are empty, so 5bbca98 took them.
+
+Every difference in what is sent, old form against new:
+
+| No longer sent | Where | Same meaning? |
+|---|---|---|
+| `--sig-proxy`, `--human`, `--interactive`, `--orphans` | the six arguments | Yes: a bare flag is the tool's default |
+| `--pause` | container commit | Yes: pausing is the default |
+| `--disable-content-trust` | image pull, push | Yes: it did nothing |
+| `--disable-content-trust` | image build | The old command failed, the new one runs |
+| `--detach` | buildx build | The old command failed, the new one runs |
+| `--progress <value>` | compose build | **No, finding A** |
+| `--dry-run` before `compose` | all 27 compose | **The old command failed, the new one can run: finding B** |
+| `--builder` before `buildx` | all 13 buildx | The same, finding B |
+| `--server`, `--timeout`, `--ignore-certs`, `--verbose` before the action | all 13 galaxy | The same, finding B (`--verbose` alone was accepted and did nothing) |
+| passwords, and now the `encrypt_string` text | docker login, galaxy, vault | Never kept in a preset: typed again |
+
+Nothing is sent that wasn't before. ansible, ansible-playbook and openclaw presets send exactly the same command. Docker and compose presets still send the old defaults they saved, as the builder's report says.
+
+### 2. Renamed flags and the exclusive groups
+
+`stop --time`, `restart --time` and `prune --keep-storage` come back with their old value. Tried with the two arguments in either order in the schema, the preset's keys in either order, and the form empty or already holding the old or the new flag, as preset and as history, `--time 0` included: `96 loads, 0 bad`. In use, filling one clears the other, and saving and loading again gives the same command.
+
+### 3. The six flags that carry a value
+
+Labels and descriptions say what ticking does ("Don't Proxy Signals", "Exact Sizes and Dates", "Don't Keep STDIN Open", "Hide Orphans"). Run against a real daemon, they do it:
+
+| Flag | Without | With |
+|---|---|---|
+| `run --sig-proxy=false`, SIGTERM to the client | container got it, exit 7 | container kept running |
+| `attach --sig-proxy=false` | not run | accepted, stayed attached, container kept running after SIGTERM |
+| `history --human=false` | `3.58MB` | `3583216` |
+| `exec --interactive=false`, text piped in | text came back | nothing came back |
+| `ps --orphans=false`, one orphan | both containers | only the current one |
+| `compose run --interactive=false` | accepted | accepted |
+
+The deprecated flags that were put back also work: `--no-TTY`, `--ignore-push-failures`, `--time`, `--keep-storage`.
+
+### 4. Nothing else broke
+
+- `119 forms; exact: 119 accepted: 119`.
+- 754 docker, compose and buildx flags: only the kept compose fields are unknown. 304 ansible flags: no mismatch.
+- `dangerous` and `password` marks: the same set as before the fix, and none lost since `fd2c97e`.
+- `check_data.py`: 573 files, 0 problems. `check_repo.py`: 0. `check_types.py`: 190 errors, all in the baseline. Both ruff commands pass.
+- The fix changes only the three docker schemas and the builder's report.
+- Full run as `nobody`: smoke 116/116, security 402/402, presets 65/65, examples 52/52, manual 62/62, functional 4335/4335, fuzz 19/19. The same as the base.
+
+### 5. The builder's report
+
+Now true. Its corrected statements, the 754 flags, the 19 old keys without a field, the marks and the preset results were all reproduced. Its "1143" and "1136 old values" counts were not repeated.
+
+### Findings left
+
+**A. Low: `compose build --progress` was not kept.** `docker-compose.json`, `compose build`. By the rule decided since the first look it should stay: compose v5.8.1 still accepts it after `build`, with a hint to use the global one. An old preset with `--ansi` and the top-level `--progress` cleared and `plain` chosen worked, and now loads as `compose build` without it. Only the look of the output changes. Putting the enum back with `deprecated` set would fix it.
+
+**B. Low: some commands that used to fail now run without a flag the user had set.** Example: an old compose form with `--ansi` and `--progress` cleared and Dry Run ticked.
+
+```
+OLD      docker --dry-run compose down --timeout 10      (unknown flag: --dry-run, exit 125)
+preset   docker compose down --timeout 10                notice: "Some fields may not have loaded"
+history  docker compose down --timeout 10                "Form restored from history", no notice
+```
+
+What was meant as a dry run stops the containers. The same happens to buildx `--builder` and galaxy `--server`, and galaxy needs no field cleared first. It takes an entry that never worked, so it is unlikely. The first look missed this. The schemas can't move a value to its new place. The fix is in `scaffold.py`: give a history restore the notice that presets have.
 
 ## B1 findings
+
+First look, at `5bbca98`. Fixed since, see above.
 
 ### 1. High: every ordinary saved Docker or Docker Compose preset is refused
 
@@ -57,7 +137,7 @@ The first clears the whole unused build cache instead of keeping 10 GB of it. `-
 ### 3. Low: two statements in the builder's report are wrong
 
 - The preset one in finding 1.
-- "`--dry-run` moved into all subcommands": it is in 26 of 27. `compose ls` accepts the flag but doesn't list it, so leaving it out is fine.
+- "`--dry-run` moved into all subcommands": it was moved into 26 of 27. (Corrected in the second look: `compose ls` already had it, so all 27 have it now.)
 
 ## What happens to an old preset, case by case
 
@@ -85,7 +165,7 @@ Nothing crashed. The moved buildx and galaxy flags failed in the old place, so n
 
 **The new check fails on the old schemas and passes now.** With `fd2c97e`'s `scaffold_data` it reports the four docker defaults and openclaw's, `5 problem(s)`, exit 1. On the branch: `checked 573 files, 0 problem(s)`.
 
-**Section 197 and the suites:** see "Tests".
+**Section 197 and the suites:** see "Tests, first look".
 
 ## B1, what was tried
 
@@ -138,7 +218,7 @@ No findings. Each changed claim, checked against GitHub:
 - `check_repo.py` in a separate worktree: `0 problem(s)`.
 - Only `README.md`, `SECURITY.md` and the builder's report changed.
 
-## Tests
+## Tests, first look
 
 The six suites and the fuzzer ran together on B1 as `nobody`, each in its own copy.
 
