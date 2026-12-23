@@ -1,6 +1,6 @@
 # sc1223 B3 review: ssh, scp, rsync, tar, find, git, ncat, ping, aircrack-ng, airodump-ng
 
-Status: WORKING
+Status: DONE
 Verdict: B3 PASS
 
 - Model: my session settings don't allow a model id in pushed files, so it's in my final message.
@@ -62,7 +62,17 @@ Two small things are left. Neither blocks the merge.
 
 No conflict. `check_data.py` (573 files, 0 problems), `check_repo.py`, `check_types.py` and both ruff commands pass on the merged tree. All seven suites as `nobody`, each in its own copy:
 
-SUITES2
+| Suite | Result |
+|---|---|
+| smoke | 116/116 |
+| security | 402/402 |
+| presets | 65/65 |
+| examples | 52/52 |
+| manual | 62/62 |
+| functional | 4461/4461 |
+| fuzz | 19/19 |
+
+Functional is the same as the 4461 the brief gives for `3d20798`.
 
 ## First review
 
