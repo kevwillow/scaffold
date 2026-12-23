@@ -3,7 +3,7 @@
   "_coverage": "partial: [--help, -I (PMKID string) omitted]",
   "tool": "Aircrack-ng",
   "binary": "aircrack-ng",
-  "description": "802.11 WEP and WPA/WPA2-PSK key cracking program. Flags checked against aircrack-ng 1.7 and Ubuntu's 1.7+git20230807.",
+  "description": "802.11 WEP and WPA/WPA2-PSK key cracking program. Flags checked against aircrack-ng 1.7 and the Ubuntu build 1.7+git20230807.",
   "elevated": null,
   "subcommands": null,
   "arguments": [
