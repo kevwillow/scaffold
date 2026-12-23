@@ -124,7 +124,7 @@ Quotes and escapes are taken off before the check reads the token, and the list 
 
 Global and subcommand letters: 305d's cases hold, and I found no order of the two scopes that hides a dangerous letter.
 
-Real tools, where the tool was here to run (curl 8, GNU tar 1.35, docker 29.10.1 with compose 5.8.1, gobuster 3.8.2, ansible-core 2.22.1): groups such as `-sk`, `-xUf a`, `-vf` are read by the tool the way the check reads them, and the check marks them.
+Real tools, run in a temp folder: curl 8.5.0 takes `-sk` (exit 7, connection refused, no option error), GNU tar 1.35 takes `-xUf a.tar` (exit 0, file extracted) and docker 29.10.1 takes `container rm -vf` (it goes on to look for the daemon, while `-zf` gives `unknown shorthand flag: 'z'`). Each reads the group as the check does, and the check marks all three with the bundled schema.
 
 ## Also checked
 
