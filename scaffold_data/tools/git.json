@@ -2,7 +2,7 @@
   "_format": "scaffold_schema",
   "tool": "git",
   "binary": "git",
-  "description": "Distributed version control system.",
+  "description": "Distributed version control system. Flags checked against git 2.43.0.",
   "elevated": null,
   "subcommands": [
     {
@@ -137,9 +137,9 @@
           "flag": "--origin",
           "short_flag": "-o",
           "type": "string",
-          "description": "Use the given name instead of origin to track the upstream repository",
+          "description": "Use the given name instead of origin to track the upstream repository. Tool default: origin, or clone.defaultRemoteName.",
           "required": false,
-          "default": "origin",
+          "default": null,
           "choices": null,
           "group": null,
           "depends_on": null,
@@ -331,7 +331,7 @@
           "flag": "--amend",
           "short_flag": null,
           "type": "boolean",
-          "description": "Replace the tip of the current branch by creating a new commit",
+          "description": "Replace the tip of the current branch by creating a new commit. This rewrites the last commit.",
           "required": false,
           "default": null,
           "choices": null,
@@ -405,7 +405,7 @@
           "flag": "--no-verify",
           "short_flag": "-n",
           "type": "boolean",
-          "description": "Bypass the pre-commit and commit-msg hooks",
+          "description": "Bypass the pre-commit and commit-msg hooks. Hooks often hold the secret scan.",
           "required": false,
           "default": null,
           "choices": null,
@@ -415,7 +415,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "Allow Empty",
@@ -599,9 +600,9 @@
           "flag": "--cleanup",
           "short_flag": null,
           "type": "enum",
-          "description": "Determine how the commit message is cleaned up before committing",
+          "description": "Determine how the commit message is cleaned up before committing. Tool default: whitespace when the message isn't edited, strip when it is, or commit.cleanup. strip drops lines that start with #.",
           "required": false,
-          "default": "strip",
+          "default": null,
           "choices": [
             "strip",
             "whitespace",
@@ -1086,7 +1087,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "Force With Lease",
@@ -1103,7 +1105,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "Set Upstream",
@@ -1171,7 +1174,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "Prune",
@@ -1188,7 +1192,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "Dry Run",
@@ -1212,7 +1217,7 @@
           "flag": "--no-verify",
           "short_flag": null,
           "type": "boolean",
-          "description": "Bypass the pre-push hook",
+          "description": "Bypass the pre-push hook. Hooks often hold the secret scan.",
           "required": false,
           "default": null,
           "choices": null,
@@ -1222,7 +1227,8 @@
           "separator": "none",
           "positional": false,
           "validation": null,
-          "examples": null
+          "examples": null,
+          "dangerous": true
         },
         {
           "name": "Atomic",
@@ -1393,23 +1399,6 @@
       "depends_on": null,
       "repeatable": false,
       "separator": "space",
-      "positional": false,
-      "validation": null,
-      "examples": null
-    },
-    {
-      "name": "Verbose",
-      "flag": "--verbose",
-      "short_flag": "-v",
-      "type": "boolean",
-      "description": "Be more verbose",
-      "required": false,
-      "default": null,
-      "choices": null,
-      "group": null,
-      "depends_on": null,
-      "repeatable": false,
-      "separator": "none",
       "positional": false,
       "validation": null,
       "examples": null

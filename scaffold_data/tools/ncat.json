@@ -3,7 +3,7 @@
   "_coverage": "partial: [--help, --version skipped; covers ncat (Nmap's netcat) which is the most feature-complete modern implementation]",
   "tool": "ncat",
   "binary": "ncat",
-  "description": "Ncat \u2014 concatenate and redirect sockets. Reads and writes data across network connections using TCP, UDP, or Unix domain sockets.",
+  "description": "Ncat \u2014 concatenate and redirect sockets. Reads and writes data across network connections using TCP, UDP, or Unix domain sockets. Flags checked against Ncat 7.94.",
   "elevated": "optional",
   "subcommands": null,
   "arguments": [
@@ -250,11 +250,33 @@
       "dangerous": false
     },
     {
+      "name": "Report Only",
+      "flag": "-z",
+      "short_flag": null,
+      "type": "boolean",
+      "description": "Report whether the port is open, then close. Sends nothing.",
+      "required": false,
+      "default": null,
+      "choices": null,
+      "group": null,
+      "depends_on": null,
+      "repeatable": false,
+      "separator": "none",
+      "positional": false,
+      "validation": null,
+      "examples": null,
+      "display_group": "Connection",
+      "min": null,
+      "max": null,
+      "deprecated": null,
+      "dangerous": false
+    },
+    {
       "name": "Wait Timeout",
       "flag": "--wait",
       "short_flag": "-w",
       "type": "integer",
-      "description": "Connection timeout in seconds. Also sets idle timeout with --idle-timeout.",
+      "description": "Connection timeout in seconds. Also sets idle timeout with --idle-timeout. Must be greater than 0.",
       "required": false,
       "default": null,
       "choices": null,
@@ -347,7 +369,7 @@
       "name": "Proxy Auth",
       "flag": "--proxy-auth",
       "short_flag": null,
-      "type": "string",
+      "type": "password",
       "description": "Proxy authentication credentials. Format: user:pass",
       "required": false,
       "default": null,
@@ -370,7 +392,7 @@
       "flag": "--exec",
       "short_flag": "-e",
       "type": "string",
-      "description": "Execute command and connect its stdin/stdout to the network.",
+      "description": "Execute command and connect its stdin/stdout to the network. With --listen, whoever connects gets this program.",
       "required": false,
       "default": null,
       "choices": null,
@@ -389,14 +411,14 @@
       "min": null,
       "max": null,
       "deprecated": null,
-      "dangerous": false
+      "dangerous": true
     },
     {
       "name": "Shell Execute",
       "flag": "--sh-exec",
       "short_flag": "-c",
       "type": "string",
-      "description": "Execute command via /bin/sh and connect to network.",
+      "description": "Execute command via /bin/sh and connect to network. With --listen, whoever connects gets this program.",
       "required": false,
       "default": null,
       "choices": null,
@@ -414,14 +436,14 @@
       "min": null,
       "max": null,
       "deprecated": null,
-      "dangerous": false
+      "dangerous": true
     },
     {
       "name": "Lua Exec",
       "flag": "--lua-exec",
       "short_flag": null,
       "type": "file",
-      "description": "Execute a Lua script.",
+      "description": "Execute a Lua script. With --listen, whoever connects gets this program.",
       "required": false,
       "default": null,
       "choices": null,
@@ -436,7 +458,7 @@
       "min": null,
       "max": null,
       "deprecated": null,
-      "dangerous": false
+      "dangerous": true
     },
     {
       "name": "Max Connections",
@@ -619,7 +641,7 @@
       "flag": "--ssl",
       "short_flag": null,
       "type": "boolean",
-      "description": "Use SSL/TLS for the connection.",
+      "description": "Use SSL/TLS for the connection. Without --ssl-verify, ncat accepts any certificate.",
       "required": false,
       "default": null,
       "choices": null,
