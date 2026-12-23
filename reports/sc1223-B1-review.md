@@ -1,6 +1,6 @@
 # sc1223 review of B1 and D1
 
-Status: WORKING
+Status: DONE
 Verdict: B1 FAIL
 Verdict: D1 PASS
 
@@ -30,7 +30,7 @@ new form sends: docker container run
 ```
 
 - The user gets an error about commands they never used, nothing is loaded, and only editing the JSON by hand helps.
-- Import (`scaffold.py:14365`) makes the same check. An autosave from before the update is deleted with "Recovery file discarded" (`scaffold.py:13453`).
+- Import (`scaffold.py:14365`) makes the same check. An autosave from before the update is deleted with "Recovery file discarded" (`scaffold.py:13453`). These two were read in the code, not run.
 - Tried to disprove it: the old `container ls` and `container stop` commands do work against a real 29.10.1 daemon, defaults and all, so working presets are lost. Old compose presets never worked (`unknown flag: --ansi`), so there the loss is only the saved values.
 - `reports/sc1223-B1.md` says the opposite under "Open questions": that such a preset "takes the new empty defaults and shows the schema-changed notice". That is what `apply_values` would do, but validation stops it first.
 
@@ -71,7 +71,7 @@ The first clears the whole unused build cache instead of keeping 10 GB of it. `-
 | vault encrypt_string | the same notice | the string has to be typed again |
 | ansible ad-hoc | "Preset loaded", no notice (the hash doesn't cover defaults) | the same command as before |
 
-Nothing crashed. The moved buildx and galaxy flags failed in the old place, so no working command changed there. A cascade step with an old docker, compose, buildx or galaxy preset stops instead of running.
+Nothing crashed. The moved buildx and galaxy flags failed in the old place, so no working command changed there. A cascade step with an old docker, compose, buildx or galaxy preset stops instead of running (read in the code, `scaffold.py:11463` to `11504`).
 
 ## B1, the done-when lines
 
@@ -129,7 +129,7 @@ No findings. Each changed claim, checked against GitHub:
 | Since v2.15.1 the Sigstore bundle is attached | v2.15.1, v2.16.0, v2.17.0 and v2.17.1 each have `scaffold_gui-<version>.sigstore.json`. v2.15.0 doesn't. Each bundle holds SLSA v1 provenance for that release's wheel and sdist |
 | `SHA256SUMS` is signed | `ssh-keygen -Y check-novalidate -n file` says `Good "file" signature` for all four, same key each time. `sha256sum -c` passes for the wheel, sdist and bundle of all four |
 | Releases are immutable | `gh api .../releases/tags/<tag> --jq .immutable` is `true` for those four, which are all the releases since, and `false` for v2.15.0 |
-| The suites also run on Linux and macOS | `ci.yml:127` and `:165` list all three systems for all six suites. The 15 Linux and macOS jobs of run 51067921305 with the system in their name are green |
+| The suites also run on Linux and macOS | `ci.yml:127` and `:165` list all three systems for all six suites. In run 51067921305 all 12 Linux and macOS jobs that run them (Python 3.10 to 3.14, and the oldest PySide6) are green |
 | 2.17.0 was stress-tested on Linux | First paragraph of the v2.17.1 entry in `CHANGELOG.md` |
 
 - Nothing is said twice in `SECURITY.md`: the old provenance bullet was extended. README line 94 names the same files, for people who download them.
@@ -140,7 +140,21 @@ No findings. Each changed claim, checked against GitHub:
 
 ## Tests
 
-Functional suite still running.
+The six suites and the fuzzer ran together on B1 as `nobody`, each in its own copy.
+
+| Suite | B1 | Base `fd2c97e` (from the brief) |
+|---|---|---|
+| smoke | 116/116 | 116 |
+| security | 402/402 | 402 |
+| preset validation | 65/65 | 65 |
+| examples | 52/52 | 52 |
+| manual | 62/62 | 62 |
+| functional | 4335/4335 | 4335 |
+| fuzz | 19/19 | not given |
+
+- Section 197 is unchanged and passes. The builder's 4333 for functional is the root number.
+- `check_repo.py`: 0 problems. `check_data.py`: 573 files, 0 problems. `check_types.py`: 190 errors, all in the baseline. Both ruff commands: `All checks passed!`
+- No suite loads a preset saved on an older bundled schema, so none of them can see finding 1.
 
 ## Not checked
 
