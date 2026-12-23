@@ -25412,8 +25412,8 @@ _s193_fw = _s193_form._build_numeric_spinbox(_s193_flt_arg, integer_type=False)
 check(isinstance(_s193_fw, _S193_QDoubleSpinBox),
       f"193f: integer_type=False returns QDoubleSpinBox (got {type(_s193_fw).__name__})")
 check(_s193_fw.decimals() == 2, f"193f: float uses decimals=2 (got {_s193_fw.decimals()})")
-check(abs(_s193_fw.minimum() - (-scaffold.SPINBOX_RANGE - 1.0)) < 0.001,
-      f"193f: null-default float with no min puts the sentinel below -SPINBOX_RANGE (got {_s193_fw.minimum()})")
+check(abs(_s193_fw.minimum() - (-scaffold.FLOAT_SPINBOX_RANGE - 1.0)) < 0.001,
+      f"193f: null-default float with no min puts the sentinel below -FLOAT_SPINBOX_RANGE (got {_s193_fw.minimum()})")
 check(_s193_fw.specialValueText() == " ",
       f"193f: float sentinel has blank specialValueText (got {_s193_fw.specialValueText()!r})")
 
@@ -40874,6 +40874,7 @@ _s305_sub = _s305_schema("s305s", [
     _s305_arg("Format", "-f", "string"),
     _s305_arg("Mode", "-m", "string"),
     _s305_arg("Name", "-n", "string"),
+    _s305_arg("Wipe", "-W", dangerous=True),
 ], subcommands=[{"name": "go", "description": "go", "arguments": [
     _s305_arg("Force", "-f", dangerous=True),
     _s305_arg("Merge", "-m"),
@@ -40883,6 +40884,8 @@ _s305_swin = scaffold.MainWindow(tool_path=str(_s305_sub))
 for _s305_text in ("-vf", "-mf", "-fv"):
     _s305_expect("305d", _s305_text, [_s305_text], "Force (-f)", _s305_swin)
 _s305_expect("305d", "-nf", [], "", _s305_swin)
+# A global flag stays in scope while a subcommand is selected
+_s305_expect("305d", "-vW", ["-vW"], "Wipe (-W)", _s305_swin)
 
 # 305e: Run, the GUI cascade and a headless cascade
 _s305_extra("-rf")
@@ -40983,6 +40986,216 @@ for _s305_w in (_s305_win, _s305_swin):
     _s305_w.deleteLater()
 app.processEvents()
 shutil.rmtree(_s305_dir, ignore_errors=True)
+
+# =====================================================================
+# Section 306
+# =====================================================================
+print("\n=== SECTION 306: Whole-number fields take more than 999,999 ===")
+_s306_dir = Path(tempfile.mkdtemp(prefix="scaffold_s306_"))
+_s306_log = _s306_dir / "argv.jsonl"
+_s306_script = _s306_dir / "s306_tool.py"
+_s306_script.write_text(
+    "import json, sys\n"
+    f"with open({str(_s306_log)!r}, 'a', encoding='utf-8') as f:\n"
+    "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n",
+    encoding="utf-8",
+)
+
+
+def _s306_arg(flag, default=None, **bounds):
+    return {"name": flag.lstrip("-"), "flag": flag, "type": "integer", "default": default, **bounds}
+
+
+def _s306_schema(tool, arguments):
+    path = _s306_dir / f"{tool}.json"
+    path.write_text(json.dumps({
+        "_format": "scaffold_schema", "tool": tool, "binary": sys.executable,
+        "description": "Section 306 test tool", "arguments": arguments,
+    }), encoding="utf-8")
+    return path
+
+
+_s306_tool = _s306_schema("s306t", [
+    {"name": "Launch", "flag": "-c", "type": "string",
+     "default": f"import runpy; runpy.run_path({str(_s306_script)!r}, run_name='__main__')"},
+    _s306_arg("--n"),
+    _s306_arg("--d", 5),
+    _s306_arg("--b", min=1, max=100),
+    _s306_arg("--lo", min=1),
+    _s306_arg("--hi", max=100),
+])
+_s306_win = scaffold.MainWindow(tool_path=str(_s306_tool))
+_s306_form = _s306_win.form
+_s306_top = 2147483646
+
+
+def _s306_key(flag):
+    return (_s306_form.GLOBAL, flag)
+
+
+def _s306_sent(flag):
+    cmd = _s306_form.build_command()[0]
+    return cmd[cmd.index(flag) + 1] if flag in cmd else None
+
+
+def _s306_type(spin, text):
+    spin.lineEdit().selectAll()
+    QTest.keyClicks(spin.lineEdit(), text)
+    spin.interpretText()
+
+
+# 306a: typing
+for _s306_flag in ("--n", "--d"):
+    for _s306_value in (1000000, 5000000, -1000000, -5000000):
+        _s306_form.reset_to_defaults()
+        _s306_type(_s306_form.fields[_s306_key(_s306_flag)]["widget"], str(_s306_value))
+        check(_s306_sent(_s306_flag) == str(_s306_value),
+              f"306a: typing {_s306_value} into {_s306_flag} sends it (got {_s306_sent(_s306_flag)})")
+
+
+# 306b: a preset file
+def _s306_load(values):
+    path = _s306_dir / "p.json"
+    path.write_text(json.dumps({"_format": "scaffold_preset", "_tool": "s306t", **values}),
+                    encoding="utf-8")
+    _s306_form.reset_to_defaults()
+    with _patch_stderr() as err:
+        _s306_win._apply_preset_from_path(str(path))
+    return err.getvalue()
+
+
+for _s306_value in (1000000, 5000000, -1000000):
+    _s306_err = _s306_load({"--n": _s306_value, "--d": _s306_value})
+    _s306_got = (_s306_sent("--n"), _s306_sent("--d"))
+    check(_s306_got == (str(_s306_value),) * 2 and "out of range" not in _s306_err,
+          f"306b: a preset with {_s306_value} reaches the command: {_s306_got} {_s306_err!r}")
+
+# 306c: the limits, one past them, and far past them
+for _s306_flag in ("--n", "--d"):
+    for _s306_value, _s306_want in [
+            (_s306_top, _s306_top), (_s306_top + 1, _s306_top), (2**31, _s306_top),
+            (2**40, _s306_top), (-_s306_top, -_s306_top), (-_s306_top - 1, -_s306_top),
+            (-2**31, -_s306_top), (-2**40, -_s306_top)]:
+        _s306_err = _s306_load({_s306_flag: _s306_value})
+        _s306_warned = f"value out of range for {_s306_flag}: preset={_s306_value} " \
+                       f"clamped to {_s306_want} (schema range: *..*)" in _s306_err
+        check(_s306_sent(_s306_flag) == str(_s306_want)
+              and _s306_warned == (_s306_value != _s306_want),
+              f"306c: {_s306_flag}={_s306_value} sends {_s306_sent(_s306_flag)}, "
+              f"warned={_s306_warned}")
+
+# 306d: a schema min or max still wins
+for _s306_flag, _s306_value, _s306_want, _s306_range in [
+        ("--b", 5000000, 100, "1..100"), ("--b", -5000000, 1, "1..100"),
+        ("--lo", 5000000, 5000000, None), ("--lo", -5000000, 1, "1..*"),
+        ("--hi", -5000000, -5000000, None), ("--hi", 5000000, 100, "*..100")]:
+    _s306_err = _s306_load({_s306_flag: _s306_value})
+    check(_s306_sent(_s306_flag) == str(_s306_want)
+          and (f"(schema range: {_s306_range})" in _s306_err if _s306_range
+               else "out of range" not in _s306_err),
+          f"306d: {_s306_flag}={_s306_value} sends {_s306_sent(_s306_flag)} {_s306_err!r}")
+
+# 306f: blank sends nothing, and stepping around it
+_s306_form.reset_to_defaults()
+_s306_spin = _s306_form.fields[_s306_key("--n")]["widget"]
+check(_s306_sent("--n") is None, f"306f: a blank field sends nothing ({_s306_sent('--n')})")
+_s306_spin.stepUp()
+check(_s306_sent("--n") == "0", f"306f: one step up from blank gives 0 ({_s306_sent('--n')})")
+_s306_load({"--n": -_s306_top})
+_s306_spin.stepDown()
+check(_s306_sent("--n") is None,
+      f"306f: one step down from the lowest value gives blank ({_s306_sent('--n')})")
+_s306_load({"--n": _s306_top})
+_s306_spin.stepUp()
+check(_s306_sent("--n") == str(_s306_top),
+      f"306f: a step up from the highest value stays there ({_s306_sent('--n')})")
+
+# 306e: a cascade variable, from the dialog and from --var
+_s306_data = {"_format": "scaffold_cascade", "name": "s306", "loop_mode": False,
+              "stop_on_error": False,
+              "variables": [{"name": "n", "flag": "--n", "type_hint": "integer",
+                             "apply_to": "all"}],
+              "steps": [{"tool": str(_s306_tool), "delay": 0, "captures": [], "preset": None}]}
+
+
+def _s306_ran():
+    if not _s306_log.exists():
+        return []
+    rows = [json.loads(line) for line in _s306_log.read_text(encoding="utf-8").splitlines()]
+    _s306_log.unlink()
+    return [row[row.index("--n") + 1] if "--n" in row else None for row in rows]
+
+
+def _s306_fill(dialog):
+    _s306_type(dialog._inputs["--n"], "5000000")
+    dialog._on_accept()
+    return dialog.result()
+
+
+_s306_dock = _s306_win.cascade_dock
+_s306_dock._import_cascade_data(_s306_data)
+_s306_ran()
+_s306_exec = scaffold.CascadeVariableDialog.exec
+scaffold.CascadeVariableDialog.exec = _s306_fill
+try:
+    with _patch_qmb("warning"), _patch_qmb("critical"):
+        _s306_dock._on_run_chain()
+        _s306_deadline = time.time() + 60
+        while _s306_dock._chain_state != scaffold.CHAIN_IDLE and time.time() < _s306_deadline:
+            app.processEvents()
+            time.sleep(0.01)
+finally:
+    scaffold.CascadeVariableDialog.exec = _s306_exec
+_s306_got = _s306_ran()
+check(_s306_got == ["5000000"],
+      f"306e: 5000000 typed in the variable dialog reaches the command ({_s306_got})")
+
+_s306_cpath = _s306_dir / "c.json"
+_s306_cpath.write_text(json.dumps(_s306_data), encoding="utf-8")
+for _s306_value in ("5000000", "-1000000"):
+    _s306_saved = sys.argv[:]
+    sys.argv = ["scaffold.py", "--run-cascade", str(_s306_cpath), "--var", f"--n={_s306_value}"]
+    _s306_err = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_s306_err):
+            try:
+                scaffold.main()
+            except SystemExit:
+                pass
+    finally:
+        sys.argv = _s306_saved
+    _s306_got = _s306_ran()
+    check(_s306_got == [_s306_value],
+          f"306e: --var --n={_s306_value} reaches the command ({_s306_got} "
+          f"{_s306_err.getvalue()[-160:]!r})")
+
+
+# 306g: the wider range doesn't widen the window. A spin box asks for more room
+# now, inside the form's scroll area, so also check it still fits there.
+def _s306_widths(tool, **bounds):
+    win = scaffold.MainWindow(tool_path=str(_s306_schema(tool, [_s306_arg("--n", **bounds)])))
+    win.show()
+    win.resize(win.minimumWidth(), win.height())
+    app.processEvents()
+    scroll = win.form._scroll
+    widths = (win.form.minimumSizeHint().width(), win.minimumWidth(), win.width(),
+              scroll.widget().minimumSizeHint().width(), scroll.viewport().width())
+    win.close()
+    win.deleteLater()
+    return widths
+
+
+scaffold.apply_theme(False)
+_s306_u, _s306_m = _s306_widths("s306u"), _s306_widths("s306m", max=999999)
+check(_s306_u[:3] == _s306_m[:3],
+      f"306g: an unbounded integer is no wider than one with max 999999 {_s306_u} {_s306_m}")
+check(_s306_u[3] <= _s306_u[4],
+      f"306g: at the smallest window the form needs no sideways scrolling {_s306_u}")
+
+_s306_win.close()
+_s306_win.deleteLater()
+app.processEvents()
+shutil.rmtree(_s306_dir, ignore_errors=True)
 
 # =====================================================================
 # Final cleanup
