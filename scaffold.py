@@ -229,7 +229,10 @@ ARG_DEFAULTS = {
 }
 
 # Widget size constants
-SPINBOX_RANGE = 999999
+# A QSpinBox holds 32 bits. One step is kept free at each end for the "unset"
+# sentinel below the range and for headroom above it.
+SPINBOX_RANGE = 2**31 - 2
+FLOAT_SPINBOX_RANGE = 999999.0
 REPEAT_SPIN_MAX = 10
 REPEAT_SPIN_WIDTH = 75
 TEXT_WIDGET_HEIGHT = 80
@@ -2569,13 +2572,14 @@ class ToolForm(QWidget):
 
         The final range is set before any value, so a default is never
         clamped by a temporary range. Without a schema max the range reaches
-        SPINBOX_RANGE, or the default if that is larger. A null default puts
-        an "unset" sentinel one below the lowest real value; for floats a
-        value typed between the sentinel and the minimum snaps to the
-        minimum, so it can't escape the schema range.
+        SPINBOX_RANGE (FLOAT_SPINBOX_RANGE for floats), or the default if that
+        is larger. A null default puts an "unset" sentinel one below the
+        lowest real value; for floats a value typed between the sentinel and
+        the minimum snaps to the minimum, so it can't escape the schema range.
         """
         cast = int if integer_type else float
         limit = 2**31 - 1 if integer_type else float("inf")  # QSpinBox is 32-bit
+        span = SPINBOX_RANGE if integer_type else FLOAT_SPINBOX_RANGE
         w: Any
         if integer_type:
             w = _UnsetSpinBox()
@@ -2589,18 +2593,18 @@ class ToolForm(QWidget):
         if default is not None:
             value = cast(default)
             if lo is None:
-                lo = min(cast(-SPINBOX_RANGE), value)
+                lo = min(cast(-span), value)
             if hi is None:
-                hi = max(cast(SPINBOX_RANGE), value)
+                hi = max(cast(span), value)
             lo, hi = max(lo, -limit), min(hi, limit)
             w.setRange(lo, max(lo, hi))
             w.setValue(value)
         else:
             if hi is None:
-                hi = cast(SPINBOX_RANGE)
+                hi = cast(span)
             if lo is None:
                 # No schema min: allow negatives; stepping from blank starts at 0.
-                lo = cast(-SPINBOX_RANGE)
+                lo = cast(-span)
             lo, hi = max(lo, -limit + 1), min(hi, limit)
             w._start = min(max(cast(0), lo), max(lo, hi))
             sentinel = lo - cast(1)
@@ -3146,11 +3150,12 @@ class ToolForm(QWidget):
                     target = max(target, int(schema_min))
                 if schema_max is not None:
                     target = min(target, int(schema_max))
-                # Past 32 bits setValue raises OverflowError instead of clamping.
-                # A null default's lowest value is the "unset" sentinel, so stop
-                # one above it or the flag would drop out of the command.
-                if not -2**31 <= target <= 2**31 - 1:
-                    lowest = w.minimum() + (1 if arg["default"] is None else 0)
+                # Without schema bounds the widget still has its own. Qt clamps
+                # to them without a word, and raises past 32 bits. A null
+                # default's lowest value is the "unset" sentinel, so stop one
+                # above it or the flag would drop out of the command.
+                lowest = w.minimum() + (1 if arg["default"] is None else 0)
+                if not lowest <= target <= w.maximum():
                     target = min(max(target, lowest), w.maximum())
                     out_of_range = True
                 w.setValue(target)
@@ -7803,7 +7808,7 @@ class CascadeVariableDialog(QDialog):
         """Return the appropriate input widget for *type_hint*."""
         if type_hint == "integer":
             w = QSpinBox()
-            w.setRange(-999999, 999999)
+            w.setRange(-SPINBOX_RANGE, SPINBOX_RANGE)
             w.setValue(0)
             if description:
                 w.setToolTip(_plain_tooltip(description))
