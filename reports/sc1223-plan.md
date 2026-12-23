@@ -1,7 +1,7 @@
 # sc1223: checked specs for seven Scaffold tasks
 
-Status: WORKING
-Ready: A1, B1
+Status: DONE
+Ready: A1, A2, A3, B1, B2, B3, D1
 
 ## Setup
 
@@ -87,6 +87,14 @@ grep -h "RESULTS\|^  FAIL" /opt/sc/run/run1/*.log
 - Nobody owns `CHANGELOG.md` or `schema.md`. The coordinator adds the entries at the end, so the lanes don't collide there.
 
 **Lane A was tried as a whole.** A prototype of A1, A2 and A3 together, in a copy, passed all six suites as a normal user (functional 4335 of 4335) with one existing test line changed: section 193f, see A3. The new sections 304 to 306 weren't written.
+
+**Decisions.** Each spec names its design choices and the one picked. The ones worth a look before building: docker-compose's eleven top-level flags (B1), find's start folder (B3), leaving ssh `-o` and rsync `--rsh` unmarked (B3), and marking wget `--execute` (B2).
+
+**Limits of the app that these tasks run into but don't fix**
+
+- A schema can't put a flag between two words of a subcommand (`docker compose --file x up`).
+- A schema can't put a positional first (`find PATH -name x`).
+- Float fields have A3's bug too.
 
 ## A1. A forgotten `--summary` path can't turn a dry run into a real run
 
@@ -803,7 +811,7 @@ Already dangerous: docker run/exec `--privileged`, run `--oom-kill-disable`, con
 To add, dangerous:
 
 - docker: image prune, network prune, volume prune, system prune `--force`; volume prune `--all`; system prune `--all`, `--volumes`; image prune `--all`; image rm `--force`; container rm `--volumes`.
-- docker run: `--cap-add`, `--security-opt`, `--device`. `--pid`, `--ipc`, `--userns`, `--uts`, `--network` and `--volume` can also open the host, but only with some values. Marking them warns on normal use, so I would leave them.
+- docker run: `--cap-add`, `--security-opt`, `--device`. `--pid`, `--ipc`, `--userns`, `--uts`, `--network` and `--volume` can also open the host, but only with some values. Marking them warns on normal use, so leave them unmarked.
 - compose: down `--volumes`, `--rmi`; rm `--force`, `--volumes`; up `--renew-anon-volumes`.
 - buildx: prune `--force`, `--all`; rm `--force`, `--all-inactive`; build `--allow` (security.insecure, network.host).
 - ansible, ansible-playbook: `--module-path` (loads code from that folder).
@@ -963,6 +971,483 @@ Ran section 197 alone with the edited copies: 13 passed, 0 failed, same as now. 
 - No real daemon was used. compose `stop_grace_period`, `--index`, `--protocol` and `--interactive` are from source, not from running containers.
 - Windows and macOS docker were not tried.
 - ansible flags were read from the real 2.22.1 parsers. No playbook was run against a host.
+
+## B2. ffmpeg, yt-dlp, wget, pandoc, openclaw
+
+Status: ready. After B1 (which touches one default in `openclaw.json` and adds a check to `check_data.py`), beside B3. Checked on `fd2c97e`.
+
+**Goal.** Every flag in these five schemas is one the tool accepts where the form puts it. An empty form sends only the program (and subcommand). One simple job per tool, run from the command Scaffold builds, gives a correct file.
+
+**Files you own.** `scaffold_data/tools/{ffmpeg,yt-dlp,wget,pandoc,openclaw}.json` and `scaffold_data/default_presets/{yt-dlp,wget,pandoc}/*.json`. ffmpeg and openclaw have no presets.
+
+**Corrections to the brief**
+
+- Risk is medium, not low to medium: ffmpeg needs its arguments reordered.
+- Counts: ffmpeg sends 23 defaults (25 in the schema), yt-dlp 11 (13), pandoc 15, wget 3. openclaw has 8 in the schema.
+- `schema_hash` (`scaffold.py:1063`) reads only flag names. Nulling a default, reordering, or marking `dangerous` leaves it alone. All 19 presets carry the placeholder `00000000`, so there is no hash work. Leave the placeholder.
+
+**Biggest finds**
+
+- ffmpeg: no conversion works from the form today. With only an input and an output filled in, the built command fails on 6.1.1 and 9.1 and writes no file. 22 options are for the input only, and the form sends them after `-i`, where ffmpeg refuses them.
+- pandoc: every run fails on Ubuntu 24.04's 3.1.3, because two defaults it doesn't know are always sent.
+- wget: the default `--read-timeout=900` comes after `--timeout` and wins, also in the bundled "Resume download" preset.
+- yt-dlp: `--replace-in-metadata` and `--print-to-file` take several values, so the form can't send them.
+- openclaw: `gateway --restart`, `channels list --no-usage` and `cron run --force` are gone, and `backup verify` lacks its required argument.
+
+**Steps**
+
+1. Null every default in the tables below. Put the tool's own default in the description.
+2. ffmpeg: move the 22 input-only options above `-i` in `arguments`.
+3. Remove, rename or fix the flags in each "Flag diff".
+4. Mark the `dangerous` arguments listed. In every schema, a field that holds a token or a password becomes type `password`. The validator refuses `examples` on a `password` field, and presets never fill one in.
+5. Fix the pandoc MathJax preset.
+6. Name the version checked in each description, and say which flags older versions lack.
+7. Add missing flags only if they matter.
+
+**Shared behaviour you rely on**
+
+- `ToolForm.build_command` (`scaffold.py:3251`) sends flags in schema order, then positionals, then Additional Flags. That is why the order in ffmpeg.json matters.
+- A preset that leaves a key out gets the schema's default (`apply_values`, 3012).
+- B1's check in `check_data.py`: no default inside a home folder, `~` included.
+- The cascades `cascade_pandoc_dual_output` and `cascade_archive_playlist` use these presets. Keep the variables `INPUT` and `URL`.
+
+**Shared behaviour you change.** New `dangerous` marks make Scaffold ask, and stop a headless cascade without `--allow-dangerous`. None of them is used by a bundled preset or cascade.
+
+**Design choices**
+
+- ffmpeg's five switches that are on by default (`-autorotate`, `-autoscale`, `-stats`, `-accurate_seek`, `-auto_conversion_filters`): once null, ticking them does nothing. Replace them with `-noautorotate` and so on (picked, tried on both versions), or drop them.
+- yt-dlp's two flags with several values: remove them and name them in the description as something for Additional Flags (picked), or keep fields that always fail.
+- Long lists of choices that go stale (openclaw `--auth-choice` and `--channel`): a string with examples (picked), or a list of 88 and more values.
+- pandoc MathJax preset: `--mathjax` with a full URL works on old and new pandoc but warns from 3.11 (picked). `--math-method=mathjax` fails before 3.11.
+- wget `--execute`: mark it `dangerous` (picked). The cost is that the harmless `robots=off` asks too.
+- yt-dlp `--downloader`, pandoc `--pdf-engine` and `--defaults`: leave unmarked (picked), with a sentence in the description. They are part of normal use.
+
+**Out of scope.** `scaffold.py`, tests, the cascade files, `README.md`, `CHANGELOG.md`. Several `-i` inputs in one ffmpeg form. If ffmpeg's number of arguments changes, tell the coordinator: `README.md:366` says 123.
+
+**Done when**
+
+- Each empty form is only the program (and subcommand).
+- The jobs under "One simple job per tool" give a correct file from the built command.
+- Both cascades dry-run with exit 0 and print the lines below without the default flags.
+- The tool accepts each changed or added flag, shown by running it.
+- All six suites, `check_repo.py`, `check_data.py` and both ruff commands pass.
+
+**Tests.** No new test file: `tests/test_functional.py` belongs to lane A. The jobs, the dry runs and an uncommitted loop over the empty forms are the proof. Section 197 loads openclaw and has to pass unchanged.
+
+**Risk.** Medium.
+
+### Details
+
+`repeatable` works only on booleans (scaffold.py:1146 and 2377). On a string it does nothing, so a form can send one `-i`, one `-map`, one `--header`, one `--metadata` and so on. More must go in Additional Flags.
+
+#### Tools, versions, install commands
+
+| Tool | On this machine | Newest upstream | Check against | Got here |
+|---|---|---|---|---|
+| ffmpeg | `/usr/bin/ffmpeg` 6.1.1-3ubuntu5, real binary | 9.1 (git tag n9.1) | 9.1, then 6.1.1 | both |
+| pandoc | `/usr/bin/pandoc` 3.1.3, real binary | 3.15 (2026-12-16) | 3.15, then 3.1.3 | both |
+| wget | `/usr/local/bin/wget`: shell wrapper that sets a newer OpenSSL, then execs `/usr/bin/wget` | 1.25.0 (gitlab gnuwget tag) | 1.25.0, then 1.21.4 | both |
+| yt-dlp | not installed | 2026.12.12 (PyPI) | 2026.12.12 | yes |
+| openclaw | not installed | 2026.12.18 (npm `latest`; `extended-stable` is 2026.11.34) | 2026.12.18 | yes |
+
+- ffmpeg and pandoc are in `/usr/bin`, not `/usr/local/bin`. The wget is GNU Wget **1**, not wget2.
+- wget2 2.1.0 (apt) also accepted the schema's flags in the same test, except that `--inet6-only` timed out against an IPv4 server.
+
+Commands that work:
+
+```
+# ffmpeg 9.1, pandoc 3.15, wget 1.25.0, node 26 in one go (12 s)
+curl -s -o mm.tar.bz2 https://conda.anaconda.org/conda-forge/linux-64/micromamba-2.10.0-1.tar.bz2
+tar xjf mm.tar.bz2 bin/micromamba
+MAMBA_ROOT_PREFIX=$PWD/mamba ./bin/micromamba create -y -n t -c conda-forge --override-channels \
+    ffmpeg=9.1.0 pandoc=3.15 wget=1.25.0 nodejs=26
+# yt-dlp
+python3 -m venv ytv && ytv/bin/pip install "yt-dlp[default]"
+# openclaw needs node >=24.16 <25 or >=26.1. The default node here is 22.24 and only warns.
+PATH=/opt/node24/bin:$PATH npm install --prefix oc --ignore-scripts openclaw@2026.12.18
+```
+
+
+Docs and source that work:
+
+- `ffmpeg -h full`; `https://raw.githubusercontent.com/FFmpeg/FFmpeg/n9.1/fftools/ffmpeg_opt.c`; same path for `doc/ffmpeg.texi`.
+- `pandoc --help`; `https://raw.githubusercontent.com/jgm/pandoc/3.15/MANUAL.txt` and `changelog.md`.
+- `wget --help`; `https://gitlab.com/gnuwget/wget/-/raw/v1.25.0/src/main.c` and `init.c`.
+- `yt-dlp --help`, or import `yt_dlp.options.create_parser()` for exact defaults, arity and hidden flags.
+- `openclaw <sub> --help`.
+- `man` pages are stripped from this image.
+
+#### ffmpeg (123 arguments)
+
+##### Flag diff
+
+Every flag exists in 9.1. None to remove for 9.1. (`-i` and `-sws_flags` aren't in the ffmpeg option table: `-i` is parsed apart, `-sws_flags` is a library option. Both work.)
+
+6.1.1 doesn't know these. Say "needs a newer ffmpeg than 6.1" in each description:
+`-drop_changed`, `-print_graphs`, `-print_graphs_file`, `-print_graphs_format`, `-filter_buffered_frames` (exit 8, "Unrecognized option"), and `-apply_cropping` as an ffmpeg option (exit 234).
+
+##### Order: the main fix
+
+ffmpeg 9.1's answer to each of the 22: "Option X cannot be applied to output url ... you are trying to apply an input option to an output file".
+
+Move above `-i`:
+`-sseof -stream_loop -display_rotation -display_hflip -display_vflip -autorotate -itsoffset -itsscale -dump_attachment -hwaccel -hwaccel_device -readrate -re -accurate_seek -discard -apply_cropping -reinit_filter -drop_changed -fix_sub_duration -canvas_size -guess_layout_max -isync`
+
+A schema with this order and all defaults null was built, and each argument was run alone through a form-built command. On 9.1 all 22 then work. A `display_group` such as "Input options" would keep them together on the form without changing the order sent.
+
+22 more are valid on either side of `-i` by the source, and the form can only send them to the output: `-f -c -vcodec -acodec -scodec -t -to -ss -r -s -pix_fmt -ar -ac -sample_fmt -channel_layout -vn -an -sn -dn -bitexact -bsf -tag`. Their descriptions say "before -i for input". The form can't do that, so fix the text. Duplicate flags are rejected by `validate_tool`, so there can't be a second `-f`.
+
+##### Defaults: all 25 to null
+
+| Flag | Sent | Tool default (n9.1 source) | Why null |
+|---|---|---|---|
+| `-autorotate` | on | on | input-only: fails after `-i`. On 6.1.1 it takes a value, so it swallows the next token |
+| `-autoscale` | on | on | fails on 6.1.1 for the same reason |
+| `-loglevel` | info | info | redundant |
+| `-stats` | on | -1 (auto) | **changes output**: prints progress even at `-loglevel error` |
+| `-stats_period` | 0.5 | 0.5 s | redundant; adds a log line |
+| `-fps_mode` | auto | auto | redundant |
+| `-enc_time_base` | 0 | unset, same as 0 | redundant |
+| `-hwaccel` | none | none | input-only: fails. Also keeps `-hwaccel_device` enabled for nothing |
+| `-readrate` | 0.0 | 0 | input-only: fails |
+| `-accurate_seek` | on | on | input-only: fails |
+| `-discard` | default | default | input-only: fails |
+| `-apply_cropping` | all | all | input-only: fails; not in 6.1.1 |
+| `-dts_delta_threshold` | 10.0 | 10 | redundant |
+| `-dts_error_threshold` | 108000.0 | 3600*30 | redundant |
+| `-max_error_rate` | 0.6667 | 2/3 | redundant, and rounded |
+| `-reinit_filter` | 1 | -1 (on) | input-only: fails. **Also blocks `-drop_changed 1`**: "mutually exclusive", exit 234 |
+| `-drop_changed` | 0 | 0 | input-only: fails; breaks every 6.1.1 run |
+| `-frame_drop_threshold` | -1.1 | **0** in source; the manual says -1.1 | same effect in the code; redundant |
+| `-copytb` | -1 | -1 | redundant |
+| `-print_graphs_format` | json | json when unset | breaks 6.1.1 |
+| `-auto_conversion_filters` | on | on | redundant |
+| `-isync` | -1 | -1 | input-only: fails |
+| `-filter_buffered_frames` | 0 | 0 | breaks 6.1.1 |
+| `-passlogfile` (gated) | ffmpeg2pass | ffmpeg2pass | redundant |
+| `-shortest_buf_duration` (gated) | 10.0 | 10 | redundant |
+
+Five are "on by default" booleans, so once null their checkbox does nothing useful. Recommend replacing them with the off switch: `-noautorotate`, `-noautoscale`, `-nostats`, `-noaccurate_seek`, `-noauto_conversion_filters`. All five ran with exit 0 on both versions. This changes the hash; no preset uses ffmpeg.
+
+##### Other text to fix
+
+- `-map` example `0:v -map 0:a?` is sent as one token and fails: "Failed to set value". Remove it.
+- `-metadata` example `title="My Title"` puts the quotes in the title. Use `title=My Title`.
+- `-timestamp` is deprecated: ffmpeg says to set `creation_time` metadata.
+- `-target vcd` failed with a 25 fps input on both versions; `pal-vcd` worked. Say to use a prefix.
+
+##### Worth adding (short)
+
+`-readrate_initial_burst`, `-readrate_catchup`, `-hwaccel_output_format`, `-filter` (per stream), `-preset` and `-crf` (x264 library options), `-nostdin`. The last three ran with exit 0 on both versions.
+
+##### dangerous / password
+
+Marked today: none. Add: `-y` (overwrites the output; same rule as gpg `--yes` and hayabusa `--clobber`). No password fields.
+
+##### Presets, cascades, tests
+
+None. test_functional.py:298 looks for `ffmpegv2.json`, which doesn't exist and is skipped. 16469-16490 only use the name in fake history. README.md:366 says "ffmpeg (123 arguments)": update it if the count changes.
+
+#### yt-dlp (148 arguments)
+
+##### Flag diff
+
+Checked by importing the real option parser, then by running each flag against a local file.
+
+| Flag | Problem | Do |
+|---|---|---|
+| `--replace-in-metadata` | takes 3 values; the form sends 1. "requires 3 arguments", exit 2 | remove, or say Additional Flags only |
+| `--print-to-file` | takes 2 values; swallows the URL. "You must provide at least one URL", exit 2 | same |
+| `--merge-output-format` choice `ogg` | "invalid merge output format", exit 2 | drop `ogg`; add `avi`, `mov`. It also takes lists such as `mp4/mkv`, so a string with examples fits better |
+| `--add-header` | not a real option. Works only as an abbreviation of `--add-headers` | rename |
+| `--fixup` choices | `ignore` missing | optional |
+
+Accepted but hidden from `--help`: `--playlist-start`, `--playlist-end`, `--playlist-reverse`, `--break-on-reject`, `--geo-bypass`, `--geo-bypass-country`, `--geo-bypass-ip-block`, `--force-generic-extractor`, `--no-colors`, `--referer`. Mark `deprecated`. Replacements in help: `--playlist-items`, `--xff`, `--use-extractors`, `--color`, `--add-headers`, `--break-match-filters`.
+
+##### Defaults: all 13 to null
+
+Every value equals the tool's own, from `parser.defaults`. Sending them still overrides the user's config file.
+
+| Flag | Sent | Tool default | Reason |
+|---|---|---|---|
+| `--output` | `%(title)s [%(id)s].%(ext)s` | same | **changes what runs**: overrides `-o` in yt-dlp.conf and disables `--compat-options filename`. Both shown |
+| `--output-na-placeholder` | NA | NA | redundant |
+| `--playlist-start` | 1 | 1 | hidden option |
+| `--concurrent-fragments` | 1 | 1 | redundant |
+| `--retries` | 10 | 10 | redundant |
+| `--fragment-retries` | 10 | 10 | redundant |
+| `--buffer-size` | 1024 | 1024 | redundant |
+| `--audio-format` (gated) | best | best | redundant |
+| `--audio-quality` (gated) | 5 | 5 | redundant |
+| `--fixup` | detect_or_warn | None, treated as detect_or_warn | redundant |
+| `--concat-playlist` | multi_video | multi_video | redundant |
+| `--sponsorblock-api` | https://sponsor.ajay.app | same | redundant |
+| `--extractor-retries` | 3 | 3 | redundant |
+
+##### Worth adding (short)
+
+`--js-runtimes` (YouTube needs a JavaScript runtime; only deno is on by default), `--remote-components`, `--impersonate`, `--download-sections`, `--xff`, `--color`, `--use-extractors`, `--ignore-config`, `--retry-sleep`.
+
+##### dangerous / password
+
+- Today dangerous: `--no-check-certificates`, `--prefer-insecure`. Password: `--password`, `--video-password`.
+- Add dangerous: `--exec` (runs a shell command), `--force-overwrites` (overwrites files). Judgment call: `--downloader` (runs another program).
+- If added: `--netrc-cmd`, `--plugin-dirs`, `--remote-components`, `--enable-file-urls` are dangerous; `--ap-password`, `--client-certificate-password` are passwords.
+- Add password: `--twofactor`.
+- `--password` without `--username` exits 2: give it `depends_on: --username`. `--username` alone asks for a password and dies with EOFError under Scaffold.
+
+##### Presets (7)
+
+`720p_max`, `audio_flac_lossless`, `best_quality_mp4`, `extract_audio_mp3`, `playlist_archiver`, `sponsorblock_clean`, `subtitles_only`. Every key is in the schema and is sent. Every one sets `--output` itself. With null defaults each loses the same 10 redundant flags and nothing else. None relies on a default.
+
+#### wget (71 arguments)
+
+##### Flag diff
+
+None to remove. Each flag was run against a local server on 1.25.0 and 1.21.4. Only `--post-data` and `--post-file` failed, because python's server answers POST with 501. The `--help` of the two versions differs only in the version line. `--cookies=on|off` and `--proxy=on|off` aren't in help as such but are accepted (OPT_BOOLEAN in main.c).
+
+`--secure-protocol` choices `SSLv2` and `SSLv3` are refused by both builds: "Your OpenSSL version does not support option". Keep them with a note, or drop them.
+
+Text: `--random-wait` says 0 to 2 times wait. Help says 0.5 to 1.5 times.
+
+##### Defaults: all 3 to null
+
+| Flag | Sent | Tool default (init.c) | Reason |
+|---|---|---|---|
+| `--tries` | 20 | 20 | overrides `tries` in ~/.wgetrc |
+| `--read-timeout` | 900 | 900 | **changes what runs**: sent after `--timeout`, so it wins. With `--timeout=2`: 2 s without it, still waiting after 20 s with it |
+| `--level` | 5 | 5 | overrides .wgetrc. `--mirror` comes later and still wins |
+
+##### Worth adding (short)
+
+`--user`, `--password`, `--proxy-user`, `--proxy-password`, `--adjust-extension`, `--https-only`, `--max-redirect`, `--compression`, `--accept-regex`, `--reject-regex`, `--retry-connrefused`, `--restrict-file-names`, `--no-config`, `--ca-directory`, `--method`, `--body-data`, `--body-file`. Leave out `--ask-password`: it prompts.
+
+##### dangerous / password
+
+- Today dangerous: `--delete-after`, `--no-check-certificate`. Password: `--http-password`.
+- Add dangerous: `--execute`. It takes any .wgetrc command: `-e use_askpass=PROG` ran PROG here, and it can turn off certificate checks. The cost is that `robots=off` then asks too.
+- New password fields if added: `--password`, `--proxy-password`, `--ftp-password`.
+
+##### Presets (5)
+
+| Preset | Effect of null defaults |
+|---|---|
+| `resume_download` | loses `--read-timeout=900`, `--level=5`. **Behavior changes, for the better**: its 30 s timeout works |
+| `background_download`, `mirror_website` | lose all 3 flags; same result |
+| `download_pdfs`, `spider_check` | lose `--tries`, `--read-timeout`; same result |
+
+`background_download` sends `--background`: wget detaches and exits 0 at once. Not run here, so what Stop does to it is unchecked.
+
+#### pandoc (87 arguments)
+
+##### Flag diff
+
+All flags are in 3.15 help. Deprecated in 3.15, each prints a warning and still works:
+`--mathjax`, `--mathml`, `--webtex`, `--katex`, `--gladtex` (use `--math-method=METHOD[:URL]`, new in 3.11), plus the five already marked. Mark these five `deprecated` and add `--math-method`.
+
+3.1.3 (Ubuntu 24.04) refuses these with "Unknown option", exit 6. Put the version in the description:
+
+| Flag | Since |
+|---|---|
+| `--lof`, `--lot` | 3.5 |
+| `--figure-caption-position`, `--table-caption-position` | 3.4 |
+| `--syntax-highlighting` | 3.8 |
+
+`--pdf-engine` example `groff` is refused by 3.1.3 and accepted by 3.15.
+
+##### Defaults: all 15 to null
+
+On 3.15, html, docx, md, rst and tex output was byte-identical with and without them. (epub and ipynb differ on every run anyway, from random ids.) On 3.1.3 every run with them fails.
+
+| Flag | Sent = tool default | Reason |
+|---|---|---|
+| `--figure-caption-position` | below | **breaks every run on pandoc before 3.4** |
+| `--table-caption-position` | above | same |
+| `--wrap` | auto | **changes what runs**: overrides a `--defaults` file. Shown with `wrap: none`: longest line 71 with the default sent, 167 without |
+| `--columns` | 72 | overrides `--defaults` the same way |
+| `--tab-stop` | 4 | same |
+| `--track-changes` | accept | same |
+| `--eol` | native | same |
+| `--dpi` | 96 | same |
+| `--toc-depth` | 3 | same |
+| `--email-obfuscation` | none | same |
+| `--reference-location` | document | same |
+| `--markdown-headings` | atx | same |
+| `--epub-title-page` | true | same |
+| `--split-level` | 1 | same |
+| `--ipynb-output` | best | same |
+
+Only `--wrap` was run against a defaults file. The rest is by the same rule: `--defaults` comes earlier in the array, so later flags win.
+
+##### Worth adding (short)
+
+`--math-method` (3.11), `--link-images` (3.3), `--variable-json` (3.7), `--typst-input` (3.10), `--chunk-template`, `--epub-subdirectory`, `--html-q-tags`, `--listings`.
+
+##### dangerous / password
+
+- Today dangerous: `--no-check-certificate`. No passwords.
+- Add dangerous: `--filter` (runs a program), `--lua-filter` (runs code), `--pdf-engine-opt` (its own example is `-shell-escape`). Judgment call: `--pdf-engine` and `--defaults` (a defaults file can name filters).
+- No bundled preset or cascade uses any of these.
+
+##### Presets (7)
+
+| Preset | Note |
+|---|---|
+| `markdown_to_html_standalone` | **broken promise**: `"--mathjax": ""` is dropped because the value is empty, so no MathJax is asked for, though its description says so |
+| the other 6 | every key is sent; null defaults change nothing in the result |
+
+Fix for the MathJax one: `--mathjax` with a full URL works on both versions but warns on 3.11 and later. `--math-method=mathjax` fails before 3.11. The preset also sets `--embed-resources`, so pandoc may fetch the script; not tested. All of them sending `--figure-caption-position` today means none of the 7 works on 3.1.3 until the defaults are null.
+
+`markdown_to_pdf` needs `pdflatex`. It isn't here. `apt-get install --no-install-recommends texlive-latex-recommended lmodern` is 18 packages, about 56 MB (simulated, not installed).
+
+#### openclaw (70 subcommands, 213 arguments)
+
+##### Flag diff
+
+Method: `openclaw SUB --FLAG value --zzbogus`. The parser names the first option it doesn't know and nothing runs. All 70 subcommands exist.
+
+| Schema entry | Result | Do |
+|---|---|---|
+| `gateway --restart` | "does not recognize option" | remove; `gateway restart` is a subcommand |
+| `channels list --no-usage` | same | remove |
+| `cron run --force` | same | remove; `--due` is the new opposite |
+| `channels add --token` | unknown alone, accepted with `--channel telegram`: the channel plugin adds it | keep, `depends_on: --channel` |
+| `backup verify` | "Missing required argument archive" | add a required `ARCHIVE` positional; without it the subcommand can't work |
+| global `--update` | not in help, but live: it starts a real update and ignores the chosen subcommand | remove; `update` is a subcommand |
+| `onboard --auth-choice` `openai-codex` | "Unknown --auth-choice" | remove |
+| same, `minimax-api`, `minimax-api-lightning` | "no longer supported. Use minimax-global-api" | replace |
+
+Lists that are out of date:
+
+- `--auth-choice`: 88 new values. A string with examples is easier to keep right.
+- `--channel` in `channels add/remove` and `agent`: about 19 new channels. Same advice.
+- `gateway --auth`: add `none`, `trusted-proxy`.
+- `--daemon-runtime` and `node install --runtime`: add `standalone`.
+- `agent --thinking`: add `adaptive`, `max`, `ultra`, `persistent`. `onboard --flow`: add `import`.
+
+Meaning changed: `setup` now chats or onboards, and needs a terminal. An untouched `setup` form exits 1: "Onboarding needs an interactive TTY". The old job needs `--baseline`, which the schema lacks.
+
+`--tailscale-reset-on-exit` (onboard, gateway) is accepted but hidden from help.
+
+##### Defaults: all 8 to null
+
+| Entry | Sent | Tool default | Reason |
+|---|---|---|---|
+| `setup --workspace` | `~/.openclaw/workspace` | the profile's own folder | **changes what runs**: with `--dev`, the dev profile gets the main profile's workspace. Shown |
+| `channels login --channel` | whatsapp | auto when one is configured | **changes what runs**: it offered to install the WhatsApp plugin |
+| `onboard --secret-input-mode` | plaintext | plaintext | redundant |
+| `onboard --reset-scope` (gated) | config+creds+sessions | not in help as a value; `--reset` text describes the same scope | deletes data, so the user should pick it |
+| `channels add --account` | default | default | redundant |
+| `channels remove --account` | default | default | redundant |
+| `channels logs --channel` | all | all | redundant |
+| `channels logs --lines` | 200 | 200 | redundant |
+
+##### Worth adding (short)
+
+`setup --baseline`, `onboard --accept-risk` (required with `--non-interactive`), `doctor --fix`, `doctor --lint`, `message send --channel` and `--media`, `agent --agent` and `--model`, `plugins install --force`, `backup create --output`, `sandbox recreate --all`, `update --dry-run`.
+
+##### dangerous / password
+
+Marked `dangerous` today: none.
+
+- dangerous: `onboard --reset`; `gateway --reset`, `gateway --force` (kills what holds the port); `channels remove --delete`; `reset --scope`, `reset --yes`; `uninstall --state`, `--workspace`, `--app`, `--all`, `--service`, `--yes`; `agents delete ID` and `--force`; `cron rm ID`; `plugins install SOURCE` (loads code); `secrets audit --allow-exec`, `secrets apply --allow-exec` (run provider commands); `dns setup --apply` (sudo, restarts a service). `reset` with no flags is interactive.
+- password: every field that holds a token or a password. Check each one: they aren't all typed that way today.
+
+##### Tests
+
+Section 197 (test_functional.py:25893) uses the first subcommand with a non-positional string, boolean or integer. That is `setup --wizard` today (`--workspace` is a directory, so it's skipped). It passes with the plan above if `setup` stays first and `--wizard` stays a plain boolean. If `--baseline` goes in front it becomes the tested flag, which is also fine. Don't put a flag with `depends_on` first in `setup`: it would be disabled and the round trip fails.
+
+#### Tests that constrain all five
+
+| Where | Rule |
+|---|---|
+| test_functional.py:3153 (32i), 33983 (238i) | every bundled schema validates |
+| test_functional.py:25766 (195h) | a preset hash must match unless it is `00000000` |
+| test_functional.py:27535 (202J), test_preset_validation.py:284 | every preset key must exist in the schema with the right type. A renamed or removed flag used by a preset fails here |
+| test_functional.py:27855 (204) | no string value that looks like a list |
+| test_functional.py:39146 (286) | a cascade step fed a file has no recursion option |
+| test_functional.py:39185 (287) | only presets with `_tool`. These 19 have none. Adding `_tool` makes their descriptions subject to it |
+| test_functional.py:24990 (188d) | both cascade files must exist |
+
+No test asserts a default value of these five schemas. 
+Presets are copied into a user's folder once and never overwritten. A fixed preset reaches new users only.
+
+#### Cascades: the before picture
+
+Setup (own home, config and working folder):
+
+```
+D=<new dir>; mkdir -p $D/{tree,home,cfg,cwd}
+(cd <repo> && git archive HEAD | tar x -C $D/tree)
+export QT_QPA_PLATFORM=offscreen PYTHONUTF8=1 HOME=$D/home XDG_CONFIG_HOME=$D/cfg; cd $D/cwd
+PY=<venv>/bin/python; C=$D/tree/scaffold_data/default_cascades
+```
+
+**pandoc**: variable `INPUT`. `$PY $D/tree/scaffold.py --run-cascade $C/cascade_pandoc_dual_output.json --dry-run --var INPUT=in.md`, exit 0:
+
+```
+[dry run] step 1 (pandoc): pandoc --from=markdown --to=pdf --output=output.pdf --tab-stop=4 --track-changes=accept --standalone --variable=geometry:margin=1in --eol=native --dpi=96 --wrap=auto --columns=72 --toc --toc-depth=3 --email-obfuscation=none --reference-location=document --markdown-headings=atx --figure-caption-position=below --table-caption-position=above --number-sections --epub-title-page=true --split-level=1 --ipynb-output=best in.md
+[dry run] step 2 (pandoc): pandoc --from=markdown --to=docx --output=output.docx --tab-stop=4 --track-changes=accept --standalone --eol=native --dpi=96 --wrap=auto --columns=72 --toc --toc-depth=3 --email-obfuscation=none --reference-location=document --markdown-headings=atx --figure-caption-position=below --table-caption-position=above --epub-title-page=true --split-level=1 --ipynb-output=best in.md
+[dry run] Dry run complete: 2 step(s) shown, nothing was run
+```
+
+**playlist**: variable `URL`. `$PY $D/tree/scaffold.py --run-cascade $C/cascade_archive_playlist.json --dry-run --var URL=http://127.0.0.1:8931/feed.xml`, exit 0:
+
+```
+[dry run] step 1 (yt-dlp): yt-dlp --output '%(playlist)s/%(playlist_index)03d - %(title)s.%(ext)s' --output-na-placeholder NA --no-overwrites --playlist-start 1 --yes-playlist --download-archive archive.txt --concurrent-fragments 1 --retries 10 --fragment-retries 10 --buffer-size 1024 --embed-thumbnail --embed-metadata --fixup detect_or_warn --ignore-errors --concat-playlist multi_video --sponsorblock-api https://sponsor.ajay.app --extractor-retries 3 http://127.0.0.1:8931/feed.xml
+[dry run] step 2 (yt-dlp): yt-dlp --output %(title)s.%(ext)s --output-na-placeholder NA --playlist-start 1 --concurrent-fragments 1 --retries 10 --fragment-retries 10 --buffer-size 1024 --extract-audio --audio-format mp3 --audio-quality 0 --embed-thumbnail --embed-metadata --fixup detect_or_warn --concat-playlist multi_video --sponsorblock-api https://sponsor.ajay.app --extractor-retries 3 http://127.0.0.1:8931/feed.xml
+[dry run] Dry run complete: 2 step(s) shown, nothing was run
+```
+
+- Without the variable: `scaffold: missing required cascade variables: INPUT` (or `URL`), exit 1.
+- A dry run doesn't need the tool on PATH: yt-dlp wasn't on it.
+- Real pandoc run: exit 2, "'pdflatex' not found", step 1 exited 47, so step 2 never ran.
+- Real playlist run against a local RSS feed: exit 0, with `My List/001 - One.mp4`, `002 - Two.mp4`, `One.mp3`, `Two.mp3`, `archive.txt`.
+- Marking a flag these presets use as dangerous would stop the cascade without `--allow-dangerous`. None of the flags proposed above is used by them.
+
+Expected after: the same lines minus the default flags.
+
+#### One simple job per tool
+
+Fixtures: make them with plain ffmpeg, outside Scaffold. A lavfi job **can't** be built by the form: `-f lavfi` lands after `-i`, so ffmpeg looks for a file named `testsrc=...` (exit 254), before and after the fix.
+
+```
+ffmpeg -y -f lavfi -i testsrc=d=2:s=320x240:r=25 -f lavfi -i sine=d=2 -shortest in.mp4
+ffmpeg -y -f lavfi -i sine=d=2 in.wav
+python -m http.server 8931 --bind 127.0.0.1    # serving clip.mp4 (a copy of in.mp4) and file.bin
+```
+
+| Tool | Fields | Today | With null defaults | Check |
+|---|---|---|---|---|
+| ffmpeg | `-i=in.wav`, `OUTPUT=out.mp3` | **fails**, no file, 9.1 and 6.1.1 | works on both | ffprobe: mp3, about 2.04 s |
+| ffmpeg | `-i=in.mp4`, `OUTPUT=o.mp4` | **fails** | works on both | h264 320x240, 50 frames, plus aac |
+| ffmpeg, order | add `-stream_loop=1` or `-hwaccel=none` | fails | fails until reordered | output exists |
+| pandoc | `INPUT=in.md`, `--output=o.html` and `o.docx`, `--standalone` | 3.15 works; **3.1.3 fails** | works on both | title and heading in the file |
+| wget | `URL=http://127.0.0.1:8931/file.bin`, `--output-document=got.bin` | works | works | `cmp` with the source |
+| yt-dlp | `URL=http://127.0.0.1:8931/clip.mp4` | works | works | `clip [clip].mp4`, same md5 as the source |
+| yt-dlp | add `--extract-audio`, `--audio-format=mp3` | works | works, same md5 | ffprobe: mp3 |
+| openclaw | `setup` with a new `--baseline`, HOME set to an empty folder | flag not in the schema; plain `setup` exits 1 | `openclaw setup --baseline` exits 0 when run directly | `$HOME/.openclaw/openclaw.json` exists |
+
+openclaw fallback if `--baseline` isn't added: `--version` prints `OpenClaw 2026.12.18 (1cb8445)`, exit 0.
+
+#### Traps
+
+- ffmpeg with an existing output and no `-y`: Scaffold gives it an empty stdin, so it writes nothing. 9.1 exits 239, **6.1.1 exits 0**. Delete the output before each test.
+- The playlist fixture needs two different file names. yt-dlp takes the id from the name, and `--download-archive` skips a repeat.
+- openclaw: use an empty HOME, and never run `--update` as a flag test. It starts a real update.
+- openclaw writes to `~/.openclaw` even for `status`.
+- wget on this machine is a wrapper. Use `/usr/bin/wget` or the 1.25.0 build for flag proof.
+- pandoc and wget use `equals` separators for most fields. Keep that for new ones. Pandoc optional values (`--mathjax[=URL]`) need `=`, and Scaffold can't send the bare form from a string field.
+
+#### Unchecked or unreachable
+
+- Refused by the network proxy (403), not worked around: ffmpeg.org, pandoc.org, www.gnu.org, ftp.gnu.org, git.savannah.gnu.org, docs.openclaw.ai, api.github.com, github.com web pages, www.youtube.com.
+- So no YouTube job was run. SponsorBlock, thumbnails, subtitles and format merging were only checked as accepted flags.
+- ffmpeg hardware options (`-init_hw_device`, `-filter_hw_device`, `-hwaccel` values other than `none` and `auto`): no hardware. Recognised, not proven.
+- ffmpeg `-pre` and `-sdp_file`: recognised, but the sample jobs didn't fit them. `-attach` works only with a mimetype tag: `-metadata:s:t mimetype=...`.
+- PDF output: no LaTeX here, so it was never produced.
+- openclaw: flags were checked at the parser, not by doing the work. No gateway, channel or model was set up.
+- Windows and macOS: not checked.
 
 ## B3. ssh, scp, rsync, tar, find, git, ncat, ping, aircrack-ng, airodump-ng
 
@@ -1269,7 +1754,7 @@ The trial form gave `find -P /var/log -daystart -name '*.log' -mtime +30 -delete
 
 - Empty forms today: `git clone --origin origin`, `git commit --cleanup=strip`, `git log`, `git push`.
 - **Dangerous today:** none. **Mark:** push `--force` (`-f`), `--force-with-lease`, `--delete` (`-d`), `--prune` (shown deleting a remote branch), and `--no-verify` on both push and commit (commit short `-n`): it skips the hooks, which often hold the secret scan.
-- `--amend` rewrites the last commit. I would not mark it; say it in the description.
+- `--amend` rewrites the last commit. Leave it unmarked and say it in the description.
 - **There is no `clean`, `reset`, `checkout`, `restore`, `stash` or `branch` subcommand.** The brief mentions clean and reset, but there is nothing to mark. If you add them, `reset --hard`, `clean -f`/`-x`/`-d`, `checkout -f`, `branch -D` and `stash drop`/`clear` need marking.
 - **Missing:** global `-c name=value`, which can run commands (`core.sshCommand`, `core.fsmonitor`): `dangerous` if added. push `--mirror` deletes remote refs: `dangerous` if added. clone `--upload-pack` and `--template` can run code: same. clone `--quiet`, `--no-single-branch`; push `--force-if-includes`; commit `--file`; log `--skip`, `--show-signature`.
 - **Presets:** none. The hash still changes when `--verbose` goes.
@@ -1363,7 +1848,7 @@ New `dangerous` arguments that have a short flag:
 
 Already dangerous with a short flag: only tar `-U`. `-xUf a.tar` in Additional Flags raises no question today; `-U` alone does.
 
-Presets with a cluster in `_extra_flags`: **none.** Among these ten tools only `rsync/rsync_selective_copy_excludes` has `_extra_flags`: `--exclude=*.log --exclude=*.tmp --exclude=.DS_Store --exclude=__pycache__/`. No bundled cascade has extra flags. Outside my ten, `exiftool/document_privacy_fields_csv` has single-dash words such as `-Author`, which a cluster parser could misread.
+Presets with a cluster in `_extra_flags`: **none.** Among these ten tools only `rsync/rsync_selective_copy_excludes` has `_extra_flags`: `--exclude=*.log --exclude=*.tmp --exclude=.DS_Store --exclude=__pycache__/`. No bundled cascade has extra flags. Outside these ten, `exiftool/document_privacy_fields_csv` has single-dash words such as `-Author`, which a cluster parser could misread.
 
 Letters that take a value (the rest of the word is the value):
 - ssh: `D F J L O R S b c e i l m o p w`
