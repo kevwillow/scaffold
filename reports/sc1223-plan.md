@@ -86,6 +86,8 @@ grep -h "RESULTS\|^  FAIL" /opt/sc/run/run1/*.log
 - A `dangerous` mark added in lane B can make a preset or a headless cascade ask that didn't before. That comes from the mark, not from A2.
 - Nobody owns `CHANGELOG.md` or `schema.md`. The coordinator adds the entries at the end, so the lanes don't collide there.
 
+**Lane A was tried as a whole.** A prototype of A1, A2 and A3 together, in a copy, passed all six suites as a normal user (functional 4335 of 4335) with one existing test line changed: section 193f, see A3. The new sections 304 to 306 weren't written.
+
 ## A1. A forgotten `--summary` path can't turn a dry run into a real run
 
 Status: ready. Both bugs reproduced on `fd2c97e`. Line numbers are from that commit.
