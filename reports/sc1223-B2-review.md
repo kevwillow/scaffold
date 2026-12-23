@@ -83,7 +83,7 @@ The playlist cascade also ran for real against a local feed, without asking: two
 ## 5. `-max_error_rate`
 
 - ffmpeg doesn't refuse 1.0001. Both versions exit 0 with it, and with 5. On a damaged file 1.0001 behaves like 1. So the limit lets nothing bad through.
-- 0.6667 survives: all 1,995 round trips kept it, and it is sent as `0.6667`.
+- 0.6667 survives: all 396 ffmpeg presets saved with it kept it, and it is sent as `0.6667`.
 - A negative value can still be typed, and ffmpeg then exits 69. The base allowed that too.
 
 ## 6. Emptied defaults
