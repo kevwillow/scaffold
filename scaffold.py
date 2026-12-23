@@ -3255,8 +3255,8 @@ class ToolForm(QWidget):
         With mask_passwords, each password value is ******** in the result.
         With a dangerous list, appends (arg, token indices in cmd_list) for
         each active argument marked "dangerous", and for each Additional
-        Flags token that is such an argument's flag or short flag, alone or
-        as flag=value.
+        Flags token that is such an argument's flag or short flag, alone,
+        as flag=value, or as a letter in a group such as -rf.
         """
         cmd = [self.data["binary"]]
         positional: list = []
@@ -3287,13 +3287,30 @@ class ToolForm(QWidget):
         extra = self.get_extra_flags()
         if dangerous is not None and extra:
             in_scope = self.data["arguments"] + (sub_data["arguments"] if sub else [])
-            by_flag = {f: arg for arg in in_scope
-                       if arg.get("dangerous") and not arg["positional"]
-                       for f in (arg["flag"], arg.get("short_flag")) if f}
+            # Every flag, safe ones too: a known flag such as -sf must not
+            # be read as -s and -f. Global and subcommand can share one.
+            by_flag: dict = {}
+            for arg in in_scope:
+                if not arg["positional"]:
+                    for f in (arg["flag"], arg.get("short_flag")):
+                        if f:
+                            by_flag.setdefault(f, []).append(arg)
             for i, token in enumerate(extra, start=len(cmd)):
-                arg = by_flag.get(token) or by_flag.get(token.split("=", 1)[0])
-                if arg is not None:
-                    dangerous.append((arg, range(i, i + 1)))
+                name = token.split("=", 1)[0]
+                known = by_flag.get(token) or by_flag.get(name)
+                found = [known] if known else []
+                if not known and token.startswith("-") and not token.startswith("--"):
+                    for letter in name[1:]:
+                        args = by_flag.get("-" + letter, [])
+                        found.append(args)
+                        # The rest is this letter's value. A letter the
+                        # schema doesn't list may take none, so read on.
+                        if args and all(a["type"] != "boolean" for a in args):
+                            break
+                for args in found:
+                    marked = [a for a in args if a.get("dangerous")]
+                    if marked:
+                        dangerous.append((marked[-1], range(i, i + 1)))
         cmd.extend(extra)
 
         # Build display string
