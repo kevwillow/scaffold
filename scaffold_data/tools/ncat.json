@@ -369,7 +369,7 @@
       "name": "Proxy Auth",
       "flag": "--proxy-auth",
       "short_flag": null,
-      "type": "string",
+      "type": "password",
       "description": "Proxy authentication credentials. Format: user:pass",
       "required": false,
       "default": null,
