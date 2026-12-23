@@ -265,7 +265,7 @@
       "flag": "-noaccurate_seek",
       "short_flag": null,
       "type": "boolean",
-      "description": "Don't seek accurately with -ss. ffmpeg seeks accurately by default.",
+      "description": "Don't seek accurately with -sseof. ffmpeg seeks accurately by default.",
       "required": false,
       "default": null,
       "choices": null,

@@ -1869,7 +1869,7 @@
           "flag": "--channel",
           "short_flag": null,
           "type": "string",
-          "description": "Channel to log in to (default whatsapp). Default: the configured channel.",
+          "description": "Channel to log in to. Default: the configured channel.",
           "required": false,
           "default": null,
           "choices": null,
