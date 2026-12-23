@@ -2,7 +2,7 @@
   "_format": "scaffold_schema",
   "tool": "airodump-ng",
   "binary": "airodump-ng",
-  "description": "Wireless 802.11 packet capture and network discovery tool for aircrack-ng. Flags checked against aircrack-ng 1.7 and Ubuntu's 1.7+git20230807.",
+  "description": "Wireless 802.11 packet capture and network discovery tool for aircrack-ng. Flags checked against aircrack-ng 1.7 and the Ubuntu build 1.7+git20230807.",
   "elevated": "always",
   "subcommands": null,
   "arguments": [
