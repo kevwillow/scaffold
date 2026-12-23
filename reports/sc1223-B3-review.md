@@ -1,11 +1,70 @@
 # sc1223 B3 review: ssh, scp, rsync, tar, find, git, ncat, ping, aircrack-ng, airodump-ng
 
-Status: DONE
-Verdict: B3 FAIL
+Status: WORKING
+Verdict: B3 PASS
 
 - Model: my session settings don't allow a model id in pushed files, so it's in my final message.
 - Reviewed: `2625516b392e6ff9ff6b9f73c89eed33cde8829c`, base `a7d7deb`.
 - Merge tested: `2625516` with `90e55d6`, in a temp clone. It merges with no conflict.
+
+## Second look
+
+Commit `4f389e6174e13e9756d658e00e7f8009ced9699a`. Since the first review it changes three lines in `ncat.json` and `find.json`, plus the builder's report. This section is about that commit. Everything below it is the first review of `2625516`, left as it was.
+
+Correction to finding 1: the builder had said it left out `--proxy-auth`, in its final message to the maintainer. It was only missing from the report file, which is all I could see.
+
+### Findings 1 to 5
+
+| Finding | Result |
+|---|---|
+| 1. ncat `--proxy-auth` | Fixed. The type is `password` |
+| 2. find `-L` with Delete | Fixed. The description says it also deletes inside folders that links point to |
+| 3. find `-daystart` | Fixed. The description says it counts from the end of today, and that `+N` can match files up to a day newer. That's what I saw in the runs |
+| 4. Own cascades stop | Answered. The draft CHANGELOG line names all seven tools |
+| 5. Old rsync presets | Answered. The same line names the three flags and says to clear them |
+
+I ran all 1,152 old-preset and history loads again. Nothing is refused, and nine tools give the same result as before. ncat has one new difference: the old `--proxy-auth` value isn't loaded.
+
+### The "Spec, step by step" table
+
+It's true. I compared every Done row with the schemas at `a7d7deb` and at `4f389e6`: no default is left in the ten schemas, the marks are the ones listed and none was lost, `--proxy-auth` is the only argument that changed type, and the version notes, deprecated fields, `-o` examples and "not in the 1.7 release" notes are there.
+
+The Skipped rows that rest on a claim, tried in temp copies of the schemas:
+
+| Skipped | Reason given | What happened |
+|---|---|---|
+| aircrack-ng `-n` as an enum | a saved 100 wouldn't load | True, and it's worse than that. A saved 128 is refused too, and 128 was the old default |
+| ncat `--wait` with `min` 1 | a saved 0 would be raised with no word in the window | True. It sends `--wait 1`, and only the terminal says so |
+| ping limits | a saved value over the limit would be changed | True. `-l 70000` becomes `65500` |
+| rsync `--help` and `--version` | a saved preset would become a real transfer | True for `--help`: it sends `rsync a b`. `--version` works the same way |
+
+The others are optional in the spec, or settled by the brief. The table doesn't list the spec's notes on flag combinations, such as `--max-conns` needing `--listen`. The spec doesn't ask for a change there.
+
+### An old ncat preset with a proxy login
+
+Saved with the base schema, then used on the final code. Same results on the branch and on the merge with `3d20798`.
+
+| Step | Sent | Shown | Stored | What the user is told |
+|---|---|---|---|---|
+| Loaded in the form | no | no | - | "saved with a different schema version. Some fields may not have loaded." |
+| Restored from history | no | the old row still shows it | - | "password fields must be re-entered" |
+| Headless cascade, real and dry run | the step doesn't run | no | - | `preset schema changed for step 1`, exit 2 |
+| Saved again | - | - | no | |
+| Saved again, then a headless cascade | no | no | - | nothing more. The note came when the preset was loaded |
+| Typed again and run | yes | `********` | not in presets or history | |
+
+Two small things are left. Neither blocks the merge.
+
+- **Low: logins saved before this change stay where they are.** An old preset file keeps its login until it's saved again, and an old history row keeps showing it until the history is cleared. A schema can't change that. The CHANGELOG line should say so.
+- **Low: a preset with no schema hash, or with the placeholder `00000000`, isn't stopped in a headless cascade.** ncat then runs without the login and nothing says why. Scaffold writes a real hash whenever it saves a preset, so this needs one made by hand or by something else. It comes from how `scaffold.py` treats every password field, so it isn't for B3.
+
+### Merge with `3d20798`
+
+No conflict. `check_data.py` (573 files, 0 problems), `check_repo.py`, `check_types.py` and both ruff commands pass on the merged tree. All seven suites as `nobody`, each in its own copy:
+
+SUITES2
+
+## First review
 
 One thing to fix before merging: finding 1. It's one word in `ncat.json`, plus a line in the builder's report. It isn't new breakage, the base has it too. It fails because the spec asks for it by name and the builder's report never says it was skipped. Everything else I tried works.
 
