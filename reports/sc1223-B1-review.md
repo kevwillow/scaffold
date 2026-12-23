@@ -1,6 +1,150 @@
 # sc1223 review of B1 and D1
 
 Status: WORKING
+Verdict: B1 FAIL
+Verdict: D1 PASS
 
 Model: the one the brief asks for. The exact id is in the final message, because this session may not push it.
 Commits under review: B1 `5bbca980f527c329be4efea12e6ce9709241ee98`, D1 `2a95939b6d6bff7f5a08bbe83acd74c91710e25b`, both against `fd2c97e`.
+
+**Must be fixed before merging B1:** finding 1. Presets saved for Docker and Docker Compose before this change can no longer be loaded. Everything else in B1 does what the spec asks. D1 can merge as it is.
+
+## B1 findings
+
+### 1. High: every ordinary saved Docker or Docker Compose preset is refused
+
+`scaffold_data/tools/docker_test/docker.json`: `container run --sig-proxy`, `container attach --sig-proxy`, `image history --human`. `docker-compose.json`: `compose run --interactive`, `compose exec --interactive`, `compose ps --orphans`.
+
+These six arguments went from `boolean` with default true to `enum`. A preset stores the fields of every subcommand, not only the one in use (`serialize_values`, `scaffold.py:2982`). The old default was ticked, so an old preset for *any* docker or compose subcommand holds `true` for three of them, unless the user had unticked all three. `validate_preset` refuses a bool in an enum field (`scaffold.py:1155`) and the whole preset is rejected (`scaffold.py:14241`).
+
+Shown with the real `MainWindow`: a preset for `container ls --all`, saved on the old schema, then loaded with `_apply_preset_from_path`.
+
+```
+on OLD schema: status = Preset loaded: mine — password fields must be re-entered.
+on NEW schema:
+DIALOG[warning] Invalid Preset: Preset 'mine' failed validation:
+  - Preset value for "container run:--sig-proxy" has wrong type: expected str, got bool
+  - Preset value for "container attach:--sig-proxy" has wrong type: expected str, got bool
+  - Preset value for "image history:--human" has wrong type: expected str, got bool
+new form sends: docker container run
+```
+
+- The user gets an error about commands they never used, nothing is loaded, and only editing the JSON by hand helps.
+- Import (`scaffold.py:14365`) makes the same check. An autosave from before the update is deleted with "Recovery file discarded" (`scaffold.py:13453`).
+- Tried to disprove it: the old `container ls` and `container stop` commands do work against a real 29.10.1 daemon, defaults and all, so working presets are lost. Old compose presets never worked (`unknown flag: --ansi`), so there the loss is only the saved values.
+- `reports/sc1223-B1.md` says the opposite under "Open questions": that such a preset "takes the new empty defaults and shows the schema-changed notice". That is what `apply_values` would do, but validation stops it first.
+
+A fix inside B1's own files: keep a boolean, default null, whose flag carries the value, such as `--sig-proxy=false` ("Don't pass signals on"). Tried on a copy for the three docker arguments: `validate_tool` returns no errors, the old preset validates with no errors, and ticking it sends `--sig-proxy=false`. The old key then has no field and the normal "different schema version" notice appears. The other way is to let `scaffold.py` accept an old bool for an enum, which is outside B1. Either way, load an old docker and an old compose preset as proof.
+
+### 2. Medium: Command History restores a changed command without a word
+
+`docker-buildx.json` `buildx prune --keep-storage`, `docker.json` `container stop --time` and `container restart --time`. All three still work in the real tools (deprecated), and the replacements have new names, so old values have nowhere to go.
+
+Loading a **preset** says "saved with a different schema version. Some fields may not have loaded." Restoring from **history** (`scaffold.py:15376`) makes no such check:
+
+```
+history entry ran: docker buildx prune --force --keep-storage 10GB
+   status: 'Form restored from history'
+   now sends: docker buildx prune --force
+
+history entry ran: ... container stop --time 30 db
+   status: 'Form restored — password fields must be re-entered.'
+   now sends: ... container stop db
+```
+
+The first clears the whole unused build cache instead of keeping 10 GB of it. `--force` is now marked dangerous, which is the only warning. The missing check in history is older than B1, but B1 is what makes it matter. The spec asked for these replacements, so this is the coordinator's call: either keep the old flags beside the new ones with the schema's `deprecated` field set, or give history the notice presets have (a `scaffold.py` task). Not counted as a blocker.
+
+### 3. Low: two statements in the builder's report are wrong
+
+- The preset one in finding 1.
+- "`--dry-run` moved into all subcommands": it is in 26 of 27. `compose ls` accepts the flag but doesn't list it, so leaving it out is fine.
+
+## What happens to an old preset, case by case
+
+| Old preset | What the user sees | What is sent |
+|---|---|---|
+| docker, any subcommand (also `--time 30`, ticked `--sig-proxy`) | "Invalid Preset" dialog, three type errors | nothing loaded |
+| compose, any subcommand (also a ticked `--dry-run`) | the same dialog | nothing loaded |
+| buildx prune, `--keep-storage 10GB --force` (renamed) | status bar: different schema version, some fields may not have loaded | `buildx prune --force` |
+| buildx build, top-level `--builder b1` (moved) | the same notice | `buildx build --network default --progress auto`, no builder |
+| galaxy collection install, `--server https://my.example` (moved) | the same notice | `collection install a.b`, no server |
+| vault encrypt_string | the same notice | the string has to be typed again |
+| ansible ad-hoc | "Preset loaded", no notice (the hash doesn't cover defaults) | the same command as before |
+
+Nothing crashed. The moved buildx and galaxy flags failed in the old place, so no working command changed there. A cascade step with an old docker, compose, buildx or galaxy preset stops instead of running.
+
+## B1, the done-when lines
+
+**All 119 empty forms are only the program and the subcommand, and `--help` is accepted.** Own loop through `scaffold.ToolForm`, each command then run with `--help`:
+
+```
+119 forms; exact: 119 accepted: 119 []
+```
+
+**Every flag is one the tool accepts.** All 751 docker, compose and buildx flags and short flags were run in the place Scaffold puts them. The only unknown ones are the eleven compose fields that were kept on purpose (13 with short flags). Every other error was about the dummy value. All 304 ansible flags and short flags were looked up in the real 2.22.1 parsers, together with whether each takes a value, its short flag and its choices: no mismatch. (The builder counted 316. The difference wasn't traced.)
+
+**The new check fails on the old schemas and passes now.** With `fd2c97e`'s `scaffold_data` it reports the four docker defaults and openclaw's, `5 problem(s)`, exit 1. On the branch: `checked 573 files, 0 problem(s)`.
+
+**Section 197 and the suites:** see "Tests".
+
+## B1, what was tried
+
+**Old and new JSON compared by script**, every key of every argument. Each removed flag is refused by the tool, deprecated with a named replacement, or moved. Nothing changed that the spec doesn't list, apart from openclaw's description losing its full stop. `encrypt_string --prompt` and `--stdin-name` were left out, and the builder's report says why: Scaffold gives the tool no input.
+
+**`dangerous` and `password`** match the spec's lists. No existing mark was lost: `--ignore-certs` is dangerous and `--api-key` a password in all 13 galaxy actions. The new `--use-api-socket`, bake `--allow`, `--disable-gpg-verify` and collection `--force` are marked. `--volume`, `--network`, `--pid`, `--ipc`, `--userns` and `--uts` are not, as decided.
+
+**Real commands from filled-in forms**, about 65, run against a real local daemon (29.10.1), compose, buildx and ansible-core 2.22.1:
+
+- docker run with a port, volume, name and restart policy; `restart` and `stop --timeout`; `commit --no-pause`; `build` with `--secret`, `--output`, `--load`; every new `--platform` flag.
+- compose up with a build, `run`, `exec`, `start --wait`, `events --since --until`, `down --volumes --rmi`.
+- buildx build with a builder, every `--call` value, `bake --list`, `--allow` and `--var`, `prune` with the three space flags.
+- galaxy role and collection install from a file, collection init, build and offline install; vault encrypt, decrypt and encrypt_string; a playbook and an ad-hoc command on localhost, with and without `--become`.
+- All parsed. The few that failed did so for outside reasons (no registry to push to, no daemon socket at the default path) or because of the kept compose fields.
+
+**The four true/false choices.** `=true` and `=false` were run for each and accepted. `--human=false` visibly changes the output (`3583216` instead of `3.58MB`). `attach --sig-proxy=false` was only parsed.
+
+**Descriptions.** Every "docker default" was compared with `--help` by script, and 25 random ones were read. 29 match word for word. The others are numbers `--help` leaves out because they are 0, or fuller answers than `--help` gives, such as `compose port --protocol` (right: `cmd/compose/port.go:55` in v5.8.1). The ansible defaults and config names match `ansible/config/base.yml`. No false one found.
+
+**Compose variables.** `COMPOSE_FILE`, `COMPOSE_PROFILES`, `COMPOSE_PROJECT_NAME` and `COMPOSE_ENV_FILES` each took effect in one `compose config` run. `COMPOSE_PARALLEL_LIMIT` and `COMPOSE_PROGRESS` were read (a bad value is refused by name). `COMPOSE_ANSI` and `COMPOSE_COMPATIBILITY` are in the v5.8.1 source. There is no variable for `--project-directory` or `--all-resources`, as the schema implies.
+
+**The new check, with planted defaults**, through the real script in a scratch clone:
+
+| Planted | Result |
+|---|---|
+| `/Users/x`, `C:/Users/x`, `%USERPROFILE%` | caught |
+| `/home/k/x` in a subcommand's argument | caught |
+| `/root/y` as the second item of a list | caught |
+| `/homebrew/x`, `/rootfs`, `~web*`, `D:\tools\x` | allowed |
+
+It misses rare spellings such as `$env:APPDATA`, `C:\Documents and Settings\k` and a quoted `'~/x'`. No bundled default has one, so this is a limit and not a finding.
+
+**Files.** Only the files the brief names changed, plus the report. No test was touched. The comments in `check_data.py` are plain and true.
+
+## D1
+
+No findings. Each changed claim, checked against GitHub:
+
+| Claim | Evidence |
+|---|---|
+| Since v2.15.1 the Sigstore bundle is attached | v2.15.1, v2.16.0, v2.17.0 and v2.17.1 each have `scaffold_gui-<version>.sigstore.json`. v2.15.0 doesn't. Each bundle holds SLSA v1 provenance for that release's wheel and sdist |
+| `SHA256SUMS` is signed | `ssh-keygen -Y check-novalidate -n file` says `Good "file" signature` for all four, same key each time. `sha256sum -c` passes for the wheel, sdist and bundle of all four |
+| Releases are immutable | `gh api .../releases/tags/<tag> --jq .immutable` is `true` for those four, which are all the releases since, and `false` for v2.15.0 |
+| The suites also run on Linux and macOS | `ci.yml:127` and `:165` list all three systems for all six suites. The 15 Linux and macOS jobs of run 51067921305 with the system in their name are green |
+| 2.17.0 was stress-tested on Linux | First paragraph of the v2.17.1 entry in `CHANGELOG.md` |
+
+- Nothing is said twice in `SECURITY.md`: the old provenance bullet was extended. README line 94 names the same files, for people who download them.
+- Lost from the removed bullet: only the plan, now done, and why Scorecard didn't count it. The latest Scorecard log lists four results and none is about signed releases, so removing it from that list is right.
+- README line 565 now agrees with line 150.
+- `check_repo.py` in a separate worktree: `0 problem(s)`.
+- Only `README.md`, `SECURITY.md` and the builder's report changed.
+
+## Tests
+
+Functional suite still running.
+
+## Not checked
+
+- Docker on Windows and macOS, and a Windows daemon for `--cpu-count` and `--cpu-percent`.
+- A push to a real registry, a real Galaxy server, a remote Ansible host.
+- `run --use-api-socket` was accepted, but the container didn't start because the test daemon's socket was elsewhere.
+- Who owns the key behind `SHA256SUMS.sig`, and `gh attestation verify`.
