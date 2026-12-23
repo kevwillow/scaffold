@@ -28,6 +28,50 @@ turn-economy
 verify-work-landed
 ```
 
+## Baseline on `fd2c97e`
+
+| Suite | CI | Here, normal user | Here, root |
+|---|---|---|---|
+| smoke | 116 | 116 | 116 |
+| security | 402 | 402 | 402 |
+| preset validation | 65 | 65 | 65 |
+| examples | 52 | 52 | 52 |
+| manual | 62 | 62 | 62 |
+| functional | 4335 | 4335 | 4333 |
+
+Nothing failed. As root, functional has two checks fewer: it skips the real-permission parts (220f says so, and 274 runs one check instead of two). `check_repo.py`, `check_data.py` (573 files) and both ruff commands pass. The fuzz suite passes too (on the A1 to A3 prototype, 19 of 19, 8 seconds).
+
+**Running them together works.** All six at once, each in its own copy, as root: 600 seconds in all, no failures. The five small ones take 1 to 13 seconds each, so the whole time is functional, which took 600 seconds as root and 646 as a normal user while other work ran. It grew to 3.6 GB of memory. The machine has 4 cores and 15 GB. Python is 3.13.18.
+
+**How to run them here**
+
+```
+sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 iputils-ping
+mkdir -p /opt/sc && python3 -m venv /opt/sc/venv
+/opt/sc/venv/bin/python -m pip install --require-hashes -r .github/requirements/test-py312.txt -r .github/requirements/qa.txt
+git archive HEAD > /opt/sc/tree.tar     # commit first: only committed files are tested
+mkdir -p /opt/sc/run && chown nobody:nogroup /opt/sc/run
+cat > /opt/sc/suites.sh <<'EOF'
+#!/bin/bash
+O=/opt/sc/run/$1; mkdir -p $O
+for t in test_smoke test_security test_preset_validation test_examples test_manual_verification test_functional; do
+ ( d=$O/$t; mkdir -p $d/tree $d/cfg $d/tmp; tar x -C $d/tree < /opt/sc/tree.tar; cd $d/tree
+   export HOME=$d XDG_CONFIG_HOME=$d/cfg TMPDIR=$d/tmp QT_QPA_PLATFORM=offscreen PYTHONUTF8=1
+   /opt/sc/venv/bin/python tests/$t.py > $O/$t.log 2>&1; echo "$t exit=$?" >> $O/summary.txt ) &
+done; wait
+EOF
+chmod +x /opt/sc/suites.sh
+runuser -u nobody -- /opt/sc/suites.sh run1     # over 10 minutes: run it in the background
+grep -h "RESULTS\|^  FAIL" /opt/sc/run/run1/*.log
+```
+
+- The shell is root. Run the suites as `nobody` to get CI's numbers. `nobody` can't read a root-only scratch folder, so keep the venv and the copies in `/opt/sc`.
+- `check_repo.py`, ruff and the other lint tools need their own venv with `.github/requirements/tools.txt`. `check_data.py` needs the PySide6 one.
+- `check_data.py` reads `git ls-files`, so run it in a real checkout and not in an archive copy.
+- Running `scaffold.py` from the checkout makes `tools/` and `cascades/` folders next to it. Git ignores them.
+
+**Skills.** `kiss`, `audit-for-gaps` and `kev-voice` are all here. Their steps that name other models or files on Kev's own machine were skipped.
+
 ## Order
 
 | Task | Owns | Can run beside |
@@ -183,7 +227,7 @@ All 191 bundled presets gave the same `dangerous_summary` before and after. Four
 - An unknown letter: carry on (picked), or stop. Stopping would miss `-rf` in any schema that doesn't list `-r`, which is the reported bug.
 - A token after `--`, or the value of the flag before it (`-o -rf`): keep asking (picked). Today's whole-token check does the same, and a false alarm costs one click.
 
-**Out of scope.** Text typed in ordinary fields. Tar's old style without a dash (`xUf`): Additional Flags go at the end of the command, where tar doesn't read them as options. Schema files, `README.md`, `SECURITY.md` and `CHANGELOG.md`: tell the coordinator the known gap is closed.
+**Out of scope.** Anything but Additional Flags tokens that start with one dash. Schema files, `README.md`, `SECURITY.md` and `CHANGELOG.md`: tell the coordinator the known gap is closed.
 
 **Done when**
 
@@ -917,6 +961,436 @@ Ran section 197 alone with the edited copies: 13 passed, 0 failed, same as now. 
 - No real daemon was used. compose `stop_grace_period`, `--index`, `--protocol` and `--interactive` are from source, not from running containers.
 - Windows and macOS docker were not tried.
 - ansible flags were read from the real 2.22.1 parsers. No playbook was run against a host.
+
+## B3. ssh, scp, rsync, tar, find, git, ncat, ping, aircrack-ng, airodump-ng
+
+Status: ready. After B1, beside B2. Checked on `fd2c97e` against the tools and versions listed under "Tools".
+
+**Goal.** Every flag in these ten schemas is one the tool accepts as the form sends it, an empty form sends only the program (and subcommand), and what deletes data, turns off a check or runs a program is marked `dangerous`.
+
+**Files you own.** `scaffold_data/tools/{ssh,scp,rsync,tar,find,git,ncat,ping,aircrack-ng,airodump-ng}.json` and `scaffold_data/default_presets/{ssh,scp,rsync,tar,find,ncat}/*.json`. git, ping and the aircrack tools have no presets.
+
+**Corrections to the brief**
+
+- A changed schema does not always change its hash. `schema_hash` (`scaffold.py:1063`) reads only flag names. Changing a default, a type, a short flag or `dangerous` leaves it alone. Here it changes for find, git and aircrack-ng.
+- All bundled presets of these tools carry `"_schema_hash": "00000000"`, which means "don't check". `check_data.py` accepts that, so there is no hash work. Leave the placeholder.
+- airodump-ng has six defaults to null, not five.
+- git has no clean or reset subcommand, so there is nothing to mark there.
+
+**Biggest finds**
+
+- find: a start folder plus any test fails with `paths must precede expression`, because Scaffold puts positionals last. `-exec`, `-execdir`, `-ok` and `-not` fail every time.
+- git: a global `--verbose` doesn't exist (`unknown option`). The commit default `--cleanup=strip` makes `git commit -m "#123 fix"` abort with an empty message.
+- airodump-ng's default `--min-power -120` isn't in the option table of the 1.7 release, so an untouched form should fail there.
+- aircrack-ng's `--combine` never works, and the required input file blocks `-R`, `-S`, `-u` and `--simd-list`.
+- rsync's `--port 873` changes nothing over ssh. Set it to null anyway: it can matter for a daemon.
+
+**Steps**
+
+1. Null every default in the tables below: rsync 3, git 2, aircrack-ng 2, airodump-ng 6. ssh, scp, tar, find, ncat and ping have none. Put the tool's own default in the description.
+2. Fix or remove the rejected flags.
+3. Rework find as described under "find".
+4. Add the `dangerous` marks and make ncat's `--proxy-auth` a `password`.
+5. Name the version checked in each description, both 1.7 and the Ubuntu snapshot for the aircrack tools.
+6. Add missing flags only if they matter. Start with find `-regextype`, scp `-3`, tar `--force-local` and ncat `-z`.
+
+**Shared behaviour you rely on**
+
+- `ToolForm.build_command` (`scaffold.py:3251`): flags in schema order, then positionals, then Additional Flags.
+- Scaffold recognises a dangerous flag in Additional Flags only if the schema has it.
+- The bundled cascades name variables by flag: `DESTINATION` (ssh, ping), `SOURCE` and `TARGET` (scp), `HOST` (ncat), `FILES` (tar). Don't rename them. They also need the presets `ncat/port_check`, `scp/download_file` and `tar/create_tar_gz`.
+- B1's new check in `check_data.py`: no default inside a home folder. None of these has one.
+
+**Shared behaviour you change.** New `dangerous` marks make Scaffold ask, and make a headless cascade stop without `--allow-dangerous`. No step of a bundled cascade uses one of them. A2 reads these marks for grouped short flags, see "Short flags".
+
+**Design choices**
+
+- find's start folder. Turn `-P` into a folder field, first in the schema: `find -P /var/log -name '*.log'` (picked: `-P` is find's default mode, a path may follow it, and no app change is needed). Or teach Scaffold positionals that go first, which is a `scaffold.py` task of its own. A user's own preset with `PATH` then gets the "some fields may not have loaded" warning.
+- ssh and scp `-o`: leave it unmarked (picked), because it also carries harmless options such as `ServerAliveInterval`. Add two separate fields for `StrictHostKeyChecking` and `ProxyCommand` and mark those. Or mark `-o` itself: safer, but it asks every time.
+- rsync `--rsh`: leave it unmarked (picked), with a sentence in the description. Its usual value is `ssh`, and the preset `rsync_remote_ssh_push` would start asking.
+
+**Out of scope.** `scaffold.py`, the cascade files, tests, `CHANGELOG.md`. New git subcommands.
+
+**Done when**
+
+- Each empty form is only the program (and subcommand).
+- The real tool accepts each changed or added flag, shown by running it. The aircrack tools are checked against man page and source, and ping against Microsoft's page only.
+- `ping.json` still says it describes Windows ping.
+- The four cascades under "Cascades" print the same dry run as before.
+- All six suites, `check_repo.py`, `check_data.py` and both ruff commands pass.
+
+**Tests.** No new test file: `tests/test_functional.py` belongs to lane A. `check_data.py`, the dry runs and an uncommitted loop over the empty forms are the proof. The tests that already load git and ping are listed below and must pass unchanged. A trial of most of these edits passed functional, smoke, security and preset validation.
+
+**Risk.** Medium. rsync, tar and find can delete. Try those flags only inside a new temp folder.
+
+### Details
+
+#### Tools: install, versions, sources
+
+Nothing here was installed system-wide. The packages were unpacked into a folder of their own, because this image drops man pages at install time (`/etc/dpkg/dpkg.cfg.d/excludes` has `path-exclude=/usr/share/man/*`). **So `apt install` gives you the tool but no man page.** `man` itself is a stub. This works:
+
+```
+cd <new dir> && apt-get download openssh-client rsync tar findutils git-man ncat iputils-ping aircrack-ng mandoc libpopt0 libpcap0.8t64 libhwloc15
+for d in *.deb; do dpkg-deb -x "$d" <root>; done
+zcat <root>/usr/share/man/man1/rsync.1.gz | mandoc -T utf8 | sed 's/.\x08//g'
+```
+
+| Tool | Tested version | Install | Upstream now | Check against |
+|---|---|---|---|---|
+| ssh, scp | OpenSSH 9.6p1 | `apt-get install openssh-client` (candidate exists; ran unpacked) | 10.6p2 (`version.h`, git tag) | Run 9.6p1. Option letters also compared with upstream `ssh.c` and `scp.c`: all schema letters still there |
+| rsync | 3.2.8 | `apt-get install rsync` (same) | 3.5.2 (git tag); master is 4.0.0 unreleased | Run 3.2.8. Every schema long option is in upstream master `options.c` |
+| tar | GNU tar 1.35 | already there | 1.35 in Ubuntu's newest pool; gnu.org blocked | 1.35 |
+| find | findutils 4.9.0 | already there | unreachable (gnu.org blocked, Ubuntu pool listing 403) | 4.9.0 |
+| git | 2.43.0 | already there | newest tag seen: v2.98.0 (master `GIT-VERSION-GEN` agrees) | Run 2.43.0. Upstream `git.c` still has no global `--verbose` |
+| ncat | 7.94SVN | `apt-get install ncat` (same) | 7.993 in `nmap.h`; newest tag 7.992 | Run 7.94. Every schema long option is in master `ncat_main.c` |
+| ping | Windows ping.exe | cannot run here | n/a | Microsoft's page source on GitHub (below) |
+| aircrack-ng, airodump-ng | 1.7+git20230807 | `apt-get install aircrack-ng` (same) | 1.7 is the newest tag | Both the package and the 1.7 tag. They differ |
+
+Source files that were reachable:
+
+```
+curl -sSO https://raw.githubusercontent.com/aircrack-ng/aircrack-ng/1.7/src/airodump-ng/airodump-ng.c
+curl -sSO https://raw.githubusercontent.com/aircrack-ng/aircrack-ng/1.7/src/aircrack-ng/aircrack-ng.c
+curl -sSO https://raw.githubusercontent.com/RsyncProject/rsync/master/options.c
+curl -sSO https://raw.githubusercontent.com/openssh/openssh-portable/master/ssh.c
+curl -sSO https://raw.githubusercontent.com/nmap/nmap/master/ncat/ncat_main.c
+curl -sSO https://raw.githubusercontent.com/MicrosoftDocs/windowsserverdocs/main/WindowsServerDocs/administration/windows-commands/ping.md
+```
+
+Blocked by the proxy (403): ftp.gnu.org, ftpmirror.gnu.org, git.savannah.gnu.org, deb.debian.org, learn.microsoft.com, download.samba.org, www.kernel.org, cdn.openbsd.org, nmap.org.
+
+aircrack-ng loads its crypto plugin from a fixed path in `/usr/lib`. Unpacked, it doesn't find it. A normal apt install does not need this.
+
+##### Which tar to test with
+
+`/usr/local/bin/tar` is a short shell wrapper from this cloud image. It runs `/usr/bin/tar "$@"` with a preload library, `links-stay-inside.so`. On extraction, a link that could point outside the target folder is saved as a plain file. All arguments pass through unchanged.
+
+**Test with plain `tar`, the wrapper.** It is the same 1.35 binary and takes the same flags. Of the 82 flag checks, none was rejected as unknown through the wrapper. It is a safety guard, so there is no reason to go around it: no change in this spec depends on extracting a link that leaves the folder. If a test ever seems to, ask first.
+
+#### Cascades: what they print today
+
+Use a copy of the tree. In a source checkout Scaffold writes its `cascades/` and `presets/` folders next to `scaffold.py`.
+
+```
+W=<new dir>; mkdir -p $W/tree $W/home $W/cwd
+git archive HEAD | tar x -C $W/tree
+cd $W/cwd
+env HOME=$W/home XDG_CONFIG_HOME=$W/home/cfg XDG_DATA_HOME=$W/home/data \
+  QT_QPA_PLATFORM=offscreen PYTHONUTF8=1 python $W/tree/scaffold.py \
+  --run-cascade $W/tree/scaffold_data/default_cascades/cascade_ssh_scp.json --dry-run \
+  --var DESTINATION=user@host.example --var SOURCE=user@host.example:/tmp/f --var TARGET=./dl
+```
+
+A `--var` name is the variable's flag. The tools need not be installed for a dry run. All four exit 0.
+
+| Cascade | Variables | Printed |
+|---|---|---|
+| cascade_ssh_scp | as above | `[dry run] step 1 (ssh): ssh user@host.example`<br>`[dry run] step 2 (scp): scp -p -C user@host.example:/tmp/f ./dl`<br>`[dry run] Dry run complete: 2 step(s) shown, nothing was run` |
+| ping_then_nmap | `--var DESTINATION=127.0.0.1 --var TARGET=127.0.0.1` | `[dry run] step 1 (ping): ping 127.0.0.1`<br>`[dry run] step 2 (nmap): nmap 127.0.0.1`<br>`[dry run] Dry run complete: 2 step(s) shown, nothing was run` |
+| cascade_nmap_ncat | `--var TARGET=127.0.0.1 --var HOST=127.0.0.1` | `[dry run] step 1 (nmap): nmap 127.0.0.1`<br>`[dry run] step 2 (ncat): ncat --wait 3 --send-only --verbose 127.0.0.1`<br>`[dry run] Dry run complete: 2 step(s) shown, nothing was run` |
+| security_evidence_preservation | `--var FILE=/tmp/ev --var FILES=/tmp/ev --var --recipient=age1exampleexampleexample` | `[dry run] step 1 (rhash): rhash --sha256 --simple --path-separator=/ --output=evidence.sha256 --recursive /tmp/ev`<br>`[dry run] step 2 (tar): tar --create --file archive.tar.gz --gzip --verbose /tmp/ev`<br>`[dry run] step 3 (age): age --encrypt --recipient age1exampleexampleexample --output archive.tar.gz.age archive.tar.gz`<br>`[dry run] step 4 (openssl): openssl dgst -sha256 -r archive.tar.gz.age`<br>`[dry run] Dry run complete: 4 step(s) shown, nothing was run` |
+
+No other bundled cascade uses these ten tools. None of these steps uses an argument that should become dangerous, so none will start to need `--allow-dangerous`.
+
+What the cascades rely on: positionals named `DESTINATION` (ssh, ping), `SOURCE` and `TARGET` (scp), `HOST` (ncat), `FILES` (tar). Do not rename them. They also need the presets `ncat/port_check`, `scp/download_file` and `tar/create_tar_gz`.
+
+Existing cascade weaknesses, not part of this job:
+- `cascade_nmap_ncat` never sets a port, so ncat connects to its default, 31337.
+- `ping_then_nmap` never reaches nmap on Linux or macOS, where ping without `-c` runs forever. On Windows it stops after 4.
+
+#### Tests
+
+##### Tests that load these schemas and must pass unchanged
+
+All in `tests/test_functional.py` unless named. They load `scaffold_data/tools/ping.json` or `git.json`.
+
+| Section (line) | Needs |
+|---|---|
+| widget types (298) | git and ping load. Types come from nmap, curl, git, ping and ffmpegv2 together |
+| 3b (520 to 565); smoke 3 (`test_smoke.py` 246 to 290) | **ping**: a positional that is `required`; the first argument whose flag is `-c` or `-n` must be the count (`-n`, integer or string). So **`-n` must stay before `-c` in ping.json**. Runs `ping -n 1 127.0.0.1` against `tests/fake_ping` |
+| 3c (624) | ping reloads |
+| 7 (771 to 796) | **git**: has subcommands, at least two; the selected name is a token in the command |
+| 9 (828) | git and ping load |
+| 29h (2894 to 2907) | ping's `tool` is `ping`; settings key `timeout/ping`; no saved timeout |
+| 187j, 33, 34, 35, 54 (3391, 3474, 3554, 3869, 6244) | ping loads; presets are written straight into its folder |
+| 39 (4596 to 4685) | ping: required positional; first `-c`/`-n` is the count; `setValue(minimum())` means unset. With no count the fake ping runs about 3 s, long enough to press Stop |
+| 41, 101d (4752, 12248) | ping: required positional |
+| 42, 43, 44 (4792, 4880, 4909) | ping loads |
+| 48m, 48n (5435 to 5446) | **git's first subcommand is one word** and is one token |
+| 88c (10258, 10379 to 10415) | ping loads; nmap's value must not show up in its command |
+| 101b3, 103b (12158, 12466 to 12503) | `tools/ping.json` resolves; `DESTINATION` variable |
+| 222, 223, 225, 226, 229, 230, 231, 232, 271 (32164 to 32611, 37983) | ping loads; 225 uses `"_tool": "ping"` |
+| 237g1 to g4 (33788 to 33824) | `presets/ncat/port_check.json` and `chat_server.json` exist; ncat has `HOST` |
+| 254c (35993) | `--validate-schema ping.json` prints `Valid: ping` |
+
+So for git: keep two or more subcommands, `clone` first. No test looks at git's `--verbose`, `--origin` or `--cleanup`. For ping: keep `tool` = `ping`, `-n` as an integer ahead of `-c`, no default on `-n`, `DESTINATION` positional and required. Keep the "Windows ping.exe" description and its last sentence.
+
+##### Tests that check every bundled schema, preset or cascade
+
+- Validation: functional 32i (3154), 238i (33983), security 3bb (`test_security.py` 778).
+- Presets against schemas: functional 202J (27535), 204 (27860), `test_preset_validation.py` 30 and 31 (289). They reject unknown keys and wrong types. **A flag used in a preset cannot be renamed or change type without editing the preset.**
+- Preset hashes: functional 195h (25770). `00000000` is skipped.
+- Cascades: 175 (21746), 188d (24990), 286a (39153), 289 (39325). 286a: a step fed a "file" variable may not have a preset key containing `recursive`. `scp/download_file` has none; keep it so.
+- Field names in preset text: 287a (39207). It needs `_tool` in the preset. None of these 31 has it, so they are skipped. If you add `_tool`, their text gets checked.
+- Security 3ag (`test_security.py` 560) only checks that the name `airodump-ng` is allowed.
+- `ssh`, `scp`, `rsync`, `tar`, `find`, `aircrack-ng`: no test asserts a specific value.
+
+#### Per schema
+
+"Rejected" means the real tool refused the flag. Every flag and short flag was run one at a time, except ping's and rsync's `--daemon`, which was run by hand.
+
+##### ssh
+
+- **Rejected:** none. 35 flags tried with `ssh -G`.
+- **Non-null defaults:** none. Empty form: `ssh`.
+- **Dangerous today:** none. **Password today:** none, none needed.
+- **To change:**
+  - `-o` can switch off host key checks or run a command. Shown: `ssh -oProxyCommand='touch PWNED; false' h true` created the file. Its examples now offer `StrictHostKeyChecking=no` and `UserKnownHostsFile=/dev/null`. Remove both from the examples.
+  - Add two fields that can be marked by themselves: `-oStrictHostKeyChecking` (enum `yes`, `accept-new`, `ask`, `no`, separator `equals`, tool default `ask`) and `-oProxyCommand` (string, `equals`). Mark both `dangerous`. This form validates in Scaffold, ssh accepts it, and the danger question names it.
+  - **Design choice:** mark `-o` itself dangerous or not. Picked: not. It would ask for harmless options too, such as the `keep_alive` preset's `ServerAliveInterval=60`. The cost: `-o StrictHostKeyChecking=no` typed in `-o` or in Additional Flags is not caught. Say so in its description.
+  - `-F`: a config file can run commands (`Match exec` was run). Say so in the description.
+- **Missing, worth adding:** `-E` log file, `-B` bind interface, `-W` host:port. `-I` loads a PKCS#11 library: `dangerous` if added. `-K`, `-k`, `-P tag` are optional.
+- **Presets (5):** all `00000000`. None relies on a default. Commands do not change.
+- **Traps:** `-s` needs a COMMAND, and `-f` needs a COMMAND or `-N`. Scaffold gives the tool no terminal, so password logins fail (CHANGELOG 2.17.1). `-O` is a string with five known values and could be an enum.
+
+##### scp
+
+- **Rejected:** none. `-s` is accepted but is not in the man page. In 9.6 it selects SFTP, already the default. In upstream master it is "Ignored". Keep it and mark it `deprecated`, or drop it.
+- **Non-null defaults:** none. Empty form: `scp`.
+- **Dangerous today:** none.
+- **Mark dangerous:** `-S` (runs the program you name; shown with a small script) and `-T` (man: disables the check that stops a server "sending unexpected or unwanted files"). Neither is used in a preset.
+- `-o`: same treatment as ssh. The examples offer the same two unsafe values. `-F`: same note.
+- **Missing:** `-3` (route remote to remote through this machine), `-R`, `-A`, `-D`, `-X`. `-D` runs a local program: `dangerous` if added.
+- **Presets (4):** all `00000000`. Commands do not change.
+- **Traps:** scp overwrites the target without asking. SOURCE is one field, so one source only.
+
+##### rsync
+
+- **Rejected:** none. `--log-format` is not in the man page but works, and upstream marks it DEPRECATED, as the schema does.
+- `_coverage` says "full". It is not. Change it to partial.
+
+| Default today | Tool default | Verdict |
+|---|---|---|
+| `--port` 873 | 0 inside rsync, meaning "873 when a daemon is used" | **null** |
+| `--modify-window` 0 | 0 | **null** |
+| `--timeout` 0 | 0, no timeout | **null** |
+
+Evidence:
+- **Over ssh, `--port 873` changes nothing.** With a fake remote shell both runs sent `rsync --server -logDtpre.iLsfxCIvu . <path>`. For `host:path`, `check_for_hostspec()` in main.c resets the port.
+- A port in an `rsync://host:18731/` URL also wins over `--port 873`. Tested against a local daemon.
+- `--port` does matter for `host::module` through `--rsh`: the remote-shell program sees `RSYNC_PORT=873` instead of `0`. The man page says scripts use this to tell a default port from a chosen one.
+- In daemon mode `--port` overrides `port =` in the config file. Tested with 18732 against a config that said 18731.
+- `--modify-window 0` **is** passed on: the remote command gains `--modify-window=0`. The man page suggests setting this option in `~/.popt` for nanosecond compares; a 0 on the command line would probably undo that (not tested).
+- Daemon mode is broken today: `rsync: --modify-window: unknown option (in daemon mode)`. SRC and DEST are required as well.
+
+**Dangerous today:** `--inplace`, `--append`, `--append-verify`, `--remove-source-files`, `--delete`, `--delete-before`, `--delete-during`, `--delete-delay`, `--delete-after`, `--delete-excluded`, `--delete-missing-args`, `--ignore-errors`, `--force`. Keep all. Tested in temp folders:
+- Each `--delete-WHEN` flag deletes without `--delete` on the command line. All of them, `--delete` too, need `-r` or `-d`.
+- `--delete-excluded` removes excluded files too. `--delete` with an exclude keeps them.
+- `--ignore-errors` alone deleted nothing. Marking it is still right, as it removes a brake.
+- `--max-delete=0` with `--delete` deletes nothing and exits 25.
+
+**To mark:** `--rsync-path` (the remote shell runs it, so it can be any command).
+**Design choice:** `--rsh` / `-e` also runs a program, but its usual value is `ssh`, and the preset `rsync_remote_ssh_push` sets it. Picked: leave it unmarked, with a sentence in the description. If you mark it, that preset asks, and `-avze ssh` in Additional Flags asks after A2.
+
+**Missing, worth adding:** `--mkpath`, `--compress-choice`, `--atimes` (`-U`), `--crtimes` (`-N`), `--copy-devices`, `--stop-after`, `--fsync`, `--stderr`, `--secluded-args` (the current name for `--protect-args`; the old name still works). If added, mark `--write-devices`, `--trust-sender` and `--insecure-links` dangerous. `--insecure-links` and `--confine-root` are in Ubuntu's 3.2.8 but not in upstream 3.4.4.
+
+**Presets (6):** all `00000000`. All six lose ` --modify-window 0`, ` --port 873` and ` --timeout 0`. The transfer is the same. None needs the values back. Three ask today: mirror preview, incremental snapshot, move files. Mirror preview asks although it has `--dry-run`.
+
+**Traps:** `--delete-*` depend on `--delete`, so `--delete` must be ticked first; that is fine. `--partial-dir` and `--backup-dir` have similar parents. `--help` and `--version` cannot run, because SRC and DEST are required; drop them, as was done for nmap. SRC with `--list-only` needs no DEST, yet DEST is required. A trailing slash on SRC changes the result.
+
+##### tar
+
+- **Rejected:** none of 82. `--zstd`, `--compress`, `--lzip` and `--lzop` need helper programs that are not installed here; tar accepted the flags and then failed to start the helper.
+- **Non-null defaults:** none. Empty form: `tar`.
+- **Dangerous today:** `--delete`, `--overwrite`, `--unlink-first` (`-U`), `--remove-files`. Keep all.
+- **Mark dangerous:** `--use-compress-program` (`-I`). It ran `sh -c "echo RAN >&2; cat"`.
+- **Not in the schema:** `--checkpoint-action`, `--to-command`, `--absolute-names` (`-P`), `--recursive-unlink`, `--info-script`, `--new-volume-script`, `--rmt-command`, `--rsh-command`. The first two were shown running a command. Leave them out, or add them as `dangerous`. Adding them has one benefit: Scaffold then also catches them in Additional Flags, which it cannot do for a flag the schema lacks.
+- Worth adding: `--force-local`, `--exclude-vcs`, `--transform`, `--one-top-level`, `--numeric-owner`, `--to-stdout` (`-O`), `--acls`, `--xattrs`, `--sort`.
+
+Behaviour seen when `s/a` exists and is hard-linked elsewhere:
+
+| Option | Result |
+|---|---|
+| none | replaces the file; the other link keeps the old text. **Plain extract already overwrites** |
+| `--overwrite` | writes into the file, so the other link changes too |
+| `-U` | replaces files; exits 2 with "Cannot unlink: Directory not empty" when the archive holds a folder that exists |
+| `--keep-old-files` | keeps the file, exit 2 |
+| `--skip-old-files` | keeps the file, exit 0 |
+
+- The `--overwrite` description suggests extraction is safe without it. Fix that.
+- **Presets (5):** all `00000000`. Commands do not change.
+- **Traps:**
+  - `--interactive` (`-w`) gets no answers under Scaffold. With `-c` it writes an **empty archive and exits 0**. Remove it, or deprecate it with that reason.
+  - A colon in the archive name means a remote host: `tar -c -f b-12:00.tar s` says "Cannot connect to b-12". `--force-local` fixes it.
+  - `--append`, `--update`, `--delete` and `--verify` fail on compressed archives.
+  - Lines starting with `-` in a `--files-from` file are read as options. `--checkpoint-action` was refused there, so this did not run a command, but a file name that starts with `-` fails.
+  - The evidence cascade tells users tar is built into Windows and macOS. That is bsdtar, not GNU tar. Its preset uses only `--create --file --gzip --verbose`. Keep it to those. bsdtar was not tested here.
+
+##### find
+
+- **Fail every time as the form sends them:**
+
+| Flag | Error (find 4.9.0) | Why |
+|---|---|---|
+| PATH with any test | `find: paths must precede expression: 't'` | positional goes last |
+| `-exec`, `-execdir`, `-ok` | `find: missing argument to '-exec'` | the value is sent as one word: `-exec 'chmod 644 {} \;'` |
+| `-not` | `expected an expression after '-not'` | sent after all the tests |
+| `-L`, `-P` after a test | `unknown predicate '-L'` | must come first |
+
+- **No error but no effect:** `-daystart` only affects tests after it, and the form sends it last. `find t -type f -mtime 0 -daystart` still matched a file from yesterday at 23:50. With `-daystart` first it did not.
+- `-regex` examples do not match. `.*\.(jpg|png|gif)$` needs `-regextype posix-extended`, placed before `-regex`. The schema has no `-regextype`.
+- **Non-null defaults:** none. Empty form: `find`.
+- **Dangerous today:** `-delete`. Keep. Tested: `find t -delete -type f` removes the whole tree. The form sends `-delete` after the tests, which is right. Keep it last.
+
+**Fix that needs no change in scaffold.py (tried, works):**
+1. Remove the `PATH` positional. Turn `-P` into the start folder: type `directory`, separator `space`, first in the list. `-P` is find's default mode and a path may follow it. Command: `find -P /var/log -name '*.log'`.
+2. Turn `-L` into the same kind of field, "follow links". Put both in one group.
+3. Order after that: `-maxdepth`, `-mindepth`, `-mount`, `-depth`, `-daystart`, `-regextype` (new), tests, `-print` and similar, `-delete`.
+4. Remove `-not`. It cannot work as a tick box.
+5. `-exec`, `-execdir`, `-ok`: keep them in the schema, mark them `dangerous`, and set `deprecated` to "type it in Additional Flags". Additional Flags are split into words, so `-exec rm {} \;` works there. Keeping the entries matters: Scaffold recognises a dangerous flag in Additional Flags only if the schema has it. Today `-exec rm {} \;` there raises no question. In the trial it did.
+   `-ok` can go entirely: with no stdin it answers no to everything.
+
+The trial form gave `find -P /var/log -daystart -name '*.log' -mtime +30 -delete -exec rm '{}' ';'` and named both dangerous flags. The other route is an app feature for leading positionals. That is a bigger job.
+
+- **Cost:** the schema hash changes (`e3cbc9e7` to a new value), and a user's saved preset with `PATH` gets the "some fields may not have loaded" warning.
+- **Missing:** `-regextype`, `-prune`, `-newermt`, `-printf`. `-o` and grouping cannot be expressed in a form. `-fprintf`, `-fprint`, `-fprint0`, `-fls` overwrite the file you name (shown). `-okdir` runs commands. Mark them `dangerous` if added. `_coverage` already says `-fprintf` is left out.
+- **Presets (6):** all `00000000`. None sets PATH, so all search the folder Scaffold runs in. Commands do not change. `delete_ds_store` asks today and deletes from that folder.
+
+##### git
+
+- **Rejected:** global `--verbose` (`-v`). Remove it. Everything else in clone, commit, log and push was accepted. `--gpg-sign` failed only for lack of a key, and `--push-option` only because the test server does not support it.
+
+| Default today | Tool default | Verdict |
+|---|---|---|
+| clone `--origin origin` | `origin`, or `clone.defaultRemoteName` | **null.** With that setting at `up`, plain clone made remote `up`; with the flag, `origin` |
+| commit `--cleanup=strip` | `whitespace` when the message is not edited, `strip` when it is; or `commit.cleanup` | **null.** It drops lines that start with `#`. A message such as `#123 fix` is lost |
+
+- Empty forms today: `git clone --origin origin`, `git commit --cleanup=strip`, `git log`, `git push`.
+- **Dangerous today:** none. **Mark:** push `--force` (`-f`), `--force-with-lease`, `--delete` (`-d`), `--prune` (shown deleting a remote branch), and `--no-verify` on both push and commit (commit short `-n`): it skips the hooks, which often hold the secret scan.
+- `--amend` rewrites the last commit. I would not mark it; say it in the description.
+- **There is no `clean`, `reset`, `checkout`, `restore`, `stash` or `branch` subcommand.** The brief mentions clean and reset, but there is nothing to mark. If you add them, `reset --hard`, `clean -f`/`-x`/`-d`, `checkout -f`, `branch -D` and `stash drop`/`clear` need marking.
+- **Missing:** global `-c name=value`, which can run commands (`core.sshCommand`, `core.fsmonitor`): `dangerous` if added. push `--mirror` deletes remote refs: `dangerous` if added. clone `--upload-pack` and `--template` can run code: same. clone `--quiet`, `--no-single-branch`; push `--force-if-includes`; commit `--file`; log `--skip`, `--show-signature`.
+- **Presets:** none. The hash still changes when `--verbose` goes.
+- **Traps:** push `--all` and `--tags` cannot be combined, and `--all` cannot take a refspec; both are separate tick boxes now. push `--delete` needs a refspec. commit without `-m` cannot open an editor under Scaffold. `-n` means no-checkout (clone), no-verify (commit), max-count (log) and dry-run (push), so A2 must look only at the selected subcommand. REFSPEC and PATH hold one value.
+
+##### ncat
+
+- **Rejected:** none. Refusals such as "`--keep-open` with connect" are about combinations. `--sctp` was refused by this kernel, not by ncat.
+- **Non-null defaults:** none. Empty form: `ncat`.
+- **Dangerous today:** none. **Mark:** `--exec` (`-e`), `--sh-exec` (`-c`), `--lua-exec`. With `--listen` they give the program to whoever connects. `-c` was tested.
+- **Password:** `--proxy-auth` holds `user:pass`. Change it to `password`. No preset uses it, and it has no `examples` (which would be invalid on a password field).
+- TLS: without `--ssl-verify`, ncat accepts any certificate. That is its default, so there is no flag to mark. Say it in the description of `--ssl`.
+- **Missing:** `-z` (report only), `--nodns` (`-n`), `--proxy-dns`, `--ssl-servername`, `--ssl-alpn`, `--ssl-ciphers`, `--telnet`, `--delay`, `--vsock`.
+- **Presets (5):** all `00000000`. Commands do not change.
+- **Traps:**
+  - The four listener presets give no port, so they listen on **all addresses, port 31337**.
+  - `port_check` without a port checks 31337. It works for a real port: exit 0 open, exit 1 refused.
+  - `--wait 0` is an error ("must be greater than 0"). Set `min` 1. Times like `500ms` are allowed, but the field is an integer.
+  - `--output` empties an existing file unless `--append-output` is set.
+  - `--ssl-cert` and `--ssl-key` must be used together. `--max-conns`, `--keep-open`, `--chat`, `--allow` and `--deny` need `--listen`, but only some have `depends_on`.
+
+##### ping
+
+- Windows ping. It cannot be run here. Checked only against Microsoft's page (dated 09/15/2023).
+- **Do not check it against Linux ping, and do not "fix" its flags.** `-n`, `-w`, `-l`, `-r`, `-s`, `-f` and more mean other things there.
+- **Not on Microsoft's page:** `-c` (compartment) and `-p` (Hyper-V provider address). They are not proven wrong: the page is known to be shorter than `ping /?`. **Unchecked.** Keep them until someone runs `ping /?` on Windows. `-c` must stay after `-n` for the tests.
+- **Non-null defaults:** none. The defaults 4, 4000 and 32 are already in the descriptions. Empty form: `ping`.
+- **Dangerous or password:** none needed.
+- Limits on the page that the schema could use: `-l` max 65500, `-i` max 255, `-v` 0 to 255, `-r` 1 to 9, `-s` 1 to 4.
+- `-j` and `-k` take several addresses separated by spaces. The form sends the value as one word. Whether ping.exe accepts that is unchecked.
+- `-S` is described as IPv6 only on the page; the schema does not say so.
+- **Presets:** none. If all flags stay, the hash stays.
+
+##### aircrack-ng
+
+- **Rejected as sent:** `--combine VALUE` gives `Invalid bssids (-C)`. In both the 1.7 and master sources the long option is declared with no argument. Use `-C` as the flag and drop the long name. Everything else was accepted, and the option tables of 1.7 and master are the same.
+
+| Default today | Tool default | Verdict |
+|---|---|---|
+| `-n` 128 | 128 (`keylen` 13 when unset) | **null.** No change in effect, but it blocks `-R` |
+| `-f` 2 | 2 with PTW; with `-K`: 5 for a 64-bit key, 2 for longer keys, 30 if `-y` is on too | **null.** It lowers the search effort for `-K -n 64` and for `-K -y` |
+
+The help and man page say only "default: 2". The rest is in `aircrack-ng.c`, lines 5403 to 5419. With the project's `wpa.cap` sample the key was found with and without the two defaults.
+
+- `-n` accepts only 64, 128, 152, 256 and 512. `-n 100` is refused. Make it an enum of strings.
+- **`INPUT_FILES` should not be required.** `-S`, `-u` and `--simd-list` need no file, and `-R` answers "This option must be used alone!" to anything else, including today's `-n 128 -f 2`. So `-R` can never work from the form. This is the same fault as hashcat's in 2.17.0.
+- **Dangerous or password:** none. `-l` overwrites its file, as the description says.
+- **Missing:** `-I` (PMKID string). `-a` also takes `3` or `80211w`. `-x0` is the same as `-x`. `_coverage` says "full"; change it.
+- **Presets:** none. The hash changes if `--combine` becomes `-C`.
+- **Traps:** `-x1` and `-x2` are single-dash words with an optional value, not clusters. `-S` with a file ran past the 6 s limit; it is a timed benchmark.
+
+##### airodump-ng
+
+No wireless card, so no capture was run. Flags were tried with a made-up interface name; an unknown flag fails before the interface is looked up. `-r` with a sample file was run for real.
+
+- **Rejected:** short forms `-2`, `-3` and `-5`: `airodump-ng: invalid option -- '2'`. They are in the long-option table only, in 1.7 and master. The schema also has `-3` and `-5` the wrong way round. Set `short_flag` to null for `--ht20`, `--ht40+` and `--ht40-`. The long forms work.
+- **In Ubuntu's snapshot and master but not in the 1.7 release** (its table at lines 5819 to 5851): `--min-power` (`-p`), `--min-rxq` (`-q`), `--ignore-other-chans` (`-O`), `-z`. Keep them and say "not in the 1.7 release".
+
+| Default today | Sent by an empty form | Tool default | Verdict |
+|---|---|---|---|
+| `--update` 1 | yes | code: 0, which refreshes every 0.1 s. The man page says 1 second | **null.** Sending it slows the screen |
+| `--berlin` 120 | yes | 120 | **null.** Sending it also turns on an extra counter in the header (`is_berlin`) |
+| `--min-packets` 2 | yes | 2 | **null** |
+| `--min-power` -120 | yes | -120 | **null.** Unknown option in 1.7 |
+| `--write-interval` 5 | only with `--write` | 5 | **null** |
+| `--min-rxq` 0 | only with `--channel` | -1, off | **null.** Unknown option in 1.7 |
+
+- That is six defaults, not five: `--write-interval` and `--min-rxq` appear once their parent is filled.
+- **`INTERFACE` should not be required.** `airodump-ng -r wpa.cap` ran without one. `elevated: always` is also wrong for that use; `optional` fits better.
+- **Dangerous or password:** none. `-x` sends probe requests, so the tool is no longer passive. Say so.
+- `--min-rxq` and `--ignore-other-chans` need a channel. The tool also accepts `-C` for `--min-rxq`; the schema allows only `--channel`.
+- `--output-format` also lists `kismet-newcore` in the default. pcap and ivs cannot be combined.
+- **Missing:** `-D`/`--nodecloak`, `-E`/`--detect-anomaly` (source only, not in the help). Not needed.
+- **Presets:** none. The hash stays the same.
+
+#### Short flags
+
+New `dangerous` arguments that have a short flag:
+
+| Schema | Flag | Short | Takes a value |
+|---|---|---|---|
+| tar | `--use-compress-program` | `-I` | yes |
+| scp | `-S` | itself | yes |
+| scp | `-T` | itself | no |
+| ncat | `--exec` | `-e` | yes |
+| ncat | `--sh-exec` | `-c` | yes |
+| git push | `--force` | `-f` | no |
+| git push | `--delete` | `-d` | no |
+| git commit | `--no-verify` | `-n` | no |
+| rsync | `--rsh`, only if you mark it | `-e` | yes |
+
+Already dangerous with a short flag: only tar `-U`. `-xUf a.tar` in Additional Flags raises no question today; `-U` alone does.
+
+Presets with a cluster in `_extra_flags`: **none.** Among these ten tools only `rsync/rsync_selective_copy_excludes` has `_extra_flags`: `--exclude=*.log --exclude=*.tmp --exclude=.DS_Store --exclude=__pycache__/`. No bundled cascade has extra flags. Outside my ten, `exiftool/document_privacy_fields_csv` has single-dash words such as `-Author`, which a cluster parser could misread.
+
+Letters that take a value (the rest of the word is the value):
+- ssh: `D F J L O R S b c e i l m o p w`
+- scp: `F J P S c i l o`
+- rsync: `@ B M T e f`
+- tar: `C I T X f`
+- ncat: `c e m o p s w x`
+- git: global `C`; clone `b o j`; commit `m`; log `n`; push `o`
+
+Warnings:
+- find, and aircrack-ng's `-x1` and `-x2`, use single-dash words. They are not clusters.
+- If ssh gets `-oStrictHostKeyChecking`, the joined form is caught by today's `flag=value` check, but `-o StrictHostKeyChecking=no` is not.
+
+#### Notes for the builder
+
+- `short_flag`, `default`, `dangerous` and `type` do not affect the hash. Removing or renaming a flag does: find, git and aircrack-ng.
+- Of these ten only find and git lose arguments. find's `PATH` has no bundled user. git's `--verbose` has no bundled user.
+- File style: all use 2-space JSON except rsync, aircrack-ng and airodump-ng, which do not round-trip through `json.dumps(indent=2)`. Edit those by hand to keep the diff small. ssh, scp, tar, find and ncat have no final newline.
+- A daemon test with rsync needs `</dev/null`. Otherwise rsync may take a socket on stdin for an inetd call.
+- airodump-ng and aircrack-ng descriptions should name both versions: 1.7 and the Ubuntu snapshot 1.7+git20230807.
+
+#### Not checked
+
+- Windows ping: nothing was run. `-c`, `-p`, `-j`, `-k` are open.
+- airodump-ng on a real card. aircrack-ng 1.7 was read, not built, so the `--min-power` failure comes from its option table, not from a run.
+- Newest releases of rsync, git, OpenSSH and ncat were compared from source only.
+- macOS and BSD versions of find, tar, rsync and ping.
+- A real ssh or scp login. The cascades were only dry-run.
+- Current findutils and GNU tar releases at gnu.org.
 
 ## D1. SECURITY.md and README say what is true now
 
