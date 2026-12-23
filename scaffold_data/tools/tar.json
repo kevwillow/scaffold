@@ -3,7 +3,7 @@
   "_coverage": "partial: [--help, --version, --usage, --show-defaults skipped (meta flags); many niche incremental/backup/tape flags omitted for GUI usability]",
   "tool": "tar",
   "binary": "tar",
-  "description": "GNU tar archiving utility. Stores and extracts files from tape or disk archives.",
+  "description": "GNU tar archiving utility. Stores and extracts files from tape or disk archives. Flags checked against GNU tar 1.35.",
   "elevated": null,
   "subcommands": null,
   "arguments": [
@@ -205,6 +205,28 @@
         "archive.tar.xz",
         "-"
       ],
+      "display_group": "Archive",
+      "min": null,
+      "max": null,
+      "deprecated": null,
+      "dangerous": false
+    },
+    {
+      "name": "Force Local",
+      "flag": "--force-local",
+      "short_flag": null,
+      "type": "boolean",
+      "description": "Treat an archive name with a colon as a local file, not host:file.",
+      "required": false,
+      "default": null,
+      "choices": null,
+      "group": null,
+      "depends_on": null,
+      "repeatable": false,
+      "separator": "none",
+      "positional": false,
+      "validation": null,
+      "examples": null,
       "display_group": "Archive",
       "min": null,
       "max": null,
@@ -414,7 +436,7 @@
       "flag": "--use-compress-program",
       "short_flag": "-I",
       "type": "string",
-      "description": "Filter through external compression program.",
+      "description": "Filter through external compression program. Runs the program you name.",
       "required": false,
       "default": null,
       "choices": null,
@@ -429,7 +451,7 @@
       "min": null,
       "max": null,
       "deprecated": null,
-      "dangerous": false
+      "dangerous": true
     },
     {
       "name": "Verbose",
@@ -683,7 +705,7 @@
       "flag": "--overwrite",
       "short_flag": null,
       "type": "boolean",
-      "description": "Overwrite existing files when extracting.",
+      "description": "Write into existing files instead of replacing them, so other hard links to a file change too. A plain extract already replaces existing files.",
       "required": false,
       "default": null,
       "choices": null,
@@ -1225,7 +1247,7 @@
       "display_group": "Output",
       "min": null,
       "max": null,
-      "deprecated": null,
+      "deprecated": "Scaffold can't answer its questions. With Create, it writes an empty archive and exits 0.",
       "dangerous": false
     },
     {
