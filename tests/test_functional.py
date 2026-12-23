@@ -40614,6 +40614,144 @@ finally:
     shutil.rmtree(_s303_dir, ignore_errors=True)
 
 # =====================================================================
+# Section 304 — a lost --summary path, and a dry run that can't start
+# =====================================================================
+# `--run-cascade c.json --summary --dry-run` took "--dry-run" as the summary
+# path, so the step ran for real. A dry run also said "Would run in" for a
+# run folder the real run can't create, and exited 0.
+print("\n=== SECTION 304: --summary with no usable value, impossible dry run folder ===")
+
+# 304a: missing, blank and flag-like values are usage errors
+for _s304_extra in (["--summary", ""], ["--summary", "   "], ["--summary", "\t"], ["--summary", "--dry-run"],
+                    ["--summary", "--loop", "2"], ["--dry-run", "--summary", ""], ["--summary"]):
+    _s304_p, _s304_e = scaffold._parse_run_cascade_args(["--run-cascade", "c.json", *_s304_extra])
+    check(_s304_p == {} and _s304_e == "--summary requires a path argument",
+          f"304a: {_s304_extra} is a usage error ({_s304_p}, {_s304_e!r})")
+
+# 304b: everything else is still a path
+for _s304_value in ("out.json", "-x.json", "./--odd.json", " spaced .json"):
+    _s304_p, _s304_e = scaffold._parse_run_cascade_args(
+        ["--run-cascade", "c.json", "--summary", _s304_value, "--dry-run"])
+    check(_s304_e is None and _s304_p.get("summary_path") == _s304_value and _s304_p.get("dry_run") is True,
+          f"304b: --summary {_s304_value!r} is taken as given ({_s304_p}, {_s304_e!r})")
+
+_s304_dir = Path(tempfile.mkdtemp(prefix="s304_"))
+_s304_marker = _s304_dir / "step_ran"
+_s304_tool = _s304_dir / "s304_mark.json"
+_s304_tool.write_text(json.dumps({
+    "_format": "scaffold_schema", "tool": "s304_mark", "binary": sys.executable, "description": "d",
+    "arguments": [{"name": "Code", "flag": "-c", "type": "string", "description": "", "required": False,
+                   "default": f"open({str(_s304_marker)!r}, 'w').close()", "choices": None, "group": None,
+                   "depends_on": None, "repeatable": False, "separator": "space", "positional": False,
+                   "short_flag": None, "validation": None, "examples": None, "display_group": None,
+                   "min": None, "max": None, "deprecated": None, "dangerous": False}]}), encoding="utf-8")
+_s304_cascade = _s304_dir / "c.json"
+_s304_cascade.write_text(json.dumps({
+    "_format": "scaffold_cascade", "name": "s304", "description": "t", "loop_mode": False,
+    "stop_on_error": True, "steps": [{"tool": str(_s304_tool)}], "variables": []}), encoding="utf-8")
+(_s304_dir / "afile").write_text("x", encoding="utf-8")
+
+
+def _s304_main(*extra):
+    """scaffold --run-cascade c.json *extra: (exit code, stdout, stderr)."""
+    out, err = io.StringIO(), io.StringIO()
+    argv = sys.argv
+    sys.argv = ["scaffold.py", "--run-cascade", str(_s304_cascade), *extra]
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            scaffold.main()
+        rc = 0
+    except SystemExit as exc:
+        rc = exc.code
+    finally:
+        sys.argv = argv
+    return rc, out.getvalue(), err.getvalue()
+
+
+def _s304_tree():
+    return sorted(str(p.relative_to(_s304_dir)) for p in _s304_dir.rglob("*"))
+
+
+_s304_old_cwd = os.getcwd()
+os.chdir(_s304_dir)
+try:
+    # 304c: the lost path stops the command before anything runs
+    for _s304_extra in (["--summary", "--dry-run"], ["--summary", ""], ["--summary", "   "],
+                        ["--summary", "--loop", "2"], ["--summary"]):
+        _s304_before = _s304_tree()
+        _s304_rc, _s304_out, _s304_err = _s304_main(*_s304_extra)
+        check(_s304_rc == 1 and "Usage error: --summary requires a path argument" in _s304_err
+              and not _s304_marker.exists() and _s304_tree() == _s304_before,
+              f"304c: {_s304_extra} runs no step and writes nothing (rc {_s304_rc}, "
+              f"ran={_s304_marker.exists()}, new={sorted(set(_s304_tree()) - set(_s304_before))})")
+        _s304_marker.unlink(missing_ok=True)
+        (_s304_dir / "--dry-run").unlink(missing_ok=True)
+
+    # 304d: a dry run stops where the real run would
+    _s304_bad = {
+        "a file": str(_s304_dir / "afile"),
+        "below a file": str(_s304_dir / "afile" / "sub" / "deeper"),
+        "a NUL": str(_s304_dir / "nul\x00x"),
+    }
+    if sys.platform != "win32":
+        (_s304_dir / "dangling").symlink_to(_s304_dir / "no_such_target")
+        _s304_bad["a broken link"] = str(_s304_dir / "dangling")
+        _s304_bad["below a broken link"] = str(_s304_dir / "dangling" / "sub")
+        _s304_bad["a name over 255 bytes"] = str(_s304_dir / ("n" * 300))
+        _s304_bad["a long name under a new folder"] = str(_s304_dir / "new" / ("n" * 300))
+    for _s304_label, _s304_folder in _s304_bad.items():
+        for _s304_numbered in ([], ["--number-runs"]):
+            _s304_args = ["--run-folder", _s304_folder, *_s304_numbered]
+            _s304_before = _s304_tree()
+            _s304_rc, _s304_out, _s304_err = _s304_main("--dry-run", *_s304_args)
+            check(_s304_rc == 1 and f"Couldn't create the run folder {_s304_folder}" in _s304_err
+                  and "Would run in" not in _s304_out + _s304_err
+                  and str(_s304_marker) not in _s304_out + _s304_err
+                  and _s304_tree() == _s304_before,
+                  f"304d: dry run, {_s304_label} {_s304_args[2:]} exits 1 and names it "
+                  f"(rc {_s304_rc}, {_s304_out[-120:]!r}, {_s304_err[-200:]!r})")
+
+    # 304d controls: a folder that can be made, and one that's already there
+    (_s304_dir / "there").mkdir()
+    for _s304_folder in (_s304_dir / "not" / "yet" / "made", _s304_dir / "there", _s304_dir):
+        for _s304_numbered in ([], ["--number-runs"]):
+            _s304_before = _s304_tree()
+            _s304_rc, _s304_out, _s304_err = _s304_main(
+                "--dry-run", "--run-folder", str(_s304_folder), *_s304_numbered)
+            check(_s304_rc == 0 and f"Would run in: {_s304_folder}" in _s304_out + _s304_err
+                  and _s304_tree() == _s304_before,
+                  f"304d: dry run accepts {_s304_folder.name} {_s304_numbered} and creates nothing "
+                  f"(rc {_s304_rc}, {_s304_err[-200:]!r})")
+
+    # 304e: no write permission. Root and Windows pass every such check.
+    if sys.platform != "win32" and os.geteuid() != 0:
+        _s304_locked = _s304_dir / "locked"
+        _s304_locked.mkdir()
+        _s304_locked.chmod(0o500)
+        try:
+            for _s304_folder, _s304_numbered, _s304_want in (
+                    (_s304_locked / "sub", [], 1), (_s304_locked / "sub", ["--number-runs"], 1),
+                    (_s304_locked, ["--number-runs"], 1), (_s304_locked, [], 0)):
+                _s304_rc, _s304_out, _s304_err = _s304_main(
+                    "--dry-run", "--run-folder", str(_s304_folder), *_s304_numbered)
+                check(_s304_rc == _s304_want,
+                      f"304e: locked folder, {_s304_folder.name} {_s304_numbered} exits {_s304_want} "
+                      f"(rc {_s304_rc}, {_s304_err[-200:]!r})")
+        finally:
+            _s304_locked.chmod(0o700)
+
+    # 304f: a good --summary path is still written, dry and real
+    check(not _s304_marker.exists(), "304f: nothing above ran the step")
+    for _s304_name, _s304_dry in (("dry.json", ["--dry-run"]), ("real.json", [])):
+        _s304_rc, _s304_out, _s304_err = _s304_main("--summary", _s304_name, *_s304_dry)
+        check(_s304_rc == 0 and (_s304_dir / _s304_name).is_file()
+              and _s304_marker.exists() == (not _s304_dry),
+              f"304f: --summary {_s304_name} is written {_s304_dry} (rc {_s304_rc}, {_s304_err[-200:]!r})")
+finally:
+    os.chdir(_s304_old_cwd)
+    shutil.rmtree(_s304_dir, ignore_errors=True)
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)

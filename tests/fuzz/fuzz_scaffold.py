@@ -458,6 +458,7 @@ def keep_relative_path_only_completes_existing(value):
 run_folder_token = st.one_of(token, st.sampled_from([
     "--run-folder", "--number-runs", "--dry-run", "--loop", "2", "--summary", "runs", "", "   ", "-x", "./--x",
 ]))
+path_flag = st.sampled_from(["--run-folder", "--summary"])
 
 
 @SOME
@@ -471,16 +472,20 @@ def run_folder_flags_parse_to_a_usable_pair(extra):
     assert isinstance(numbered, bool), parsed
     assert folder is None or (isinstance(folder, str) and folder.strip() and not folder.startswith("--")), folder
     assert folder or not numbered, parsed
+    summary = parsed["summary_path"]
+    assert summary is None or (summary.strip() and not summary.startswith("--")), summary
 
 
 @SOME
-@given(st.lists(run_folder_token, max_size=4), st.sampled_from(["", " ", "\t", "--number-runs", "--loop", "--x"]),
+@given(st.lists(run_folder_token, max_size=4), path_flag,
+       st.sampled_from(["", " ", "\t", "--number-runs", "--dry-run", "--loop", "--x"]),
        st.lists(run_folder_token, max_size=4))
-def run_folder_never_takes_a_blank_or_a_flag(before, value, after):
+def path_flags_never_take_a_blank_or_a_flag(before, flag, value, after):
     parsed, err = scaffold._parse_run_cascade_args(
-        ["--run-cascade", "c.json", *before, "--run-folder", value, *after])
+        ["--run-cascade", "c.json", *before, flag, value, *after])
     if err is None:
-        assert parsed["run_folder"] != value, (before, value, after, parsed)
+        key = {"--run-folder": "run_folder", "--summary": "summary_path"}[flag]
+        assert parsed[key] != value, (before, flag, value, after, parsed)
 
 
 # --- runner ---------------------------------------------------------------
@@ -495,7 +500,7 @@ PROPERTIES = [
     bash_roundtrip, powershell_roundtrip, cmd_roundtrip,
     remap_stays_inside_new_root, cascade_traversal_never_safe,
     next_run_folder_is_new_and_past_the_highest, keep_relative_path_only_completes_existing,
-    run_folder_flags_parse_to_a_usable_pair, run_folder_never_takes_a_blank_or_a_flag,
+    run_folder_flags_parse_to_a_usable_pair, path_flags_never_take_a_blank_or_a_flag,
 ]
 
 

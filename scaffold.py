@@ -4440,6 +4440,37 @@ def _next_run_folder(base: Path, name: str) -> Path:
             n += 1
 
 
+def _check_can_make_folder(folder: Path, new_inside: bool) -> None:
+    """Raise OSError or ValueError if folder can't be made. Creates nothing.
+
+    new_inside: a numbered folder has to be made in folder, so it needs write
+    permission even when it's already there. Best effort only: a read-only
+    mount, Windows permissions or /proc can pass here and still refuse.
+    """
+    path, missing = folder, []
+    while True:
+        try:
+            mode = path.stat().st_mode
+            break
+        except FileNotFoundError:
+            # A broken link has nothing behind it, yet mkdir trips over it
+            if path.is_symlink() or path.parent == path:
+                raise
+            missing.append(path.name)
+            path = path.parent
+    if not stat.S_ISDIR(mode):
+        raise NotADirectoryError(f"{path} isn't a folder")
+    # A name that's too long only shows once its parent exists, so try each
+    # missing name in the folder that is there
+    for name in missing:
+        try:
+            (path / name).lstat()
+        except FileNotFoundError:
+            pass
+    if (missing or new_inside) and not os.access(path, os.W_OK | os.X_OK):
+        raise PermissionError(f"no permission to create a folder in {path}")
+
+
 def _keep_relative_path(value):
     """Return value as a full path when it is a relative path to something
     that exists in Scaffold's own current folder; otherwise unchanged.
@@ -7193,7 +7224,12 @@ def _parse_run_cascade_args(argv: list[str]) -> tuple[dict, str | None]:
         elif a == "--summary":
             if i + 1 >= len(argv):
                 return {}, "--summary requires a path argument"
-            summary_path = argv[i + 1]
+            value = argv[i + 1]
+            # Same rule as --run-folder. A forgotten path would swallow the
+            # next flag, and losing --dry-run that way runs the cascade.
+            if not value.strip() or value.startswith("--"):
+                return {}, "--summary requires a path argument"
+            summary_path = value
             i += 2
         elif a == "--run-folder":
             value = argv[i + 1] if i + 1 < len(argv) else ""
@@ -10767,7 +10803,8 @@ class CascadeSidebar(QDockWidget):
         New folder per run a new <cascade name>-NN inside it. It is created
         unless dry_run and recorded for the main window, the history and the
         output. Returns False, after warning, when it can't be created: the
-        pass must not run anywhere else.
+        pass must not run anywhere else. A dry run checks that without
+        creating anything, so it stops where the real run would.
         """
         self._chain_run_folder = None
         self._run_folder_note = None
@@ -10785,6 +10822,7 @@ class CascadeSidebar(QDockWidget):
             if not base.is_absolute():
                 base = Path.cwd() / base
             if dry_run:
+                _check_can_make_folder(base, new_inside=numbered)
                 folder = base / f"{name}-{_next_run_number(base, name):02d}" if numbered else base
             elif numbered:
                 folder = _next_run_folder(base, name)
