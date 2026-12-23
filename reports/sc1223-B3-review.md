@@ -120,7 +120,7 @@ No bundled preset asks that didn't before. The four cascades that use these tool
 
 ## 5. With A2 and B2 merged in
 
-- Everyday groups that must not ask: 146 tries across the ten tools. One asked, `-n5` on git commit, where `-n` really is `--no-verify`. The rest stay quiet, including `-xzf`, `-czf`, `-xvjf`, `-avzP`, `-avze ssh`, `-NfL`, `-rpC`, `-lvnp 80`, `-kl 80`, `-am "x"` and `git log -n5`.
+- Everyday groups that must not ask: 142 tries across the ten tools. One asked, `-n5` on git commit, where `-n` really is `--no-verify`. The rest stay quiet, including `-xzf`, `-czf`, `-xvjf`, `-avzP`, `-avze ssh`, `-NfL`, `-rpC`, `-lvnp 80`, `-kl 80`, `-am "x"` and `git log -n5`.
 - Newly dangerous letters in a group, all caught: tar `-xIf`, `-xIzstd`, `-cI`. scp `-rT`, `-rTp`, `-CT`, `-rS`, `-rpS/x`. ncat `-le`, `-lve`, `-lkc`, `-lvkc`, `-ve/x`. git push `-uf`, `-fu`, `-qd`, `-nf`. git commit `-an`, `-anm`, `-nm`, `-qn`. tar's older `-U` is caught in `-xUf` too.
 - A letter that is another flag's value isn't mistaken for a flag: `-lvpe`, `-amn` and `-cfU.tar` don't ask.
 
@@ -129,7 +129,7 @@ No bundled preset asks that didn't before. The four cascades that use these tool
 | Tool | Was sent | Tool's own default | What changes |
 |---|---|---|---|
 | rsync `--modify-window` | 0 | 0 | the result is the same. The remote side no longer gets the flag, and `--daemon` works |
-| rsync `--port` | 873 | 873 for a daemon | with `host::module` and `--rsh`, the shell program sees `RSYNC_PORT=0`, not `873`. In daemon mode a port in the config file now counts |
+| rsync `--port` | 873 | 873 for a daemon | with `host::module` and `--rsh`, the shell program sees `RSYNC_PORT=0`, not `873`. In daemon mode a port in the config file now counts: with `port=18731` there, the base listened on 873 and this branch on 18731 |
 | rsync `--timeout` | 0 | 0 | nothing |
 | git clone `--origin` | origin | origin, or `clone.defaultRemoteName` | your git setting now counts |
 | git commit `--cleanup` | strip | whitespace for a message that isn't edited, or `commit.cleanup` | lines that start with `#` are kept |
@@ -142,14 +142,14 @@ No bundled preset asks that didn't before. The four cascades that use these tool
 | airodump-ng `--write-interval` | 5, with `--write` | 5 | nothing |
 | airodump-ng `--min-rxq` | 0, with `--channel` | -1, off | the filter is off, not at 0. The 1.7 release doesn't have the flag |
 
-The aircrack-ng and airodump-ng rows come from their source, 1.7 and master. The rsync and git rows come from runs, except the config file port and the `--timeout` row, which I took from the spec.
+The aircrack-ng and airodump-ng rows come from their source, 1.7 and master. The rsync and git rows come from runs, except `--timeout`, which I took from the spec.
 
 ## Done when
 
 | Line | Result |
 |---|---|
 | Each empty form is only the program | yes, section 3 |
-| The real tool accepts each changed or added flag | yes, section 3. I didn't rerun all 13 `-regextype` choices |
+| The real tool accepts each changed or added flag | yes, section 3. find also accepts all 13 `-regextype` choices, and the `(jpg\|png\|gif)` example matches with `posix-extended` |
 | `ping.json` still says it describes Windows ping | yes |
 | The four cascades print the same dry run | yes, section 4 |
 | Suites and checks pass | SUITES |
