@@ -3,7 +3,7 @@
   "_coverage": "partial: [--help, --version, --list-input-formats, --list-output-formats, --list-extensions, --list-highlight-languages, --list-highlight-styles, --bash-completion, --print-default-template, --print-default-data-file, --print-highlight-style, --dump-citeproc skipped (meta/info flags that print and exit); --variable-json omitted (complex JSON input not suitable for GUI); --html-q-tags, --link-images, --epub-subdirectory, --chunk-template, --progress-template omitted (very niche)]",
   "tool": "pandoc",
   "binary": "pandoc",
-  "description": "Universal document converter. Converts between markup formats including Markdown, HTML, LaTeX, Word docx, EPUB, PDF, and many more.",
+  "description": "Universal document converter. Converts between markup formats including Markdown, HTML, LaTeX, Word docx, EPUB, PDF, and many more. Checked against pandoc 3.15 and 3.1.3; options that name a newer version fail on older ones.",
   "elevated": null,
   "subcommands": null,
   "arguments": [
@@ -147,7 +147,7 @@
       "flag": "--defaults",
       "short_flag": "-d",
       "type": "file",
-      "description": "YAML or JSON file with default option settings. Searched in working directory, then defaults/ subdirectory of user data directory.",
+      "description": "YAML or JSON file with default option settings. Searched in working directory, then defaults/ subdirectory of user data directory. A defaults file can name filters, which run code.",
       "required": false,
       "default": null,
       "choices": null,
@@ -391,7 +391,7 @@
       "min": null,
       "max": null,
       "deprecated": null,
-      "dangerous": false
+      "dangerous": true
     },
     {
       "name": "Lua Filter",
@@ -413,7 +413,7 @@
       "min": null,
       "max": null,
       "deprecated": null,
-      "dangerous": false
+      "dangerous": true
     },
     {
       "name": "Metadata",
@@ -491,9 +491,9 @@
       "flag": "--tab-stop",
       "short_flag": null,
       "type": "integer",
-      "description": "Number of spaces per tab.",
+      "description": "Number of spaces per tab. Default: 4.",
       "required": false,
-      "default": 4,
+      "default": null,
       "choices": null,
       "group": null,
       "depends_on": null,
@@ -513,9 +513,9 @@
       "flag": "--track-changes",
       "short_flag": null,
       "type": "enum",
-      "description": "How to handle MS Word Track Changes. Only affects the docx reader.",
+      "description": "How to handle MS Word Track Changes. Only affects the docx reader. Default: accept.",
       "required": false,
-      "default": "accept",
+      "default": null,
       "choices": [
         "accept",
         "reject",
@@ -677,9 +677,9 @@
       "flag": "--eol",
       "short_flag": null,
       "type": "enum",
-      "description": "Line ending style for output.",
+      "description": "Line ending style for output. Default: native.",
       "required": false,
-      "default": "native",
+      "default": null,
       "choices": [
         "crlf",
         "lf",
@@ -703,9 +703,9 @@
       "flag": "--dpi",
       "short_flag": null,
       "type": "integer",
-      "description": "Default DPI for pixel-to-inch/cm conversion.",
+      "description": "Default DPI for pixel-to-inch/cm conversion. Default: 96.",
       "required": false,
-      "default": 96,
+      "default": null,
       "choices": null,
       "group": null,
       "depends_on": null,
@@ -725,9 +725,9 @@
       "flag": "--wrap",
       "short_flag": null,
       "type": "enum",
-      "description": "Text wrapping in output source code. 'auto' wraps to --columns width, 'none' disables wrapping, 'preserve' keeps source wrapping.",
+      "description": "Text wrapping in output source code. 'auto' wraps to --columns width, 'none' disables wrapping, 'preserve' keeps source wrapping. Default: auto.",
       "required": false,
-      "default": "auto",
+      "default": null,
       "choices": [
         "auto",
         "none",
@@ -751,9 +751,9 @@
       "flag": "--columns",
       "short_flag": null,
       "type": "integer",
-      "description": "Line length in characters for text wrapping and plain text table column widths.",
+      "description": "Line length in characters for text wrapping and plain text table column widths. Default: 72.",
       "required": false,
-      "default": 72,
+      "default": null,
       "choices": null,
       "group": null,
       "depends_on": null,
@@ -795,9 +795,9 @@
       "flag": "--toc-depth",
       "short_flag": null,
       "type": "integer",
-      "description": "Number of section levels to include in the table of contents.",
+      "description": "Number of section levels to include in the table of contents. Default: 3.",
       "required": false,
-      "default": 3,
+      "default": null,
       "choices": null,
       "group": null,
       "depends_on": null,
@@ -817,7 +817,7 @@
       "flag": "--lof",
       "short_flag": null,
       "type": "boolean",
-      "description": "Include a list of figures. Only affects latex, context, and docx output. Requires --standalone.",
+      "description": "Include a list of figures. Only affects latex, context, and docx output. Requires --standalone. Needs pandoc 3.5 or later.",
       "required": false,
       "default": null,
       "choices": null,
@@ -839,7 +839,7 @@
       "flag": "--lot",
       "short_flag": null,
       "type": "boolean",
-      "description": "Include a list of tables. Only affects latex, context, and docx output. Requires --standalone.",
+      "description": "Include a list of tables. Only affects latex, context, and docx output. Requires --standalone. Needs pandoc 3.5 or later.",
       "required": false,
       "default": null,
       "choices": null,
@@ -883,7 +883,7 @@
       "flag": "--syntax-highlighting",
       "short_flag": null,
       "type": "string",
-      "description": "Method for code syntax highlighting. Use a style name, 'none', 'default', 'idiomatic', or a .theme file path.",
+      "description": "Method for code syntax highlighting. Use a style name, 'none', 'default', 'idiomatic', or a .theme file path. Needs pandoc 3.8 or later.",
       "required": false,
       "default": null,
       "choices": null,
@@ -1217,9 +1217,9 @@
       "flag": "--email-obfuscation",
       "short_flag": null,
       "type": "enum",
-      "description": "Method for obfuscating mailto: links in HTML.",
+      "description": "Method for obfuscating mailto: links in HTML. Default: none.",
       "required": false,
-      "default": "none",
+      "default": null,
       "choices": [
         "none",
         "javascript",
@@ -1334,9 +1334,9 @@
       "flag": "--reference-location",
       "short_flag": null,
       "type": "enum",
-      "description": "Where to place footnotes and reference links.",
+      "description": "Where to place footnotes and reference links. Default: document.",
       "required": false,
-      "default": "document",
+      "default": null,
       "choices": [
         "block",
         "section",
@@ -1360,9 +1360,9 @@
       "flag": "--markdown-headings",
       "short_flag": null,
       "type": "enum",
-      "description": "Heading style for Markdown output.",
+      "description": "Heading style for Markdown output. Default: atx.",
       "required": false,
-      "default": "atx",
+      "default": null,
       "choices": [
         "setext",
         "atx"
@@ -1385,9 +1385,9 @@
       "flag": "--figure-caption-position",
       "short_flag": null,
       "type": "enum",
-      "description": "Whether figure captions go above or below figures.",
+      "description": "Whether figure captions go above or below figures. Default: below. Needs pandoc 3.4 or later.",
       "required": false,
-      "default": "below",
+      "default": null,
       "choices": [
         "above",
         "below"
@@ -1410,9 +1410,9 @@
       "flag": "--table-caption-position",
       "short_flag": null,
       "type": "enum",
-      "description": "Whether table captions go above or below tables.",
+      "description": "Whether table captions go above or below tables. Default: above. Needs pandoc 3.4 or later.",
       "required": false,
-      "default": "above",
+      "default": null,
       "choices": [
         "above",
         "below"
@@ -1620,9 +1620,9 @@
       "flag": "--epub-title-page",
       "short_flag": null,
       "type": "enum",
-      "description": "Whether to include a title page in the EPUB.",
+      "description": "Whether to include a title page in the EPUB. Default: true.",
       "required": false,
-      "default": "true",
+      "default": null,
       "choices": [
         "true",
         "false"
@@ -1689,9 +1689,9 @@
       "flag": "--split-level",
       "short_flag": null,
       "type": "integer",
-      "description": "Heading level at which to split EPUB or chunked HTML into separate files.",
+      "description": "Heading level at which to split EPUB or chunked HTML into separate files. Default: 1.",
       "required": false,
-      "default": 1,
+      "default": null,
       "choices": null,
       "group": null,
       "depends_on": null,
@@ -1733,7 +1733,7 @@
       "flag": "--pdf-engine",
       "short_flag": null,
       "type": "string",
-      "description": "Engine for PDF generation. Default depends on output format.",
+      "description": "Engine for PDF generation. Default depends on output format. This runs another program. pandoc 3.1.3 refuses groff.",
       "required": false,
       "default": null,
       "choices": null,
@@ -1787,7 +1787,7 @@
       "min": null,
       "max": null,
       "deprecated": null,
-      "dangerous": false
+      "dangerous": true
     },
     {
       "name": "Citeproc",
@@ -1922,6 +1922,30 @@
       "dangerous": false
     },
     {
+      "name": "Math method",
+      "flag": "--math-method",
+      "short_flag": null,
+      "type": "string",
+      "description": "How to render TeX math in HTML: a method, optionally followed by :URL. Needs pandoc 3.11 or later.",
+      "required": false,
+      "default": null,
+      "choices": null,
+      "group": "math_method",
+      "depends_on": null,
+      "repeatable": false,
+      "separator": "equals",
+      "positional": false,
+      "validation": null,
+      "examples": [
+        "mathjax",
+        "mathml",
+        "webtex",
+        "katex",
+        "gladtex"
+      ],
+      "display_group": "Math"
+    },
+    {
       "name": "MathJax",
       "flag": "--mathjax",
       "short_flag": null,
@@ -1942,7 +1966,7 @@
       "display_group": "Math",
       "min": null,
       "max": null,
-      "deprecated": null,
+      "deprecated": "Use --math-method=mathjax on pandoc 3.11 or later",
       "dangerous": false
     },
     {
@@ -1964,7 +1988,7 @@
       "display_group": "Math",
       "min": null,
       "max": null,
-      "deprecated": null,
+      "deprecated": "Use --math-method=mathml on pandoc 3.11 or later",
       "dangerous": false
     },
     {
@@ -1986,7 +2010,7 @@
       "display_group": "Math",
       "min": null,
       "max": null,
-      "deprecated": null,
+      "deprecated": "Use --math-method=webtex on pandoc 3.11 or later",
       "dangerous": false
     },
     {
@@ -2008,7 +2032,7 @@
       "display_group": "Math",
       "min": null,
       "max": null,
-      "deprecated": null,
+      "deprecated": "Use --math-method=katex on pandoc 3.11 or later",
       "dangerous": false
     },
     {
@@ -2030,7 +2054,7 @@
       "display_group": "Math",
       "min": null,
       "max": null,
-      "deprecated": null,
+      "deprecated": "Use --math-method=gladtex on pandoc 3.11 or later",
       "dangerous": false
     },
     {
@@ -2038,9 +2062,9 @@
       "flag": "--ipynb-output",
       "short_flag": null,
       "type": "enum",
-      "description": "How to treat ipynb output cells.",
+      "description": "How to treat ipynb output cells. Default: best.",
       "required": false,
-      "default": "best",
+      "default": null,
       "choices": [
         "all",
         "none",
