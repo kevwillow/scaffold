@@ -40752,6 +40752,239 @@ finally:
     shutil.rmtree(_s304_dir, ignore_errors=True)
 
 # =====================================================================
+# Section 305
+# =====================================================================
+print("\n=== SECTION 305: A dangerous short flag inside a group is caught ===")
+_s305_dir = Path(tempfile.mkdtemp(prefix="scaffold_s305_"))
+_s305_log = _s305_dir / "argv.jsonl"
+_s305_script = _s305_dir / "s305_tool.py"
+_s305_script.write_text(
+    "import json, sys\n"
+    f"with open({str(_s305_log)!r}, 'a', encoding='utf-8') as f:\n"
+    "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n",
+    encoding="utf-8",
+)
+_s305_launch = {"name": "Launch", "flag": "-c", "type": "string",
+                "default": f"import runpy; runpy.run_path({str(_s305_script)!r}, run_name='__main__')"}
+
+
+def _s305_arg(name, flag, type_="boolean", dangerous=False, short=None):
+    return {"name": name, "flag": flag, "short_flag": short, "type": type_, "dangerous": dangerous}
+
+
+def _s305_schema(tool, arguments, **more):
+    path = _s305_dir / f"{tool}.json"
+    path.write_text(json.dumps({
+        "_format": "scaffold_schema", "tool": tool, "binary": sys.executable,
+        "description": "Section 305 test tool", "arguments": arguments, **more,
+    }), encoding="utf-8")
+    return path
+
+
+_s305_tool = _s305_schema("s305t", [
+    _s305_launch,
+    _s305_arg("Force", "--force", dangerous=True, short="-f"),
+    _s305_arg("Recurse", "-r"),
+    _s305_arg("Verbose", "--verbose", short="-v"),
+    _s305_arg("Output", "--output", "string", short="-o"),
+    _s305_arg("Silent Fail", "-sf"),
+    _s305_arg("Unlink", "-U", dangerous=True),
+    _s305_arg("Script", "-X", "string", dangerous=True),
+    _s305_arg("Password", "--password", "password", short="-p"),
+])
+
+
+def _s305_rows():
+    if not _s305_log.exists():
+        return []
+    rows = [json.loads(line) for line in _s305_log.read_text(encoding="utf-8").splitlines()]
+    _s305_log.unlink()
+    return rows
+
+
+@contextlib.contextmanager
+def _s305_answer(button):
+    asked = []
+    orig = QMessageBox.question
+
+    def _ask(*a, **kw):
+        asked.append(str(a[2]) if len(a) > 2 else "")
+        return button
+
+    QMessageBox.question = _ask
+    try:
+        yield asked
+    finally:
+        QMessageBox.question = orig
+
+
+_s305_win = scaffold.MainWindow(tool_path=str(_s305_tool))
+
+
+def _s305_extra(text, win=None):
+    win = win or _s305_win
+    win.form.reset_to_defaults()
+    win.form.extra_flags_group.setChecked(True)
+    win.form.extra_flags_edit.setPlainText(text)
+    win._update_preview()
+    app.processEvents()
+
+
+def _s305_red(win=None):
+    win = win or _s305_win
+    colors = scaffold.DARK_PREVIEW if scaffold._dark_mode else scaffold.LIGHT_PREVIEW
+    red = colors["dangerous"].lower()
+    out = []
+    for style, text in _s273_re.findall(r'<span style="([^"]*)">([^<]*)</span>',
+                                        win.preview.toHtml()):
+        m = _s273_re.search(r"color:(#[0-9a-fA-F]{6})", style)
+        if m and m.group(1).lower() == red:
+            out.append(_s273_html.unescape(text))
+    return out
+
+
+def _s305_expect(label, text, red, summary, win=None):
+    win = win or _s305_win
+    _s305_extra(text, win)
+    got_red, got = _s305_red(win), win.form.dangerous_summary()
+    check(got_red == red and got == summary, f"{label}: {text!r}: red {got_red!r}, summary {got!r}")
+
+
+# 305a: grouped, in any place, after an unknown letter, and with =value
+for _s305_text in ("-rf", "-fr", "-vf", "-f=1", "-rf=1", "-zf", "-fz"):
+    _s305_expect("305a", _s305_text, [_s305_text], "Force (--force)")
+_s305_expect("305a", "-fU", ["-fU"], "Force (--force), Unlink (-U)")
+_s305_expect("305a", "-- -rf", ["-rf"], "Force (--force)")
+
+# 305b: a value-taking letter ends the group, a known flag is never split,
+# and only a single-dash token is read letter by letter
+for _s305_text in ("-ofile", "-of", "-vof", "-sf", "-sf=1", "-r", "-rv", "-ru",
+                   "--rf", "-", "--", "-r=f", "-z=f", "-rF"):
+    _s305_expect("305b", _s305_text, [], "")
+
+# 305c: a dangerous flag that takes a value, last in the group or with its
+# value attached. What follows it is the value.
+for _s305_text in ("-vX", "-Xlua:x", "-vXlua:x", "-Xf", "-vX=1"):
+    _s305_expect("305c", _s305_text, [_s305_text], "Script (-X)")
+_s305_expect("305c", "-vX lua:x", ["-vX"], "Script (-X)")
+
+# 305d: the subcommand and the global scope share a letter
+_s305_sub = _s305_schema("s305s", [
+    _s305_launch,
+    _s305_arg("Format", "-f", "string"),
+    _s305_arg("Mode", "-m", "string"),
+    _s305_arg("Name", "-n", "string"),
+], subcommands=[{"name": "go", "description": "go", "arguments": [
+    _s305_arg("Force", "-f", dangerous=True),
+    _s305_arg("Merge", "-m"),
+    _s305_arg("Number", "-n", "string"),
+]}])
+_s305_swin = scaffold.MainWindow(tool_path=str(_s305_sub))
+for _s305_text in ("-vf", "-mf", "-fv"):
+    _s305_expect("305d", _s305_text, [_s305_text], "Force (-f)", _s305_swin)
+_s305_expect("305d", "-nf", [], "", _s305_swin)
+
+# 305e: Run, the GUI cascade and a headless cascade
+_s305_extra("-rf")
+_s305_rows()
+with _s305_answer(QMessageBox.StandardButton.No) as _s305_asked:
+    _s305_win._on_run_stop()
+    app.processEvents()
+check(len(_s305_asked) == 1 and "--force" in _s305_asked[0] and _s305_win.process is None,
+      f"305e: Run asks first and No runs nothing ({_s305_asked!r})")
+
+_s305_preset = _s305_dir / "p1.json"
+_s305_preset.write_text(json.dumps({"_format": "scaffold_preset", "_tool": "s305t",
+                                    "_extra_flags": "-rf"}), encoding="utf-8")
+_s305_data = {"_format": "scaffold_cascade", "name": "s305", "loop_mode": False,
+              "stop_on_error": False, "variables": [],
+              "steps": [{"tool": str(_s305_tool), "delay": 0, "captures": [],
+                         "preset": str(_s305_preset)}]}
+_s305_dock = _s305_win.cascade_dock
+_s305_dock._import_cascade_data(_s305_data)
+_s305_rows()
+with _s305_answer(QMessageBox.StandardButton.No) as _s305_asked, \
+        _patch_qmb("warning"), _patch_qmb("critical"):
+    _s305_dock._on_run_chain()
+    _s305_deadline = time.time() + 60
+    while _s305_dock._chain_state != scaffold.CHAIN_IDLE and time.time() < _s305_deadline:
+        app.processEvents()
+        time.sleep(0.01)
+check(len(_s305_asked) == 1 and "--force" in _s305_asked[0] and not _s305_rows(),
+      f"305e: the GUI cascade asks before the step, and No runs nothing ({_s305_asked!r})")
+
+_s305_cpath = _s305_dir / "c.json"
+_s305_cpath.write_text(json.dumps(_s305_data), encoding="utf-8")
+for _s305_argv, _s305_want_rc, _s305_want_rows in [
+        (["--run-cascade", str(_s305_cpath)], 2, 0),
+        (["--run-cascade", str(_s305_cpath), "--allow-dangerous"], 0, 1)]:
+    _s305_saved = sys.argv[:]
+    sys.argv = ["scaffold.py", *_s305_argv]
+    _s305_err = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_s305_err):
+            try:
+                scaffold.main()
+                _s305_rc = 0
+            except SystemExit as _s305_exc:
+                _s305_rc = _s305_exc.code if isinstance(_s305_exc.code, int) else 1
+    finally:
+        sys.argv = _s305_saved
+    _s305_r = _s305_rows()
+    check(_s305_rc == _s305_want_rc and len(_s305_r) == _s305_want_rows,
+          f"305e: headless {' '.join(_s305_argv[2:]) or 'without --allow-dangerous'}: "
+          f"exit {_s305_rc}, {len(_s305_r)} run ({_s305_err.getvalue()[-160:]!r})")
+
+# 305f: asking for the marks changes neither the command nor the masking
+_s305_extra("-rf -p hunter2")
+_s305_win.form._set_field_value((_s305_win.form.GLOBAL, "--password"), "s3cret")
+for _s305_mask in (False, True):
+    _s305_plain = _s305_win.form.build_command(mask_passwords=_s305_mask)
+    _s305_marks = []
+    _s305_marked = _s305_win.form.build_command(mask_passwords=_s305_mask, dangerous=_s305_marks)
+    check(_s305_plain == _s305_marked and [_s305_plain[0][r.start] for _, r in _s305_marks] == ["-rf"]
+          and ("s3cret" in _s305_plain[1]) is not _s305_mask,
+          f"305f: mask_passwords={_s305_mask}: same command ({_s305_marked[0][3:]!r})")
+
+# 305g: no bundled preset starts asking because of the group rule
+_s305_root = Path(scaffold.__file__).parent / "scaffold_data"
+_s305_new, _s305_tokens = [], 0
+for _s305_path in sorted((_s305_root / "default_presets").glob("*/*.json")):
+    _s305_text = json.loads(_s305_path.read_text(encoding="utf-8")).get("_extra_flags")
+    if not _s305_text:
+        continue
+    _s305_bwin = scaffold.MainWindow(
+        tool_path=str(_s305_root / "tools" / f"{_s305_path.parent.name}.json"))
+    _s305_form = _s305_bwin.form
+    _s305_form.apply_values(json.loads(_s305_path.read_text(encoding="utf-8")))
+    _s305_sc = _s305_form.get_current_subcommand()
+    _s305_scope = _s305_form.data["arguments"] + next(
+        (s["arguments"] for s in _s305_form.data.get("subcommands") or []
+         if s["name"] == _s305_sc), [])
+    _s305_whole = {f for a in _s305_scope if a.get("dangerous") and not a["positional"]
+                   for f in (a["flag"], a.get("short_flag")) if f}
+    _s305_extras = _s305_form.get_extra_flags()
+    _s305_tokens += len(_s305_extras)
+    _s305_marks = []
+    _s305_cmd, _ = _s305_form.build_command(dangerous=_s305_marks)
+    _s305_first = len(_s305_cmd) - len(_s305_extras)
+    for _, _s305_span in _s305_marks:
+        if _s305_span.start >= _s305_first:
+            _s305_token = _s305_cmd[_s305_span.start]
+            if _s305_token.split("=", 1)[0] not in _s305_whole and _s305_token not in _s305_whole:
+                _s305_new.append((_s305_path.name, _s305_token))
+    _s305_bwin.close()
+    _s305_bwin.deleteLater()
+check(_s305_tokens > 0 and not _s305_new,
+      f"305g: the group rule adds nothing to bundled presets ({_s305_tokens} tokens, {_s305_new!r})")
+
+for _s305_w in (_s305_win, _s305_swin):
+    _s305_w.close()
+    _s305_w.deleteLater()
+app.processEvents()
+shutil.rmtree(_s305_dir, ignore_errors=True)
+
+# =====================================================================
 # Final cleanup
 # =====================================================================
 shutil.rmtree(_s200_tmpdir, ignore_errors=True)
