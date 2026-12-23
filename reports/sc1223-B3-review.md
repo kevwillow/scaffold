@@ -1,6 +1,6 @@
 # sc1223 B3 review: ssh, scp, rsync, tar, find, git, ncat, ping, aircrack-ng, airodump-ng
 
-Status: WORKING
+Status: DONE
 Verdict: B3 FAIL
 
 - Model: my session settings don't allow a model id in pushed files, so it's in my final message.
@@ -152,7 +152,7 @@ The aircrack-ng and airodump-ng rows come from their source, 1.7 and master. The
 | The real tool accepts each changed or added flag | yes, section 3. find also accepts all 13 `-regextype` choices, and the `(jpg\|png\|gif)` example matches with `posix-extended` |
 | `ping.json` still says it describes Windows ping | yes |
 | The four cascades print the same dry run | yes, section 4 |
-| Suites and checks pass | SUITES |
+| Suites and checks pass | yes, below |
 
 There are no new tests, as the brief says. To prove my own checks I put four old faults back: `-L` at the end, the `--modify-window` default, the `--cleanup` default, and no mark on ncat `--exec`. Each one brought back the old error, or the missing question.
 
@@ -160,7 +160,21 @@ Only the ten schemas and the builder's report changed. No test changed.
 
 ## Suites
 
-TABLE
+Run as `nobody`, each suite in its own copy. Nothing failed.
+
+| Suite | Base | Branch | Merged with `90e55d6` |
+|---|---|---|---|
+| smoke | 116 | 116 | 116 |
+| security | 402 | 402 | 402 |
+| presets | 65 | 65 | 65 |
+| examples | 52 | 52 | 52 |
+| manual | 62 | 62 | 62 |
+| functional | 4378 | 4378 | 4418 |
+| fuzz | 19 | 19 | 19 |
+
+The base column comes from the brief and the shared rules, I didn't run the base. The 40 extra checks in the merge come with A2.
+
+`check_repo.py`, `check_data.py` (573 files, 0 problems), `check_types.py` (nothing outside its baseline) and both ruff commands pass on the branch and on the merge.
 
 ## Not checked
 
