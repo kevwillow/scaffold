@@ -40859,7 +40859,7 @@ _s305_expect("305a", "-- -rf", ["-rf"], "Force (--force)")
 # 305b: a value-taking letter ends the group, a known flag is never split,
 # and only a single-dash token is read letter by letter
 for _s305_text in ("-ofile", "-of", "-vof", "-sf", "-sf=1", "-r", "-rv", "-ru",
-                   "--rf", "-", "--", "-r=f"):
+                   "--rf", "-", "--", "-r=f", "-z=f", "-rF"):
     _s305_expect("305b", _s305_text, [], "")
 
 # 305c: a dangerous flag that takes a value, last in the group or with its
