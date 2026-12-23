@@ -2,7 +2,7 @@
   "_format": "scaffold_schema",
   "tool": "ping",
   "binary": "ping",
-  "description": "Windows ping.exe: send ICMP echo requests to verify IP-level connectivity to a network host. The flags are Windows ones; Linux and macOS ping uses different flags (-n there means numeric output, and without -c it pings forever).",
+  "description": "Windows ping.exe: send ICMP echo requests to verify IP-level connectivity to a network host. Flags checked against Microsoft's reference page (09/15/2023), not run. The flags are Windows ones; Linux and macOS ping uses different flags (-n there means numeric output, and without -c it pings forever).",
   "elevated": "optional",
   "subcommands": null,
   "arguments": [
@@ -215,7 +215,7 @@
       "flag": "-S",
       "short_flag": null,
       "type": "string",
-      "description": "Source address to use",
+      "description": "Source address to use. IPv6 only, according to Microsoft's page.",
       "required": false,
       "default": null,
       "choices": null,
