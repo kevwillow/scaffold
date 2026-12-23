@@ -20,6 +20,7 @@ Run from the repo root:  python .github/scripts/check_data.py
 
 - every *.json in the repo is strict UTF-8 JSON
 - every bundled tool schema passes validate_tool
+- no bundled schema has a default inside someone's home folder
 - tests/valid_*.json pass and tests/invalid_*.json fail validation
 - every default preset passes validate_preset against its tool, and any real
   _schema_hash it carries matches the current schema
@@ -29,6 +30,7 @@ Run from the repo root:  python .github/scripts/check_data.py
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -81,6 +83,30 @@ for name in tracked:
         fail(f"{name}: {e}")
 
 # --- bundled tool schemas -------------------------------------------------
+# A path inside somebody's home folder: /root, /home/NAME, /Users/NAME,
+# C:\Users\NAME (either slash, any case), and ~ or $HOME, which Scaffold
+# passes on unexpanded.
+HOME_PATH = re.compile(
+    r"(?<![\w.~-])(?:/var)?/root(?![\w.-])"
+    r"|(?<![\w.~/-])(?:(?:/mnt)?/[a-z]|[a-z]:)?[\\/]+(?:home|users)[\\/]+[^\\/\s]"
+    r"|(?:^|[\s=:,])~[\w.-]*(?:[\\/]|$)"
+    r"|\$(?:HOME\b|\{HOME\}|env:USERPROFILE\b)|%(?:USERPROFILE|HOMEPATH|APPDATA|LOCALAPPDATA)%",
+    re.IGNORECASE,
+)
+
+
+def check_home_defaults(name: str, data: dict) -> None:
+    """Fail for each default that points into a home folder."""
+    scopes = [("", data["arguments"])]
+    scopes += [(f"{sub['name']}: ", sub["arguments"]) for sub in data.get("subcommands") or []]
+    for scope, args in scopes:
+        for arg in args:
+            default = arg.get("default")
+            for value in default if isinstance(default, list) else [default]:
+                if isinstance(value, str) and HOME_PATH.search(value):
+                    fail(f"{name}: {scope}{arg['flag']} default {value!r} is inside a home folder")
+
+
 print("== Tool schemas")
 tools_dir = ROOT / "scaffold_data" / "tools"
 schemas: dict[str, dict] = {}
@@ -97,6 +123,7 @@ for path in sorted(tools_dir.rglob("*.json")):
         continue
     if data.get("_format") != "scaffold_schema":
         fail(f"{rel(path)}: _format is {data.get('_format')!r}, expected 'scaffold_schema'")
+    check_home_defaults(rel(path), data)
     schemas[data["tool"]] = scaffold.normalize_tool(data)
 if len(schemas) < 20:
     fail(f"only {len(schemas)} bundled schemas loaded; expected 20+")
