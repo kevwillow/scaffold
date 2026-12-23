@@ -1825,7 +1825,7 @@
           "required": false,
           "default": null,
           "choices": null,
-          "group": null,
+          "group": "storage",
           "depends_on": null,
           "repeatable": false,
           "separator": "space",
@@ -1839,6 +1839,31 @@
           "min": null,
           "max": null,
           "deprecated": null,
+          "dangerous": false
+        },
+        {
+          "name": "Keep Storage",
+          "flag": "--keep-storage",
+          "short_flag": null,
+          "type": "string",
+          "description": "Amount of disk space to keep for cache",
+          "required": false,
+          "default": null,
+          "choices": null,
+          "group": "storage",
+          "depends_on": null,
+          "repeatable": false,
+          "separator": "space",
+          "positional": false,
+          "validation": null,
+          "examples": [
+            "5gb",
+            "10gb"
+          ],
+          "display_group": null,
+          "min": null,
+          "max": null,
+          "deprecated": "Use --reserved-space instead",
           "dangerous": false
         },
         {
